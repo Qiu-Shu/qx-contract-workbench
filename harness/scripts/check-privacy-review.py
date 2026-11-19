@@ -13,8 +13,8 @@ OUT=ROOT/'.local/privacy-review-check'/time.strftime('%Y%m%d-%H%M%S')
 OUT.mkdir(parents=True)
 (OUT/'host.mjs').write_text(HOST,encoding='utf8')
 (OUT/'fixture.html').write_text(HTML,encoding='utf8')
-node='C:/Users/Lenovo/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'
-python='D:/qx-contract-workbench-20261102/.venv/Scripts/python.exe'
+node=os.environ.get('QX_TEST_NODE','C:/Users/Lenovo/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe')
+python=os.environ.get('QX_TEST_PYTHON','D:/qx-contract-workbench-20261102/.venv/Scripts/python.exe')
 errors=[]
 with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
     host=subprocess.Popen([node,str(OUT/'host.mjs'),str(ROOT/'plugins/privacy/index.mjs'),python,str(OUT),str(OUT/'fixture.html')],stdout=subprocess.PIPE,stderr=stderr,text=True,encoding='utf8')
@@ -109,6 +109,44 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
                 assert abs(position(source_scroll)-position(other_scroll))<0.015
                 assert abs(editor.evaluate('(el)=>el.scrollTop')-highlight.evaluate('(el)=>el.scrollTop'))<1
             page.screenshot(path=str(OUT/'review-synchronized.png'))
+            # The host enables CJK autospace on body and disables it on pre. Drag the
+            # word where the user sees it, without assigning textarea selection offsets.
+            page.add_style_tag(content='body{text-autospace:normal}pre{text-autospace:no-autospace}')
+            target='晨露工程'
+            token=highlight.locator('mark').first.inner_text()
+            mixed=token+'\n'+'甲A乙1'*160+'\n'+target+'\n保留这一行。\n'*35
+            editor.fill(mixed)
+            bounds="""(el, word) => {
+                const nodes=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+                while(nodes.nextNode()){
+                    const node=nodes.currentNode, start=node.data.indexOf(word);
+                    if(start<0) continue;
+                    const range=document.createRange();
+                    range.setStart(node,start);range.setEnd(node,start+word.length);
+                    const {left,right,top,height}=range.getBoundingClientRect();
+                    return {left,right,y:top+height/2};
+                }
+                throw Error('Missing visible test word');
+            }"""
+            for width in (761,390,1280):
+                page.set_viewport_size({'width':width,'height':768})
+                editor.scroll_into_view_if_needed()
+                point=highlight.evaluate(bounds,target)
+                editor.evaluate('(el,y)=>el.scrollTop+=y-el.getBoundingClientRect().top-el.clientHeight/2',point['y'])
+                page.wait_for_function("""()=>Math.abs(document.querySelector('textarea.qx-review-text').scrollTop-
+                    document.querySelector('.qx-review-highlight').scrollTop)<1""")
+                point=highlight.evaluate(bounds,target)
+                page.mouse.move(point['left']+1,point['y']);page.mouse.down()
+                page.mouse.move(point['right']-1,point['y'],steps=8);page.mouse.up()
+                actual=editor.evaluate('el=>el.value.slice(el.selectionStart,el.selectionEnd)')
+                assert actual==target,(width,target,actual)
+                dialog.get_by_role('button',name='脱敏选中文字',exact=True).click()
+                replacement=highlight.locator('mark').last.inner_text()
+                assert replacement.startswith('【脱敏-') and replacement!=token
+                assert editor.input_value()==mixed.replace(target,replacement)
+                if width!=1280:
+                    dialog.get_by_role('button',name='撤销上一步',exact=True).click()
+                    assert editor.input_value()==mixed
             # Direct editing and a trailing newline preserve exact approved bytes and highlighted tokens.
             editor.fill(editor.input_value()+'\n律师补充核对意见。\n')
             assert highlight.inner_text().rstrip('\n')==editor.input_value().rstrip('\n')
@@ -116,7 +154,7 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
             assert not errors,errors
             assert all('李明' not in item['text'] and '13800138000' not in item['text'] for item in page.evaluate('received'))
             browser.close()
-        (OUT/'report.json').write_text(json.dumps({'passed':True,'uploads':7,'models_called':0,'errors':errors,'checks':['confirmation gate','visible original comparison','editable inline highlights','two-way synchronized scrolling','manual all-match redaction','undo','restore','exact final bytes','cancel','batch','session switch','failed confirm retry','concurrent queue','no HTML execution','1280/420/320 layout']},ensure_ascii=False,indent=2),encoding='utf8')
+        (OUT/'report.json').write_text(json.dumps({'passed':True,'uploads':7,'models_called':0,'errors':errors,'checks':['confirmation gate','visible original comparison','editable inline highlights','two-way synchronized scrolling','manual all-match redaction','undo','restore','exact final bytes','cancel','batch','session switch','failed confirm retry','concurrent queue','no HTML execution','1280/420/320 layout','761/390/1280 visible mouse selection and exact masking']},ensure_ascii=False,indent=2),encoding='utf8')
         print(OUT)
     finally:
         host.terminate();host.wait(timeout=20)

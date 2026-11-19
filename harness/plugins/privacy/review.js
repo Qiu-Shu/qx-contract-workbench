@@ -10,6 +10,8 @@
   .qx-review-body{overflow:auto;flex:1;padding:16px 24px;min-height:0}.qx-review label{display:block}.qx-review label:has(input){display:flex;align-items:center;gap:8px;margin:10px 0}
   .qx-review-comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}.qx-review-pane{min-width:0}.qx-review-pane>label{font-weight:600;margin-bottom:8px}
   .qx-review-editor{position:relative;height:clamp(220px,47vh,520px);isolation:isolate}
+  /* The visible pre and the textarea hit-test layer must wrap mixed CJK/Latin text identically. */
+  .qx-review-editor .qx-review-text{text-autospace:no-autospace}
   .qx-review .qx-review-text{display:block;width:100%;height:clamp(220px,47vh,520px);margin:0;padding:12px;font:14px/1.8 system-ui,sans-serif;letter-spacing:normal;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8;overflow:auto;scrollbar-gutter:stable;border:1px solid #899aae;border-radius:6px;background:var(--dsw-alias-bg-base,#fff);color:inherit}
   .qx-review-editor .qx-review-highlight{position:absolute;inset:0;height:100%;pointer-events:none;scrollbar-color:transparent transparent;border-color:transparent}
   .qx-review-editor textarea.qx-review-text{position:relative;height:100%;resize:none;background:transparent;color:transparent;caret-color:var(--dsw-alias-label-primary,#243248)}
