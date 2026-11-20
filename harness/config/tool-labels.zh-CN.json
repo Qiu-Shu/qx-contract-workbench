@@ -32,6 +32,7 @@
     "mcp__qx_legal__read_case_note": "读取办案记录",
     "mcp__qx_legal__read_case_material": "读取案件材料",
     "mcp__qx_legal__search_case_materials": "检索案件材料",
+    "mcp__qx_legal__generate_judge_dossier": "生成法官背调与开庭提纲",
     "mcp__qx_legal__export_case": "导出案件资料",
     "mcp__qx_legal__start_hearing": "开始模拟庭审",
     "mcp__qx_legal__get_hearing": "读取模拟庭审",

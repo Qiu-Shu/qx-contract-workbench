@@ -7,6 +7,7 @@ const producers = new Set([
   'mcp__qx_materials__write_contract_opinion',
   'mcp__qx_materials__generate_document_from_template',
   'mcp__qx_materials__render_custom_word_template',
+  'mcp__qx_legal__generate_judge_dossier',
   'mcp__qx_legal__export_case',
   'mcp__qx_legal__generate_litigation_document',
   'mcp__qx_legal__build_source_bound_litigation',

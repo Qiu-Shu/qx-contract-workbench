@@ -371,6 +371,224 @@
       }
     },
     {
+      "name": "generate_judge_dossier",
+      "description": "将已整理的公开履职资料、庭审提纲和两张附表排成 Word 草稿。工具本身不执行检索。\n\n    先读取 judge-background-dossier 技能，再用实际标题和已整理的本案内容生成。只在完成撰稿时调用。\n    spec 包含必填 title 和 blocks，可选 subtitle。未核实事项标为待核，来源链接、案号保留原文。\n    filename 为简单的 .docx 文件名；同名另存。成功后用 present 展示实际返回的文件。\n    ",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/JudgeDossier"
+          },
+          "filename": {
+            "default": "法官背调与开庭提纲.docx",
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "$defs": {
+          "DossierItem": {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "item",
+                "title": "Type",
+                "type": "string"
+              },
+              "num": {
+                "default": "",
+                "title": "Num",
+                "type": "string"
+              },
+              "head": {
+                "default": "",
+                "title": "Head",
+                "type": "string"
+              },
+              "text": {
+                "default": "",
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "title": "DossierItem",
+            "type": "object"
+          },
+          "DossierPageBreak": {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "pagebreak",
+                "title": "Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "title": "DossierPageBreak",
+            "type": "object"
+          },
+          "DossierTable": {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "table",
+                "title": "Type",
+                "type": "string"
+              },
+              "headers": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Headers",
+                "type": "array"
+              },
+              "widths": {
+                "items": {
+                  "type": "number"
+                },
+                "title": "Widths",
+                "type": "array"
+              },
+              "rows": {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "title": "Rows",
+                "type": "array"
+              },
+              "font": {
+                "default": 9.5,
+                "title": "Font",
+                "type": "number"
+              },
+              "center_cols": {
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Center Cols",
+                "type": "array"
+              },
+              "row_height": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Row Height"
+              }
+            },
+            "required": [
+              "type",
+              "headers",
+              "widths",
+              "rows"
+            ],
+            "title": "DossierTable",
+            "type": "object"
+          },
+          "DossierText": {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "h1",
+                  "h2",
+                  "body",
+                  "tip",
+                  "caption"
+                ],
+                "title": "Type",
+                "type": "string"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "title": "DossierText",
+            "type": "object"
+          },
+          "JudgeDossier": {
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "description": "文档的实际标题",
+                "minLength": 1,
+                "pattern": "\\S",
+                "title": "Title",
+                "type": "string"
+              },
+              "subtitle": {
+                "default": "",
+                "title": "Subtitle",
+                "type": "string"
+              },
+              "blocks": {
+                "description": "庭审正文及附表。完整提纲附检索台账和结论一页纸。",
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "body": "#/$defs/DossierText",
+                      "caption": "#/$defs/DossierText",
+                      "h1": "#/$defs/DossierText",
+                      "h2": "#/$defs/DossierText",
+                      "item": "#/$defs/DossierItem",
+                      "pagebreak": "#/$defs/DossierPageBreak",
+                      "table": "#/$defs/DossierTable",
+                      "tip": "#/$defs/DossierText"
+                    },
+                    "propertyName": "type"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/DossierText"
+                    },
+                    {
+                      "$ref": "#/$defs/DossierItem"
+                    },
+                    {
+                      "$ref": "#/$defs/DossierTable"
+                    },
+                    {
+                      "$ref": "#/$defs/DossierPageBreak"
+                    }
+                  ]
+                },
+                "minItems": 1,
+                "title": "Blocks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ],
+            "title": "JudgeDossier",
+            "type": "object"
+          }
+        },
+        "title": "generate_judge_dossierArguments"
+      }
+    },
+    {
       "name": "export_case",
       "description": "从已保存当前记录生成真实Word。internal含来源；client仅客户回复，默认最新一条，不夹内部底稿。\n\n    note_ids可指定当前笔记；更正后的旧记录可get_case(include_history=True)回查，但不默认导出。\n    导出不发送到微信，文件同名另存。工具成功后再提供真实路径。\n    ",
       "inputSchema": {

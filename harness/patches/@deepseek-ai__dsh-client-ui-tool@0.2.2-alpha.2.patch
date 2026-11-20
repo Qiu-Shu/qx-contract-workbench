@@ -1,8 +1,8 @@
 diff --git a/lib/client.js b/lib/client.js
-index 12c1de14..cd622e61 100644
+index 12c1de14..5bca6815 100644
 --- a/lib/client.js
 +++ b/lib/client.js
-@@ -76,6 +76,183 @@ window.__ModuleLoader__.load({
+@@ -76,6 +76,184 @@ window.__ModuleLoader__.load({
  		//#endregion
  		//#region lib/types/client/tool/models/tool-call-model.js
  		/** Locale key per generic row variant. */
@@ -39,6 +39,7 @@ index 12c1de14..cd622e61 100644
 +		  "mcp__qx_legal__read_case_note": "读取办案记录",
 +		  "mcp__qx_legal__read_case_material": "读取案件材料",
 +		  "mcp__qx_legal__search_case_materials": "检索案件材料",
++		  "mcp__qx_legal__generate_judge_dossier": "生成法官背调与开庭提纲",
 +		  "mcp__qx_legal__export_case": "导出案件资料",
 +		  "mcp__qx_legal__start_hearing": "开始模拟庭审",
 +		  "mcp__qx_legal__get_hearing": "读取模拟庭审",
@@ -186,7 +187,7 @@ index 12c1de14..cd622e61 100644
  		const VARIANT_TITLE_KEYS = {
  			search: "tool.title.search",
  			read: "tool.title.read",
-@@ -316,7 +493,7 @@ window.__ModuleLoader__.load({
+@@ -316,7 +494,7 @@ window.__ModuleLoader__.load({
  			const filePath = argumentPath === void 0 ? void 0 : recordedPath ?? (canUseArgumentPath ? argumentPath : void 0);
  			const state = !done ? block.phase === "preparing" ? "preparing" : "running" : block.error?.code === "interrupted" ? "stopped" : block.isError ? "error" : "ok";
  			const base = primary.summary !== "" || argsRaw === null ? primary.summary : argsRaw === "" ? block.callId : abbreviateHomePath(relativizeToCwd(deriveSummary(variant, argsRaw), cwd), home);
@@ -195,7 +196,7 @@ index 12c1de14..cd622e61 100644
  			const output = done ? resultText(block) || null : null;
  			const errorSummary = state === "error" && output !== null ? firstLine(output) : null;
  			return {
-@@ -1880,7 +2057,7 @@ window.__ModuleLoader__.load({
+@@ -1880,7 +2058,7 @@ window.__ModuleLoader__.load({
  				variant: model.variant,
  				toolName,
  				icon: VARIANT_ICONS[model.variant],

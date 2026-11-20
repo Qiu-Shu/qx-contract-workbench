@@ -1,6 +1,7 @@
 {
   "version": 1,
   "labels": {
+    "judge-background-dossier": "法官背调与开庭提纲",
     "qx-authority-check": "法源与版本核验",
     "qx-case-comparison": "类案对比",
     "qx-issue-memo": "争点研究备忘录",

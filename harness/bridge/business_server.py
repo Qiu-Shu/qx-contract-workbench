@@ -10,6 +10,7 @@ from store import MaterialStore
 from business_store import CaseStore
 from hearing import HearingStore
 from workflows import workflow
+from judge_dossier_inputs import JudgeDossier
 import server as material_server
 from server import friendly_errors
 from source_bound_inputs import MaterialCitation, Citation, Excerpt, Calculation, LitigationBrief, LitigationIssue, LitigationClaim, LegalReview, RegisterEntry, ComplianceTracking, SourceGroup
@@ -126,6 +127,22 @@ def read_case_material(case_id: str, path: str, start: int = 0, limit: int = 6,
 def search_case_materials(case_id: str, query: str, offset: int = 0, limit: int = 10) -> dict:
     """仅搜索本案已关联材料及笔记，kind区分二者。笔记是陈述/分析，不因命中变为原始证据。"""
     return cases.search(case_id, query, offset, limit)
+
+
+@mcp.tool()
+@friendly_errors
+def generate_judge_dossier(spec: JudgeDossier, filename: str = '法官背调与开庭提纲.docx') -> dict:
+    """将已整理的公开履职资料、庭审提纲和两张附表排成 Word 草稿。工具本身不执行检索。
+
+    先读取 judge-background-dossier 技能，再用实际标题和已整理的本案内容生成。只在完成撰稿时调用。
+    spec 包含必填 title 和 blocks，可选 subtitle。未核实事项标为待核，来源链接、案号保留原文。
+    filename 为简单的 .docx 文件名；同名另存。成功后用 present 展示实际返回的文件。
+    """
+    from docx_delivery import _publish
+    from judge_dossier_renderer import render
+
+    document = render(spec.model_dump(exclude_unset=True))
+    return {'status': 'draft', **_publish(cases.store, filename, document)}
 
 
 @mcp.tool()

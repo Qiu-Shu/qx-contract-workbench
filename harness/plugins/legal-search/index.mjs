@@ -11,7 +11,9 @@ export function apply(ctx,config={}){
   async function fallback(query,signal){
     signal.throwIfAborted();
     return new Promise((resolve,reject)=>{
-      const child=spawn(config.python,['-X','utf8',script],{cwd:config.workspace,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+      // On Windows curl_cffi uses Python's locale to encode the TLS certificate filename for libcurl.
+      const mode=process.platform==='win32'?'utf8=0':'utf8';
+      const child=spawn(config.python,['-X',mode,script],{cwd:config.workspace,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,PYTHONIOENCODING:'utf-8'}});
       children.add(child);let output='',ended=false;
       const finish=(error,value)=>{if(ended)return;ended=true;children.delete(child);signal.removeEventListener('abort',abort);error?reject(error):resolve(value);};
       const abort=()=>{child.kill();finish(signal.reason);};

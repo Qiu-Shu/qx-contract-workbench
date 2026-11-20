@@ -105,7 +105,11 @@
               fetch: true
               searchTimeoutMs: 60000
           - id: present
-            name: '@deepseek-ai/dsh-tool-present'
+            name: '../../../../plugins/present/index.mjs'
+            config:
+              workspace:
+                __jsExpr: process.cwd()
+              maxFiles: 8
     - id: qx-personal-wechat
       name: D:/qx-harness-workbench-20261102/plugins/wechat/qx-plugin.js
       config:

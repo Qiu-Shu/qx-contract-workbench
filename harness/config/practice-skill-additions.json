@@ -10,10 +10,11 @@
     "qx-authority-check",
     "qx-case-comparison",
     "qx-issue-memo",
-    "qx-lecture-source-pack"
+    "qx-lecture-source-pack",
+    "judge-background-dossier"
   ],
   "externalSkills": ["agent-desktop"],
-  "policy": "Development selection: evidence, three narrowly scoped source-bound workflows and four China legal research adapters available; five broad practice Skills remain withheld. Legacy baseline 185 and 36 disabled entries unchanged; separately count agent-desktop. Research assessments remain authored notes, separate from program quotation matching. No release or legal certification.",
+  "policy": "Development selection includes evidence analysis, three source-bound workflows, four China legal research adapters, and public-source judge research for hearing preparation. Five broad practice Skills remain withheld. Legacy baseline 185 and 36 disabled entries unchanged; separately count agent-desktop. Research assessments remain authored notes, separate from program quotation matching. No release or legal certification.",
   "withheld": [
     "qx-litigation-drafting",
     "qx-employment-review",
@@ -21,6 +22,6 @@
     "qx-compliance-work",
     "qx-ip-register"
   ],
-  "discoveredCount": 194,
-  "automaticallyAvailableCount": 158
+  "discoveredCount": 195,
+  "automaticallyAvailableCount": 159
 }

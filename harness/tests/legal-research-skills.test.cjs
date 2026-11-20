@@ -6,6 +6,7 @@ const {pathToFileURL}=require('node:url');
 const root=path.resolve(__dirname,'..');
 const methods=['authority-check','case-comparison','issue-memo','lecture-source-pack'];
 const names=methods.map(name=>'qx-'+name);
+const dossier='judge-background-dossier';
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const json=file=>JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
 function temporary(t){
@@ -13,26 +14,43 @@ function temporary(t){
   t.after(()=>{assert.equal(path.dirname(path.resolve(folder)),base);fs.rmSync(folder,{recursive:true,force:true});});
   return folder;
 }
-async function discover(workspace,t){
+async function discover(workspace,t,skillDir=path.join(workspace,'.dsh/skills')){
   const {FileSystemSkillProvider}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-skill-filesystem')).href);
   const empty=path.join(temporary(t),'empty'),control=new AbortController(),warnings=[];
   const provider=new FileSystemSkillProvider({get:()=>undefined,logger:{warn:value=>warnings.push(value)}},
-    {signal:control.signal,invalidate(){}},{watch:false,dshHome:empty,agentsHome:empty,bundledSkillDir:empty,customSkillDirs:[path.join(workspace,'.dsh/skills')]});
+    {signal:control.signal,invalidate(){}},{watch:false,dshHome:empty,agentsHome:empty,bundledSkillDir:empty,customSkillDirs:[skillDir]});
   t.after(async()=>{control.abort();await provider.dispose();});
   const found=await provider.list({cwd:workspace}),candidates=Array.isArray(found)?found:found.candidates;
   const definitions=[];for(const candidate of candidates)definitions.push(await provider.get(candidate,{cwd:workspace}));
   assert.deepEqual(warnings,[]);return definitions;
 }
 
-test('four research methods are discoverable and invocable by the real Harness provider',async t=>{
+test('research methods and the judge dossier are discoverable and invocable by the real Harness provider',async t=>{
   const definitions=await discover(path.join(root,'workspace-seed'),t),byName=new Map(definitions.map(x=>[x.name,x]));
   const totals=json('config/practice-skill-additions.json');assert.equal(definitions.length,totals.discoveredCount);
   assert.equal(definitions.filter(x=>x.invocation.modelInvocable).length,totals.automaticallyAvailableCount);
   const {apply}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-tool-skill')).href);let tool;
-  apply({tools:{register:value=>{tool=value;},get:()=>tool},skills:{list:async()=>definitions,get:async name=>byName.get(name),snapshot:async()=>({skills:definitions,complete:true})},workingDirectory:{ensure:async()=>path.join(root,'workspace-seed')},on(){}});
-  for(const name of names){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);
+  const hooks=[];
+  apply({tools:{register:value=>{tool=value;},get:()=>tool},skills:{list:async()=>definitions,get:async name=>byName.get(name),snapshot:async()=>({skills:definitions,complete:true})},workingDirectory:{ensure:async()=>path.join(root,'workspace-seed')},on:(_,hook)=>hooks.push(hook)});
+  for(const name of [...names,dossier]){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);
+    assert.equal(byName.get(name).invocation.userInvocable,true);
     assert.equal((await tool.execute({name},{signal:new AbortController().signal})).name,name);}
   assert.equal(definitions.filter(x=>!x.invocation.modelInvocable).length,36,'legacy disabled methods remain disabled');
+  const agent={session:{surface:{nodes:[]},seq:0}};
+  const rendered=await hooks.at(-1)({agent,signal:new AbortController().signal},async()=>({kind:'continue',messages:[]}));
+  assert.ok(JSON.stringify(rendered.messages).includes(dossier));
+});
+
+test('judge dossier exposes its Chinese label and matching workspace resources',()=>{
+  assert.equal(json('config/skill-labels.zh-CN.json').labels[dossier],'法官背调与开庭提纲');
+  assert.ok(json('config/practice-skill-additions.json').skills.includes(dossier));
+  const config=path.join(root,'config/skills',dossier),seed=path.join(root,'workspace-seed/.dsh/skills',dossier);
+  const files=['SKILL.md','安装说明.txt','references/channels.md','references/format.md','references/verify.md','templates/blank_outline.json',
+    'templates/法官背调与开庭提纲模板.docx','templates/参考范本-通用背调提纲.docx','examples/example.json'];
+  for(const file of files){
+    assert.deepEqual(fs.readFileSync(path.join(seed,file)),fs.readFileSync(path.join(config,file)),file);
+  }
+  assert.ok(!fs.existsSync(path.join(seed,'scripts')));
 });
 
 test('research adapters retain pinned originals, Apache license, local links and real tool names',()=>{
@@ -62,6 +80,7 @@ test('normal installed initialization adds research methods without replacing cu
   const folder=temporary(t),payload=path.join(folder,'payload'),data=path.join(folder,'data');
   const write=(base,file,text)=>{const target=path.join(base,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,text);};
   for(const name of names){const relative='.dsh/skills/'+name+'/SKILL.md';write(path.join(payload,'workspace-seed'),relative,fs.readFileSync(path.join(root,'workspace-seed',relative)));}
+  const dossierDir=path.join('.dsh','skills',dossier);
   for(const name of ['legal-research.md'])write(path.join(payload,'workspace-seed'),'legal-library/workbench/'+name,fs.readFileSync(path.join(root,'workspace-seed/legal-library/workbench',name)));
   const custom='---\nname: qx-authority-check\ndescription: 律师自定义\ndisable-model-invocation: true\nuser-invocable: false\n---\n保留人工规则。\n';
   write(path.join(data,'workspace'),'.dsh/skills/qx-authority-check/SKILL.md',custom);
@@ -70,12 +89,32 @@ test('normal installed initialization adds research methods without replacing cu
   const contractFiles=['.dsh/skills/qx-contract-review/SKILL.md','.dsh/skills/qx-contract-review/references/method.md'];
   for(const file of contractFiles)write(path.join(payload,'workspace-seed'),file,file.endsWith('SKILL.md')?'---\nname: qx-contract-review\ndescription: 合成合同方法\n---\n合成内容\n':'合成参考');
   write(payload,'config/contract-0.2.0-defaults.json',JSON.stringify({files:Object.fromEntries(contractFiles.map(file=>[file,'0'.repeat(64)])),instructionPrefix:'Contract:',oldInstruction:'Contract: old'}));
-  write(payload,'config/portable.json',JSON.stringify([{insert:[{id:'qx-knowledge-ui',name:'@APP@/plugins/knowledge/index.mjs'},{id:'qx-knowledge',name:'@deepseek-ai/dsh-mcp-client'},{id:'qx-upload-privacy',name:'@APP@/plugins/privacy/index.mjs'}]},{id:'llm-deepseek',config:{retryPolicy:{mode:'normal',maxRetries:5,retryableCodes:['MALFORMED_RESPONSE','STREAM_CLOSED']}}}]));
+  const preset=json('packaging/payload-config/portable.json').flatMap(p=>p.insert||[]).find(entry=>entry.id==='preset-qunxing');
+  const provider=preset.config.plugins.find(entry=>entry.id==='skill-filesystem');
+  write(payload,'config/portable.json',JSON.stringify([{insert:[{id:'qx-knowledge-ui',name:'@APP@/plugins/knowledge/index.mjs'},{id:'qx-knowledge',name:'@deepseek-ai/dsh-mcp-client'},{id:'qx-upload-privacy',name:'@APP@/plugins/privacy/index.mjs'},provider]},{id:'llm-deepseek',config:{retryPolicy:{mode:'normal',maxRetries:5,retryableCodes:['MALFORMED_RESPONSE','STREAM_CLOSED']}}}]));
   write(payload,'config/profile-package.json','{}');write(payload,'config/profile-cordis.yml','[]');fs.mkdirSync(path.join(payload,'node_modules'));
-  const {initialize}=require('../desktop/installed-runtime.cjs');initialize(payload,data);initialize(payload,data);
+  const {initialize}=require('../desktop/installed-runtime.cjs');
+  const fingerprint=letter=>write(payload,'config/initialization.json',JSON.stringify({schema:1,id:letter.repeat(64)}));
+  fingerprint('a');
+  assert.equal(initialize(payload,data).status,'initialized');
+  assert.equal(initialize(payload,data).status,'unchanged');
+  assert.ok(!fs.existsSync(path.join(data,'workspace',dossierDir)));
+  fs.cpSync(path.join(root,'workspace-seed',dossierDir),path.join(payload,'workspace-seed',dossierDir),{recursive:true});
+  fingerprint('b');
+  assert.equal(initialize(payload,data).status,'initialized');
   const definitions=await discover(path.join(data,'workspace'),t),byName=new Map(definitions.map(x=>[x.name,x]));
   assert.equal(fs.readFileSync(path.join(data,'workspace/.dsh/skills/qx-authority-check/SKILL.md'),'utf8'),custom);
   assert.equal(byName.get('qx-authority-check').invocation.modelInvocable,false);assert.equal(byName.get('qx-authority-check').invocation.userInvocable,false);
   assert.match(byName.get('my-method').content,/人工内容/);
   for(const name of names.slice(1))assert.equal(byName.get(name).invocation.modelInvocable,true);
+  assert.equal(byName.get(dossier).invocation.modelInvocable,true);
+  const otherWorkspace=path.join(folder,'other-workspace');fs.mkdirSync(otherWorkspace);
+  const installed=JSON.parse(fs.readFileSync(path.join(data,'.local/dsh-home/profiles/web/cordis.patch.yml'),'utf8'));
+  const configured=installed.flatMap(p=>p.insert||[]).find(entry=>entry.id==='skill-filesystem').config.customSkillDirs[0];
+  assert.ok((await discover(otherWorkspace,t,configured)).some(skill=>skill.name===dossier));
+  const customRule='律师保留的同名规则\n',userFile=path.join(data,'workspace',dossierDir,'SKILL.md');
+  fs.writeFileSync(userFile,customRule);
+  fingerprint('c');
+  assert.equal(initialize(payload,data).status,'initialized');
+  assert.equal(fs.readFileSync(userFile,'utf8'),customRule);
 });
