@@ -90,6 +90,7 @@ export function registerConversation(ctx,run){
           if(typeof session!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(session))throw Error('HOST_SESSION_REQUIRED');
           const request=translate(args);
           const host=await authority(session,exec.callId,name,request);
+
           const result=await run('_conversation',{...request,...host.input});
           if(host.detached)await host.detached();
           if(result.download_url){
@@ -100,7 +101,9 @@ export function registerConversation(ctx,run){
           }
           return JSON.stringify(result);
         }catch(error){
-          const detail=normalizeError(error,'conversation');
+          const detail=error?.code==='SELECTED_TOPIC_PENDING'
+            ?{code:'SELECTED_TOPIC_PENDING',safe_message:'请打开拓客助手，点击“继续上次选题”，然后回到对话继续。',retry_class:'user_action'}
+            :normalizeError(error,'conversation');
           return JSON.stringify({error:detail.code,notice:detail.safe_message,detail});
         }
       },presentCall:()=>({card:'generic',kind:'read',title:description.split('。')[0]})});

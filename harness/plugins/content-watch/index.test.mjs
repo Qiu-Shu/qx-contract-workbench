@@ -5,13 +5,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {installContentWatch} from './index.mjs';
 
-async function fixture(t){
+async function fixture(t,{rotate=false}={}){
   const stateDir=await mkdtemp(join(tmpdir(),'qx-watch-route-')),routes=new Map(),effects=[];
   const calls={start:0,prepare:0,collect:0,deliver:0,draft:0,preflight:0};
   const ctx={connection:{fetch:{register:r=>routes.set(r.path,r)}},effect:fn=>effects.push(fn())};
   const item={id:'synthetic-note',title:'合成劳动争议选题',url:'https://www.xiaohongshu.com/explore/synthetic-note',text:'合成资料',textCoverage:'正文'};
   const watcher=await installContentWatch(ctx,{stateDir,workspace:join(stateDir,'workspace')},{schedule:false,
-    client:{checkLogin:async()=>({loggedIn:true,verified:false}),collect:async()=>{calls.collect++;return {items:[item]};}},
+    client:{checkLogin:async()=>({loggedIn:true,verified:false}),collect:async()=>{calls.collect++;return {items:[rotate?{...item,id:item.id+'-'+calls.collect}:item]};}},
     runtime:{ensureStarted:async()=>{calls.start++;},stop:async()=>{}},prepareComponent:async()=>{calls.prepare++;},
     sessionDelivery:{prepare:async()=>{calls.preflight++;},deliver:async report=>{calls.deliver++;await report.onSubmitting({messageId:'report-message'});return {content:'合成摘要'};},
       draft:async report=>{calls.draft++;await report.onSubmitting({messageId:'draft-message'});return {content:'合成口播与拍摄稿'};},dispose(){}}});
@@ -85,4 +85,24 @@ test('plugin shutdown cancels an incomplete settings request before releasing th
   const writing=f.routes.get('/api/qx-content-watch/profile').fetch(req);
   await f.watcher.dispose();
   assert.equal((await writing).status,503);assert.equal(cancelled,true);assert.equal(f.watcher.status().profile,null);
+});
+
+test('recovery action uses the saved original report after report rotation and rejects stale buttons',async t=>{
+  const f=await fixture(t,{rotate:true});
+  await f.request('profile',{practice:'劳动用工',targetClients:'企业负责人',enabled:true});
+  await f.request('action',{action:'run'});await f.watcher.whenIdle();
+  const first=(await f.request('status')).value.lastReport;
+  await f.request('action',{action:'draft',reportId:first.id,itemId:first.items[0].id});await f.watcher.whenIdle();
+  const token=(await f.request('status')).value.topicRecovery;
+  assert.ok(token);assert.notEqual(token,'draft-message');
+  await f.request('action',{action:'run'});await f.watcher.whenIdle();
+  const rotated=(await f.request('status')).value;assert.notEqual(rotated.lastReport.id,first.id);
+  assert.equal(rotated.topicRecovery,token);
+  assert.equal((await f.request('action',{action:'recover-topic',token:'old'})).status,409);
+  const recovered=await f.request('action',{action:'recover-topic',token});
+  assert.equal(recovered.status,200);assert.equal(recovered.value.topicRecovery,undefined);
+  assert.equal((await f.watcher.service.activeTopic('qx-content-watch')).reportId,first.id);
+  assert.equal(await f.watcher.service.selectedTopic('qx-content-watch','draft-message'),null);
+  assert.equal((await f.request('action',{action:'recover-topic',token})).status,409);
+  assert.equal(f.calls.draft,1);
 });

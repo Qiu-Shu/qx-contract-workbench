@@ -261,3 +261,11 @@ test('missing-model status gives setup guidance and leaves an explicit manual re
   assert.equal(button(tree,'立即整理').props.disabled,false);
   await [...f.timers.values()][0]();await tick();assert.equal(f.requests.filter(r=>r.options.method==='POST').length,0);
 });
+
+test('the recovery button posts the observed token and opens the conversation only after success',async t=>{
+  const pending={...apiReady,topicRecovery:'observed-token',lastReport:null};
+  const f=await fixture(t,{respond:async(_url,options)=>options.method==='POST'?apiReady:pending});
+  await button(f.render(),'继续上次选题').props.onClick();await tick();
+  assert.deepEqual(JSON.parse(f.requests.find(r=>r.options.method==='POST').options.body),{action:'recover-topic',token:'observed-token'});
+  assert.deepEqual(f.opened,[apiReady.sessionId]);
+});

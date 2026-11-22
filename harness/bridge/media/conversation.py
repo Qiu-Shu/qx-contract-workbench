@@ -210,14 +210,15 @@ class MediaConversation:
         if type(message.get('seq')) is not int or message['seq']<0 or not isinstance(message.get('text'),str): raise ValueError('HOST_USER_MESSAGE_REQUIRED')
         op=args.get('op');payload=args.get('payload',{})
         if session.startswith('qx-topic-'): raise PermissionError('OUTSIDE_CONVERSATION')
+        selected_revision=None
         if 'host_topic' in args:
             row=self.topic_state(session,args['host_topic'])
             if op in ('resume','new'):
                 if args.get('topic_detach') is not True: raise PermissionError('OUTSIDE_CONVERSATION')
-                if args.get('expected_revision')!=row['ref']['revision']: raise ValueError('VERSION_CONFLICT')
+                selected_revision=row['ref']['revision']
                 # Apply an explicit switch to the ordinary human conversation only.
                 row=self.state(session)
-                args={**args,'expected_revision':row['ref']['revision'] if row['ref'] else 0}
+                # The caller observed the selected revision; persist() checks the base row on commit.
             elif args.get('topic_detach'): raise PermissionError('OUTSIDE_CONVERSATION')
             else: session=row['value']['session_id']
         else:
@@ -281,7 +282,7 @@ class MediaConversation:
                         result['review_notice']='当前草稿版本已准备待核；尚未确认。请展示内容，后续用户明确回复“确认当前版本”后才可确认。'
             result['revision']=row['ref']['revision'] if row['ref'] else 0
             return result
-        revision=row['ref']['revision'] if row['ref'] else 0
+        revision=selected_revision if selected_revision is not None else (row['ref']['revision'] if row['ref'] else 0)
         if type(args.get('expected_revision')) is not int or args['expected_revision']!=revision: raise ValueError('VERSION_CONFLICT')
         if op=='update':
             before=digest(state)

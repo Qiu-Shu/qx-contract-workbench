@@ -312,7 +312,7 @@ test('admitted route survives restart and history eviction; late completion cann
   await f.service.saveProfile(profile);await f.service.run();
   const session='qx-content-watch',reportId=f.service.status().lastReport.id;
   await f.service.draft({reportId,itemId:item.id});
-  await assert.rejects(f.service.activeTopic(session),/SELECTED_TOPIC_UNAVAILABLE/);
+  await assert.rejects(f.service.activeTopic(session),/SELECTED_TOPIC_PENDING/);
   await f.service.selectedTopic(session,'one');
   const statePath=join(f.stateDir,'state.json');
   const saved=JSON.parse(await readFile(statePath,'utf8'));saved.drafts={};
@@ -327,6 +327,96 @@ test('admitted route survives restart and history eviction; late completion cann
   await assert.rejects(reopened.detachTopic(session,'one'),/SELECTED_TOPIC_CHANGED/);
   assert.equal((await reopened.activeTopic(session)).messageId,'two');
   await reopened.detachTopic(session,'two');assert.equal(await reopened.activeTopic(session),null);
-  await rm(join(f.stateDir,'selected-topic.json'));
-  await assert.rejects(reopened.activeTopic(session),/SELECTED_TOPIC_UNAVAILABLE/);
+  assert.deepEqual(JSON.parse(await readFile(statePath,'utf8')).selectedTopic,{phase:'detached'});
+});
+
+test('0.2.19 historical clicks keep genuine read/new/resume on the ordinary conversation after upgrade',async t=>{
+  const f=await fixture(t);
+  await f.service.saveProfile(profile);await f.service.run();
+  const statePath=join(f.stateDir,'state.json'),saved=JSON.parse(await readFile(statePath,'utf8'));
+  const oldId='historical-submission';
+  saved.drafts={[saved.lastReport.id+':'+item.id]:{messageId:oldId,submittedAt:f.time()}};
+  await writeFile(statePath,JSON.stringify(saved));
+  const core=await createContentWatch({stateDir:f.stateDir,client:f.client,deliver:async()=>assert.fail('automatic redelivery')});
+  const session='qx-content-watch';
+  assert.equal(await core.selectedTopic(session,oldId),null);
+  assert.equal(await core.activeTopic(session),null);
+  const {registerConversation}=await import('../media/conversation.mjs');
+  const hooks=new Map(),tools=new Map(),requests=[];
+  const message={id:'genuine-user',source:{kind:'user'},content:[{type:'text',text:'continue'}]};
+  registerConversation({effect:()=>{},on:(name,handler)=>hooks.set(name,handler),tools:{register:tool=>tools.set(tool.name,tool)},
+    get:()=>({active:core.activeTopic}),sessionQuery:{listEvents:async()=>[{seq:7,surface:'current',type:'user/message'}],
+      readEvent:async()=>({target:{type:'user/message',data:message}})}},async(_action,request)=>{requests.push(request);return {ok:true};});
+  const agent={session:{id:session}};
+  hooks.get('agent/inbox/claimed')({agent,message,turn:1});
+  for(const op of ['read','new','resume']){
+    hooks.get('session/event')({id:session},{type:'tool/call',data:{turn:1,callId:op,name:'media_context'}});
+    const args={operation:op,...op==='resume'?{data:'{"project_id":"explicit-user-choice"}'}:{}};
+    const result=await tools.get('media_context').execute(args,{agent,callId:op});
+    assert.equal(JSON.parse(result).ok,true);
+    assert.equal(requests.at(-1).session_id,session);
+    assert.ok(!Object.hasOwn(requests.at(-1),'host_topic'));
+  }
+  for(const malformed of [null,{},'broken',{phase:'pending',messageId:oldId},{phase:'detached',itemId:'tampered'}]){
+    saved.selectedTopic=malformed;await writeFile(statePath,JSON.stringify(saved));
+    const newer=await createContentWatch({stateDir:f.stateDir,client:f.client,deliver:async()=>{}});
+    await assert.rejects(newer.activeTopic(session),/SELECTED_TOPIC_UNAVAILABLE/);
+  }
+});
+
+test('backed-up pending selection recovers by a second click without submitting or authorizing the old message',async t=>{
+  const {inspectScope}=await import('../../desktop/backup-preparation.cjs');
+  const {mkdir,cp,copyFile}=await import('node:fs/promises');
+  const {dirname}=await import('node:path');
+  let dispatches=0;
+  const draft=async report=>{dispatches++;await report.onSubmitting({messageId:'lost-enqueue'});throw Error('stopped before followup');};
+  const f=await fixture(t,{draft});await f.service.saveProfile(profile);await f.service.run();
+  const reportId=f.service.status().lastReport.id,session='qx-content-watch';
+  await f.service.draft({reportId,itemId:item.id});
+  const saved=JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8'));
+  assert.equal(saved.drafts[reportId+':'+item.id].messageId,saved.selectedTopic.messageId);
+  const root=await mkdtemp(join(tmpdir(),'watch-backup-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const location='.local/content-watch';await mkdir(join(root,'.local'));await cp(f.stateDir,join(root,location),{recursive:true});
+  const plan=inspectScope(root);assert.ok(plan.files.some(f=>f.path===location+'/state.json'));
+  assert.ok(!plan.scopes.some(s=>s.policy==='unclassified'));
+  const restored=await mkdtemp(join(tmpdir(),'watch-restored-'));t.after(()=>rm(restored,{recursive:true,force:true}));
+  for(const file of plan.files){
+    await mkdir(dirname(join(restored,file.path)),{recursive:true});
+    await copyFile(join(root,file.path),join(restored,file.path));
+  }
+  const core=await createContentWatch({stateDir:join(restored,location),client:f.client,draft,deliver:async()=>assert.fail('unexpected report')});
+  await assert.rejects(core.activeTopic(session),/SELECTED_TOPIC_PENDING/);
+  await core.draft({reportId,itemId:item.id});
+  assert.equal(dispatches,1);
+  assert.equal((await core.activeTopic(session)).itemId,item.id);
+  assert.equal(await core.selectedTopic(session,'lost-enqueue'),null);
+  await assert.rejects(core.recoverTopic('stale'),/选题状态已更新/);
+});
+
+test('pending tools consistently point to the recovery button, including an explicit new/resume request',async t=>{
+  const {registerConversation}=await import('../media/conversation.mjs');
+  for(const op of ['new','resume']){
+    const f=await fixture(t,{draft:async report=>{await report.onSubmitting({messageId:'uncertain'});throw Error('interrupted');}});
+    await f.service.saveProfile(profile);await f.service.run();await f.service.draft({reportId:f.service.status().lastReport.id,itemId:item.id});
+    const session='qx-content-watch',agent={session:{id:session}},hooks=new Map(),registered=new Map(),calls=[];
+    let seq=1,msg;
+    registerConversation({effect:()=>{},on:(n,fn)=>hooks.set(n,fn),tools:{register:t=>registered.set(t.name,t)},
+      get:()=>({active:f.service.activeTopic,detach:f.service.detachTopic,resolve:f.service.selectedTopic}),
+      sessionQuery:{listEvents:async()=>[{seq,surface:'current',type:'user/message'}],readEvent:async()=>({target:{type:'user/message',data:msg}})}},
+      async(_,req)=>{calls.push(req);assert.equal(req.session_id,session);assert.equal(req.host_topic,undefined);return {ok:true,revision:8};});
+    function claim(text){seq++;msg={id:'human-'+seq,source:{kind:'user'},content:[{type:'text',text}]};
+      hooks.get('agent/inbox/claimed')({agent,message:msg,turn:seq});}
+    async function invoke(operation){
+      hooks.get('session/event')({id:session},{type:'tool/call',data:{turn:seq,callId:operation,name:'media_context'}});
+      return JSON.parse(await registered.get('media_context').execute({operation,...operation==='resume'?{data:'{"project_id":"chosen"}'}:{}},{agent,callId:operation}));
+    }
+    claim('继续写正文');
+    for(const ordinary of ['read','update',op])assert.ok((await invoke(ordinary)).error);
+    claim(op==='new'?'不要新建选题':'不要续接之前的项目');assert.ok((await invoke(op)).error);
+    assert.equal(calls.length,0);
+    claim(op==='new'?'新建一个选题':'续接之前的项目');
+    const blocked=await invoke(op);
+    assert.equal(blocked.error,'SELECTED_TOPIC_PENDING');assert.match(blocked.notice,/继续上次选题/);
+    assert.equal(calls.length,0);
+  }
 });

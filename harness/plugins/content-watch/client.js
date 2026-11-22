@@ -47,7 +47,7 @@ window.qxInstallContentWatch=function(ctx,React){
           else setNotice(next.login?.loggedIn?'小红书已连接。':'已保存本机采集设置，请连接小红书并扫码。');
         }
         else if(path==='profile'){dirty.current=false;setNotice(next.enabled?'方向已保存，继续每 3 天整理一次。':'方向已保存，可点击“立即整理”。');}
-        else if(action==='draft'){
+        else if(action==='draft'||action==='recover-topic'){
           if(next.sessionId){ctx.uiWorkspace.openSession(next.sessionId);onClose();}
           else setNotice('已提交选题，请稍后查看整理会话。');
         }
@@ -107,6 +107,8 @@ window.qxInstallContentWatch=function(ctx,React){
             h('button',{type:'button',disabled:blocked||!configured,onClick:()=>run(state?.enabled?'pause':'resume')},state?.enabled?'暂停整理':'启用定时整理'),
             state?.sessionId&&h('button',{type:'button',disabled:busy||!state?.lastReport,onClick:()=>{ctx.uiWorkspace.openSession(state.sessionId);onClose();}},'查看整理会话'))),
         (error||loadError)&&h('p',{role:'alert',className:'qx-content-notice qx-content-error'},error||loadError),notice&&h('p',{role:'status',className:'qx-content-notice'},notice),
+        state?.topicRecovery&&h('div',{className:'qx-content-actions'},h('span',null,'上次选题尚未完成会话交接。'),
+          h('button',{type:'button',disabled:blocked,onClick:()=>run('recover-topic',{action:'recover-topic',token:state.topicRecovery},'action')},'继续上次选题')),
         state?.lastReport&&h('section',{className:'qx-content-report','aria-label':'最近整理'},h('h3',null,'最近整理'),h('p',null,state.lastReport.title||'小红书内容观察'),h('p',{className:'qx-content-muted'},when(state.lastReport.createdAt)),typeof state.lastReport.content==='string'&&h('details',null,h('summary',null,'查看已保存的报告'),h('pre',null,state.lastReport.content)),
           state.lastReport.items?.length>0&&h('div',{className:'qx-content-topics'},h('p',{className:'qx-content-muted'},'选择一个选题，生成原创口播与拍摄稿。仅依据已取得的标题、简介或正文，不代表已读取视频完整口播。'),
             state.lastReport.items.map(item=>h('div',{className:'qx-content-topic',key:item.id},h('span',null,item.title||'未取得标题'),h('button',{type:'button',disabled:blocked,onClick:()=>run('draft',{action:'draft',reportId:state.lastReport.id,itemId:item.id},'action')},'生成口播与拍摄稿')))),

@@ -101,6 +101,10 @@ async function installOwner(ctx,{stateDir,workspace},dependencies,owner){
       if(data.retryReportId!==undefined&&(typeof data.retryReportId!=='string'||!data.retryReportId||data.retryReportId.length>128))fail('请从已保存的报告重试。');
       return start('run',()=>service.run({retryReportId:data.retryReportId}));
     }
+    if(data.action==='recover-topic'){
+      await service.recoverTopic(data.token);
+      return json(status());
+    }
     if(data.action==='draft'){
       const report=service.status().lastReport;
       if(!report||data.reportId!==report.id||!report.items?.some(item=>item.id===data.itemId))fail('请从本期报告选择有效选题。');

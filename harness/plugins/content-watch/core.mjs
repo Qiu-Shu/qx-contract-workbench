@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename,open,unlink,stat} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 
@@ -50,10 +50,11 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
     const work=stateIO.then(action);
     stateIO=work.catch(()=>{});return work;
   };
-  const save=()=>withStateFile(async()=>{
+  const persistState=async()=>{
     const temporary=statePath+'.'+randomUUID()+'.tmp';
     await writeFile(temporary,JSON.stringify(state)+'\n',{mode:0o600});await rename(temporary,statePath);
-  });
+  };
+  const save=()=>withStateFile(persistState);
   // Windows cannot replace a state file while our own reload still has it open.
   const reloadState=version=>withStateFile(async()=>{
     const saved=JSON.parse(await readFile(statePath,'utf8'));
@@ -72,7 +73,7 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
     state.enabled=false;state.status='error';state.message='上次整理中断，已有报告保留；请先核对整理会话，再恢复后续整理。';state.active=null;await save();
   }
   const snapshot=()=>structuredClone({profile:state.profile,enabled:state.enabled,nextRunAt:state.nextRunAt,lastRunAt:state.lastRunAt,
-    status:lockNotice?'error':state.status,message:lockNotice||state.message,sessionId:'qx-content-watch',lastReport:state.lastReport,login:state.login,scriptPending});
+    status:lockNotice?'error':state.status,message:lockNotice||state.message,sessionId:'qx-content-watch',lastReport:state.lastReport,login:state.login,scriptPending,...(state.selectedTopic?.phase==='pending'?{topicRecovery:recoveryToken(state.selectedTopic)}:{})});
   function failure(error){
     if(error.code==='MODEL_REQUIRED'){
       state.status='model_required';state.message='请先在工作台选择并配置摘要模型，再点击立即整理或恢复整理。';
@@ -191,21 +192,33 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
     if(typeof draft!=='function')throw Error('拍摄稿会话尚未就绪。');
     if(typeof reportId!=='string'||reportId!==state.lastReport?.id||typeof itemId!=='string'||!state.lastReport.items?.some(item=>item.id===itemId))throw Error('请从本期报告选择有效选题。');
     const key=reportId+':'+itemId;
-    if(state.drafts?.[key]){state.message='此选题已交给会话，请到会话继续修改稿件。';return snapshot();}
+
     const version=controlVersion;
     const lock=await acquire();if(!lock)throw Error('正在整理，请稍后生成拍摄稿。');
     scriptPending=true;
     try{
       await reloadState(version);
-      if(state.drafts?.[key])return snapshot();
+      if(state.drafts?.[key]){
+        await withStateFile(async()=>{
+          const route=readRoute();
+          if(route.phase==='pending'&&route.reportId===reportId&&route.itemId===itemId){
+            await recoverPending(recoveryToken(route));
+          }else state.message='此选题已交给会话，请到会话继续修改稿件。';
+        });
+        return snapshot();
+      }
       const report=JSON.parse(await readFile(join(directory,'reports',reportId+'.json'),'utf8'));
       const item=report.items?.find(item=>item.id===itemId);if(report.id!==reportId||!item)throw Error('选题来源记录无效。');
       state.active={id:randomUUID(),phase:'draft-preparing',reportId,itemId};state.message='正在核对选题来源并生成口播与拍摄稿…';await save();
       const result=await draft({...report,onSubmitting:async({messageId})=>{
-        await withStateFile(()=>writeRoute({reportId,itemId,messageId,phase:'pending'}));
-        state.active.phase='draft-submitting';state.active.messageId=messageId;
-        state.drafts={...state.drafts,[key]:{messageId,submittedAt:clock()}};
-        state.drafts=Object.fromEntries(Object.entries(state.drafts).slice(-200));await save();
+        await withStateFile(async()=>{
+          state.active.phase='draft-submitting';state.active.messageId=messageId;
+          const previousDrafts=state.drafts;
+          state.drafts={...previousDrafts,[key]:{messageId,submittedAt:clock()}};
+          state.drafts=Object.fromEntries(Object.entries(state.drafts).slice(-200));
+          try{await writeRoute({reportId,itemId,messageId,phase:'pending'});}
+          catch(error){state.drafts=previousDrafts;throw error;}
+        });
       }},item);
       if(result?.content)await writeFile(join(directory,'reports',reportId+'-draft-'+report.items.indexOf(item)+'.md'),result.content+'\n',{mode:0o600});
       state.message=result?.pending?'拍摄稿已交给会话，请到会话查看进度并继续修改。':'口播与拍摄稿已生成，请到会话查看并核对来源。';
@@ -213,17 +226,36 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
     finally{scriptPending=false;state.active=null;try{await save();}finally{await lock.close();await unlink(lockPath).catch(()=>{});}}
     return snapshot();
   }
-  const routePath=join(directory,'selected-topic.json');
+  // Called only inside withStateFile. Deduplication and routing share state.json's atomic rename.
   async function writeRoute(route){
-    const tmp=routePath+'.'+randomUUID()+'.tmp';
-    await writeFile(tmp,JSON.stringify(route),{mode:0o600});await rename(tmp,routePath);
-  }
-  async function readRoute(){
-    try{return JSON.parse(await readFile(routePath,'utf8'));}
+    const previous=state.selectedTopic;
+    state.selectedTopic=route;
+    try{await persistState();}
     catch(error){
-      if(error.code!=='ENOENT'||Object.keys(state.drafts||{}).length)throw Error('SELECTED_TOPIC_UNAVAILABLE');
-      return {phase:'detached'};
+      if(previous===undefined)delete state.selectedTopic;else state.selectedTopic=previous;
+      throw error;
     }
+  }
+  function readRoute(){
+    if(!Object.hasOwn(state,'selectedTopic'))return {phase:'detached'};
+    const route=state.selectedTopic;
+    if(route?.phase==='detached'&&Object.keys(route).length===1)return route;
+    if(!['pending','admitted','manual'].includes(route?.phase)||typeof route.messageId!=='string'||!route.messageId||
+        typeof route.itemId!=='string'||!route.itemId||typeof route.reportId!=='string'||!/^[a-f0-9-]{36}$/.test(route.reportId))
+      throw Error('SELECTED_TOPIC_UNAVAILABLE');
+    if(route.phase==='pending'&&state.drafts?.[route.reportId+':'+route.itemId]?.messageId!==route.messageId)
+      throw Error('SELECTED_TOPIC_UNAVAILABLE');
+    return route;
+  }
+  function recoveryToken(route){
+    return createHash('sha256').update(JSON.stringify([route.reportId,route.itemId,route.messageId])).digest('hex');
+  }
+  async function recoverPending(token){
+    const route=readRoute();
+    if(route.phase!=='pending'||recoveryToken(route)!==token)throw Object.assign(Error('选题状态已更新，请刷新后重新选择。'),{status:409});
+    await loadTopic(route);
+    await writeRoute({...route,phase:'manual'});
+    state.message='已恢复这条选题，请到会话继续修改稿件。';
   }
   async function loadTopic(route){
     const {reportId,itemId,messageId}=route;
@@ -238,8 +270,8 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
     selectedTopic(sessionId,messageId){
       if(sessionId!=='qx-content-watch'||!messageId)return null;
       return withStateFile(async()=>{
-        const route=await readRoute();
-        if(route.phase==='detached'||route.messageId!==messageId)return null;
+        const route=readRoute();
+        if(route.phase==='detached'||route.phase==='manual'||route.messageId!==messageId)return null;
         if(route.phase==='pending'){
           if(state.drafts?.[route.reportId+':'+route.itemId]?.messageId!==messageId)throw Error('INVALID_SELECTED_REPORT');
           const topic=await loadTopic(route);
@@ -249,20 +281,21 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
         return loadTopic(route);
       });
     },
+    recoverTopic(token){return withStateFile(()=>recoverPending(token));},
     activeTopic(sessionId){
       if(sessionId!=='qx-content-watch')throw Error('OUTSIDE_CONVERSATION');
       return withStateFile(async()=>{
-        const route=await readRoute();
+        const route=readRoute();
         if(route.phase==='detached')return null;
-        if(route.phase!=='admitted')throw Error('SELECTED_TOPIC_UNAVAILABLE');
+        if(route.phase==='pending')throw Object.assign(Error('SELECTED_TOPIC_PENDING'),{code:'SELECTED_TOPIC_PENDING'});
         return loadTopic(route);
       });
     },
     detachTopic(sessionId,messageId){
       if(sessionId!=='qx-content-watch')throw Error('OUTSIDE_CONVERSATION');
       return withStateFile(async()=>{
-        const route=await readRoute();
-        if(route.phase!=='admitted'||route.messageId!==messageId)throw Error('SELECTED_TOPIC_CHANGED');
+        const route=readRoute();
+        if(!['admitted','manual'].includes(route.phase)||route.messageId!==messageId)throw Error('SELECTED_TOPIC_CHANGED');
         await writeRoute({phase:'detached'});
       });
     },
