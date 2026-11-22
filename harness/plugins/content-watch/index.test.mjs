@@ -63,3 +63,26 @@ test('cached retry route validates its id and never falls back to paid collectio
   assert.equal((await f.request('status')).value.status,'error');
   assert.equal(f.calls.collect,0);assert.equal(f.calls.preflight,0);assert.equal(f.calls.deliver,0);
 });
+
+test('a second plugin cannot write the same directory until the old plugin has disposed',async t=>{
+  const f=await fixture(t);
+  const ctx={connection:{fetch:{register(){}}},effect(){}};
+  const config={stateDir:f.stateDir,workspace:join(f.stateDir,'workspace')};
+  const deps={schedule:false,client:{},runtime:{stop:async()=>{}},sessionDelivery:{dispose(){}}};
+  await f.request('profile',{practice:'合同',targetClients:'企业',enabled:false});
+  const pending=installContentWatch(ctx,config,deps);
+  await assert.rejects(pending,/已被另一个/);
+  await f.watcher.dispose();
+  const reopened=await installContentWatch(ctx,config,deps);
+  try{assert.equal(reopened.status().profile.practice,'合同');assert.equal(reopened.status().enabled,false);}
+  finally{await reopened.dispose();}
+});
+
+test('plugin shutdown cancels an incomplete settings request before releasing the writer',async t=>{
+  const f=await fixture(t);let cancelled=false;
+  const body=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{'));},cancel(){cancelled=true;}});
+  const req=new Request('http://localhost/api/qx-content-watch/profile',{method:'POST',headers:{'x-qx-content-watch':'1','content-type':'application/json'},body,duplex:'half'});
+  const writing=f.routes.get('/api/qx-content-watch/profile').fetch(req);
+  await f.watcher.dispose();
+  assert.equal((await writing).status,503);assert.equal(cancelled,true);assert.equal(f.watcher.status().profile,null);
+});

@@ -290,3 +290,43 @@ test('an explicit saved-report retry never falls back to collection after the sa
   assert.equal(f.service.status().lastReport.id,report.id);
   assert.deepEqual(report.profile,{practice:profile.practice,targetClients:profile.targetClients});
 });
+
+test('private topic lookup requires a persisted click and an intact saved report',async t=>{
+  const f=await fixture(t,{draft:async report=>{await report.onSubmitting({messageId:'selected'});return {content:'draft'};}});
+  await f.service.saveProfile(profile);await f.service.run();
+  const reportId=f.service.status().lastReport.id;
+  await f.service.draft({reportId,itemId:item.id});
+  const lookup=f.service.selectedTopic;
+  assert.deepEqual(await lookup('qx-content-watch','selected'),{reportId,itemId:item.id,messageId:'selected',title:item.title,audience:profile.targetClients});
+  assert.equal(await lookup('foreign','selected'),null);
+  assert.equal(await lookup('qx-content-watch','unknown'),null);
+  await writeFile(join(f.stateDir,'reports',reportId+'.json'),JSON.stringify({id:reportId,items:[]}));
+  await assert.rejects(lookup('qx-content-watch','selected'),/INVALID_SELECTED_REPORT/);
+});
+
+test('admitted route survives restart and history eviction; late completion cannot reset a new selection',async t=>{
+  let nextMessage='one';
+  const draft=async report=>{await report.onSubmitting({messageId:nextMessage});return {content:'draft'};};
+  const f=await fixture(t,{draft});
+  f.client.collect=async()=>({items:[item,{...item,id:'new-item'}],warnings:[]});
+  await f.service.saveProfile(profile);await f.service.run();
+  const session='qx-content-watch',reportId=f.service.status().lastReport.id;
+  await f.service.draft({reportId,itemId:item.id});
+  await assert.rejects(f.service.activeTopic(session),/SELECTED_TOPIC_UNAVAILABLE/);
+  await f.service.selectedTopic(session,'one');
+  const statePath=join(f.stateDir,'state.json');
+  const saved=JSON.parse(await readFile(statePath,'utf8'));saved.drafts={};
+  await writeFile(statePath,JSON.stringify(saved));
+  const reopened=await createContentWatch({stateDir:f.stateDir,client:f.client,draft,deliver:async()=>({content:'report'})});
+  assert.equal((await reopened.activeTopic(session)).messageId,'one');
+  nextMessage='two';
+  await reopened.draft({reportId:reopened.status().lastReport.id,itemId:'new-item'});
+  assert.equal(await reopened.selectedTopic(session,'one'),null);
+  await assert.rejects(reopened.detachTopic(session,'one'),/SELECTED_TOPIC_CHANGED/);
+  await reopened.selectedTopic(session,'two');
+  await assert.rejects(reopened.detachTopic(session,'one'),/SELECTED_TOPIC_CHANGED/);
+  assert.equal((await reopened.activeTopic(session)).messageId,'two');
+  await reopened.detachTopic(session,'two');assert.equal(await reopened.activeTopic(session),null);
+  await rm(join(f.stateDir,'selected-topic.json'));
+  await assert.rejects(reopened.activeTopic(session),/SELECTED_TOPIC_UNAVAILABLE/);
+});

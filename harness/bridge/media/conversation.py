@@ -3,6 +3,7 @@
 The conversation model writes drafts; this module never calls a second model.
 Existing validators, revisions, review and durable export jobs remain authoritative.
 """
+from contextlib import nullcontext
 import re
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
@@ -24,9 +25,9 @@ class MediaConversation:
     def current(self, entity_id):
         return self.store.load(self.store.head(entity_id), current=True) if entity_id else None
 
-    def state(self, session):
+    def state(self, session, transaction=None):
         # Deliberately query only this host session, never load all conversation bodies.
-        with self.store.db() as db:
+        with (nullcontext(transaction) if transaction is not None else self.store.db()) as db:
             row=db.execute('''SELECT e.id,e.revision,r.sha256 FROM media_entities e
                 JOIN media_revisions r ON r.entity_id=e.id AND r.revision=e.revision
                 WHERE e.kind='conversation' AND e.workspace_id=? AND e.owner_user_id=?
@@ -36,11 +37,11 @@ class MediaConversation:
                 return self.store._load(db,dict(kind='conversation',entity_id=row['id'],revision=row['revision'],content_sha256=row['sha256']))
         return {'ref':None,'value':d.MediaConversationSnapshot(session_id=session).model_dump(mode='json')}
 
-    def persist(self, row, state):
+    def persist(self, row, state, transaction=None):
         ref=row['ref']
         saved=self.store.save('conversation',state,expected_revision=ref['revision'] if ref else 0,
-                              entity_id=ref['entity_id'] if ref else None)
-        return self.store.load(saved)
+                              entity_id=ref['entity_id'] if ref else None,transaction=transaction)
+        return self.store._load(transaction,saved) if transaction is not None else self.store.load(saved)
 
     def content(self, state):
         if not state['project_id']: return {}
@@ -105,7 +106,7 @@ class MediaConversation:
         if target not in ('source','memory') or identifier not in state[target+'_ids']: raise PermissionError('OUTSIDE_CONVERSATION')
         return digest(self.current(identifier)['ref'])
 
-    def update(self, state, payload):
+    def update(self, state, payload, transaction=None):
         changes=d.MediaConversationDetails.model_validate(payload).model_dump(mode='json',exclude_unset=True)
         if any(v is None for v in changes.values()): raise ValueError('EMPTY_DETAIL')
         details={**state['details'],**changes};state['details']=details
@@ -117,13 +118,13 @@ class MediaConversation:
         if profile and profile['value']==profile_value: profile_ref=profile['ref']
         else:
             # A resumed project's profile can be shared with older projects. Preserve it.
-            profile_ref=self.store.save('profile',profile_value,expected_revision=0).model_dump()
+            profile_ref=self.store.save('profile',profile_value,expected_revision=0,transaction=transaction).model_dump()
         project_value=d.MediaProjectInput.model_validate(dict(profile_ref=profile_ref,title=details['title'],audience=details['audience'],
             **{k:details[k] for k in ('platform','target_duration_ms','constraints') if details.get(k) is not None})).model_dump(mode='json')
         if existing and existing['value']==project_value: project_ref=existing['ref']
         else:
             project_ref=self.store.save('project',project_value,expected_revision=existing['ref']['revision'] if existing else 0,
-                entity_id=existing['ref']['entity_id'] if existing else None).model_dump()
+                entity_id=existing['ref']['entity_id'] if existing else None,transaction=transaction).model_dump()
         state.update(profile_id=profile_ref['entity_id'],project_id=project_ref['entity_id'],project_revision=project_ref['revision'])
 
     def save(self, state, payload):
@@ -182,12 +183,47 @@ class MediaConversation:
                 if ref.kind in ('source','memory') and ref.entity_id not in state[ref.kind+'_ids']:
                     state[ref.kind+'_ids'].append(ref.entity_id)
 
+    def topic_state(self, session, topic):
+        fields(topic,['report_id','item_id','title','audience'])
+        if session!='qx-content-watch' or not all(isinstance(topic.get(k),str) and topic[k] for k in ('report_id','item_id','title','audience')):
+            raise PermissionError('OUTSIDE_CONVERSATION')
+        alias='qx-topic-'+digest([session,topic['report_id'],topic['item_id']])
+        row=self.state(alias)
+        if row['ref'] is None:
+            # Creation of the profile, project and immutable scope binding commits together.
+            with self.store.db(write=True) as db:
+                row=self.state(alias,db)
+                if row['ref'] is None:
+                    state=row['value']
+                    self.update(state,{'title':topic['title'],'audience':topic['audience']},db)
+                    state['topic_project_id']=state['project_id']
+                    row=self.persist(row,state,db)
+        state=row['value']
+        if not state.get('topic_project_id') or state['project_id']!=state['topic_project_id']:
+            raise PermissionError('OUTSIDE_CONVERSATION')
+        return row
+
     def dispatch(self, args):
-        fields(args,['session_id','user_message','op','payload','expected_revision'])
+        fields(args,['session_id','user_message','op','payload','expected_revision','host_topic','topic_detach'])
         session=args.get('session_id');d.MediaConversationSnapshot(session_id=session)
         message=args.get('user_message',{});fields(message,['seq','text'])
         if type(message.get('seq')) is not int or message['seq']<0 or not isinstance(message.get('text'),str): raise ValueError('HOST_USER_MESSAGE_REQUIRED')
-        op=args.get('op');payload=args.get('payload',{});row=self.state(session);state=row['value']
+        op=args.get('op');payload=args.get('payload',{})
+        if session.startswith('qx-topic-'): raise PermissionError('OUTSIDE_CONVERSATION')
+        if 'host_topic' in args:
+            row=self.topic_state(session,args['host_topic'])
+            if op in ('resume','new'):
+                if args.get('topic_detach') is not True: raise PermissionError('OUTSIDE_CONVERSATION')
+                if args.get('expected_revision')!=row['ref']['revision']: raise ValueError('VERSION_CONFLICT')
+                # Apply an explicit switch to the ordinary human conversation only.
+                row=self.state(session)
+                args={**args,'expected_revision':row['ref']['revision'] if row['ref'] else 0}
+            elif args.get('topic_detach'): raise PermissionError('OUTSIDE_CONVERSATION')
+            else: session=row['value']['session_id']
+        else:
+            if args.get('topic_detach'): raise PermissionError('OUTSIDE_CONVERSATION')
+            row=self.state(session)
+        state=row['value']
         if op=='read':
             fields(payload,[]);return self.snapshot(row)
         if op=='schema':

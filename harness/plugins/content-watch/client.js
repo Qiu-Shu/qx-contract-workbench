@@ -46,7 +46,7 @@ window.qxInstallContentWatch=function(ctx,React){
           if(next.connection?.provider==='justone')setNotice(next.connection.tokenConfigured?'已保存 API 凭据；首次整理时验证服务连接。':'已保存连接设置，请填写 API 凭据。');
           else setNotice(next.login?.loggedIn?'小红书已连接。':'已保存本机采集设置，请连接小红书并扫码。');
         }
-        else if(path==='profile'){dirty.current=false;setNotice('已保存。每 3 天整理一次，结果进入专用会话。');}
+        else if(path==='profile'){dirty.current=false;setNotice(next.enabled?'方向已保存，继续每 3 天整理一次。':'方向已保存，可点击“立即整理”。');}
         else if(action==='draft'){
           if(next.sessionId){ctx.uiWorkspace.openSession(next.sessionId);onClose();}
           else setNotice('已提交选题，请稍后查看整理会话。');
@@ -77,13 +77,13 @@ window.qxInstallContentWatch=function(ctx,React){
     return h('dialog',{className:'qx-content-panel',ref:dialog,'aria-labelledby':'qx-content-heading',onCancel:e=>{e.preventDefault();onClose();}},
       h('header',{className:'qx-content-header'},h('div',null,h('h2',{id:'qx-content-heading'},'拓客内容'),h('p',null,'从行业内容中，找到值得回答的客户问题')),h('button',{type:'button',className:'qx-content-close','aria-label':'关闭拓客内容',onClick:onClose},'×')),
       h('div',{className:'qx-content-body'},
-        h('div',{className:'qx-content-cadence'},h('strong',null,'每 3 天'),h('span',null,'小红书内容观察 → 工作台专用会话')),
+        h('div',{className:'qx-content-cadence'},h('strong',null,state?.enabled?'每 3 天':'按需整理'),h('span',null,'小红书内容观察 → 工作台专用会话')),
         h('p',{className:'qx-content-muted'},'填写你擅长的业务和希望服务的客户。无需先准备知识库资料。'),
         h('p',{className:'qx-content-muted'},'业务方向和客户类型将用于平台搜索，请填写公开类别，不填案件详情或当事人信息。'),
-        h('form',{onSubmit:e=>{e.preventDefault();if(practice.trim()&&targetClients.trim())return run(null,{practice:practice.trim(),targetClients:targetClients.trim(),enabled:true});}},
+        h('form',{onSubmit:e=>{e.preventDefault();if(practice.trim()&&targetClients.trim())return run(null,{practice:practice.trim(),targetClients:targetClients.trim(),enabled:state?.enabled===true});}},
           field('业务方向',practice,setPractice,'例如：劳动用工、公司治理、婚姻家事'),field('目标客户',targetClients,setTargetClients,'例如：中小企业负责人、人力资源负责人'),
-          h('p',{className:'qx-content-muted'},'保存后启用每 3 天（72 小时）整理。摘要使用当前模型，沿用现有用量设置；请保持电脑开机、联网且不休眠。'),
-          h('div',{className:'qx-content-actions'},h('button',{type:'submit',className:'qx-content-primary',disabled:blocked||!practice.trim()||!targetClients.trim()},busy?'正在处理…':'保存并启用'))),
+          h('p',{className:'qx-content-muted'},'默认按需整理。可手动开启每 3 天（72 小时）整理，使用当前模型。定时运行需要电脑开机并联网。'),
+          h('div',{className:'qx-content-actions'},h('button',{type:'submit',className:'qx-content-primary',disabled:blocked||!practice.trim()||!targetClients.trim()},busy?'正在处理…':'保存业务方向'))),
         h('section',{className:'qx-content-connection','aria-label':'小红书连接'},h('div',{className:'qx-content-section-heading'},h('h3',null,'小红书采集连接'),h('span',{className:'qx-content-status','data-status':state?.status||'unconfigured'},unsavedConnection?'连接设置待保存':apiSelected?(tokenConfigured?'API 凭据已保存':'尚未设置 API 凭据'):loggedIn?'已连接'+(state.login.username?' · '+state.login.username:''):expired?'登录已过期':'尚未连接')),
           h('label',{className:'qx-content-field'},h('span',null,'采集方式'),h('select',{'aria-label':'采集方式',value:provider,disabled:blocked,onChange:e=>{connectionDirty.current=true;setProvider(e.target.value);setQr(null);setNotice('');}},h('option',{value:'justone'},'JustOneAPI'),h('option',{value:'local-xhs'},'本机扫码采集'))),
           apiSelected?h(React.Fragment,null,
@@ -104,7 +104,7 @@ window.qxInstallContentWatch=function(ctx,React){
           taskMessage&&h('p',{className:'qx-content-muted'},taskMessage),
           unsavedProfile&&h('p',{className:'qx-content-muted'},'业务方向或目标客户已修改，请先保存再整理。'),
           h('div',{className:'qx-content-actions'},h('button',{type:'button',className:'qx-content-primary',disabled:blocked||!configured||(!canCollect&&!retrySaved)||unsavedConnection||unsavedProfile,onClick:()=>retrySaved?run('run',{action:'run',retryReportId:state.lastReport.id},'action'):run('run')},running?'正在整理…':retrySaved?'重试整理已保存内容':'立即整理'),
-            h('button',{type:'button',disabled:blocked||!configured,onClick:()=>run(state?.enabled?'pause':'resume')},state?.enabled?'暂停整理':'恢复整理'),
+            h('button',{type:'button',disabled:blocked||!configured,onClick:()=>run(state?.enabled?'pause':'resume')},state?.enabled?'暂停整理':'启用定时整理'),
             state?.sessionId&&h('button',{type:'button',disabled:busy||!state?.lastReport,onClick:()=>{ctx.uiWorkspace.openSession(state.sessionId);onClose();}},'查看整理会话'))),
         (error||loadError)&&h('p',{role:'alert',className:'qx-content-notice qx-content-error'},error||loadError),notice&&h('p',{role:'status',className:'qx-content-notice'},notice),
         state?.lastReport&&h('section',{className:'qx-content-report','aria-label':'最近整理'},h('h3',null,'最近整理'),h('p',null,state.lastReport.title||'小红书内容观察'),h('p',{className:'qx-content-muted'},when(state.lastReport.createdAt)),typeof state.lastReport.content==='string'&&h('details',null,h('summary',null,'查看已保存的报告'),h('pre',null,state.lastReport.content)),

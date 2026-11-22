@@ -1,5 +1,8 @@
-import {readFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {tmpdir} from 'node:os';
+import leases from '../../desktop/directory-lease.cjs';
+import {mkdir,realpath,readFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
 import {createContentWatch} from './core.mjs';
 import {createConnectionStore} from './connection.mjs';
 import {createXhsClient} from './xiaohongshu.mjs';
@@ -11,11 +14,13 @@ export const name='qx-content-watch';
 export const inject=['connection','agents','workspaceRegistry','qxKnowledge'];
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
-async function body(request){
+async function body(request,signal){
   if(!request.headers.get('content-type')?.startsWith('application/json'))fail('需要 JSON 请求。',415);
   const reader=request.body?.getReader();if(!reader)fail('请求为空。');const parts=[];let bytes=0;
-  try{while(true){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>16384){await reader.cancel();fail('请求过长，请缩短输入。',413);}parts.push(value);}}
-  finally{reader.releaseLock();}
+  const cancel=()=>{void reader.cancel().catch(()=>{});};
+  signal.addEventListener('abort',cancel,{once:true});
+  try{while(true){const {value,done}=await reader.read();if(signal.aborted)fail('拓客助手已停止。',503);if(done)break;bytes+=value.byteLength;if(bytes>16384){await reader.cancel();fail('请求过长，请缩短输入。',413);}parts.push(value);}}
+  finally{signal.removeEventListener('abort',cancel);reader.releaseLock();}
   let result;try{result=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{fail('请求格式无效。');}
   if(!result||typeof result!=='object'||Array.isArray(result))fail('请求格式无效。');return result;
 }
@@ -23,6 +28,18 @@ async function body(request){
 export async function installContentWatch(ctx,config={},dependencies={}){
   if(!config.workspace||!config.stateDir)throw Error('拓客助手需要明确的工作区与资料目录。');
   const stateDir=resolve(config.stateDir),workspace=resolve(config.workspace);
+  await mkdir(stateDir,{recursive:true,mode:0o700});
+  const canonical=await realpath(stateDir);
+  const key=createHash('sha256').update(process.platform==='win32'?canonical.toLowerCase():canonical).digest('hex').slice(0,24);
+  const name='qx-content-watch-'+key;
+  const pipe=process.platform==='win32'?'\\\\.\\pipe\\'+name:process.platform==='linux'?'\0'+name:join(tmpdir(),name+'.sock');
+  let owner;
+  try{owner=await leases.claimPipes([pipe]);}
+  catch(error){if(error.code==='EADDRINUSE')throw Error('此拓客资料目录已被另一个工作台使用。');throw error;}
+  try{return await installOwner(ctx,{stateDir,workspace},dependencies,owner);}
+  catch(error){await owner.close();throw error;}
+}
+async function installOwner(ctx,{stateDir,workspace},dependencies,owner){
   const connection=dependencies.connectionStore||await createConnectionStore({stateDir});
   const runtime=dependencies.runtime||createXhsRuntime({stateDir});
   const local=createXhsClient({authToken:()=>runtime.authToken});
@@ -32,12 +49,16 @@ export async function installContentWatch(ctx,config={},dependencies={}){
   const ensureStarted=async()=>{if(connection.status().provider==='local-xhs')await runtime.ensureStarted();};
   const prepare=async()=>{
     if(connection.status().provider!=='local-xhs')return;
-    await (dependencies.prepareComponent||prepareContentWatch)({stateDir});await runtime.ensureStarted();
+    await (dependencies.prepareComponent||prepareContentWatch)({stateDir});
+    if(disposed)fail('拓客助手已停止。',503);
+    await runtime.ensureStarted();
   };
   const service=await createContentWatch({stateDir,client:{checkLogin:options=>selected().checkLogin(options),
     loginQr:options=>selected().loginQr(options),collect:(profile,options)=>selected().collect(profile,options)},
     prepareDelivery:()=>delivery.prepare(),deliver:report=>delivery.deliver(report),draft:(report,item)=>delivery.draft(report,item),ensureStarted,prepare});
+  ctx.provide?.('qxSelectedTopic',{resolve:service.selectedTopic,active:service.activeTopic,detach:service.detachTopic});
   let background=null,backgroundKind=null,disposed=false,mutating=false;
+  const activeRequests=new Set(),lifetime=new AbortController();
   const status=()=>({...service.status(),connection:connection.status(),
     ...(backgroundKind==='draft'?{scriptPending:true}:background?{status:'running'}:{})});
   const busy=()=>background||service.isBusy();
@@ -49,16 +70,18 @@ export async function installContentWatch(ctx,config={},dependencies={}){
   }
   function route(path,methods,handler){ctx.connection.fetch.register({path:'/api/qx-content-watch/'+path,methods,
     requestBody:methods.includes('POST')?'streaming':'buffered',fetch:async request=>{
-      let held=false;
+      let held=false,finish;
+      const done=new Promise(resolve=>{finish=resolve;});activeRequests.add(done);
       try{
         if(disposed)fail('拓客助手已停止，请重新打开工作台。',503);
         const expected=new URL(request.url),host=request.headers.get('host');if(host)expected.host=host;
         if(request.headers.get('x-qx-content-watch')!=='1'||(request.headers.get('origin')&&request.headers.get('origin')!==expected.origin))fail('请从工作台内操作。',403);
         if(request.method==='POST'){if(mutating)fail('设置正在保存，请稍后再试。',409);mutating=true;held=true;}
-        const data=request.method==='POST'?await body(request):{};
+        const data=request.method==='POST'?await body(request,lifetime.signal):{};
+        if(disposed)fail('拓客助手已停止。',503);
         return await handler(data);
       }catch(error){return json({error:error.status?error.message:'操作未完成，已有资料保留；请检查输入或稍后重试。'},error.status||400);}
-      finally{if(held)mutating=false;}
+      finally{if(held)mutating=false;activeRequests.delete(done);finish();}
     }});}
   route('status',['GET'],()=>json(status()));
   route('profile',['POST'],async data=>{
@@ -98,9 +121,15 @@ export async function installContentWatch(ctx,config={},dependencies={}){
   let timer,initial;
   const tick=()=>{if(!disposed&&!busy()&&!mutating)void service.tick().catch(()=>{});};
   if(dependencies.schedule!==false){timer=setInterval(tick,60000);timer.unref?.();initial=setTimeout(tick,30000);initial.unref?.();}
-  async function dispose(){
-    if(disposed)return;disposed=true;clearInterval(timer);clearTimeout(initial);delivery.dispose();
-    await Promise.allSettled([runtime.stop(),service.dispose()]);await background;
+  let shutdown;
+  function dispose(){
+    if(shutdown)return shutdown;
+    disposed=true;lifetime.abort();clearInterval(timer);clearTimeout(initial);delivery.dispose();
+    shutdown=(async()=>{
+      await Promise.all([Promise.allSettled([...activeRequests,service.dispose(),background]),runtime.stop()]);
+      await owner.close();
+    })();
+    return shutdown;
   }
   ctx.effect(()=>dispose,'qx-content-watch lifetime');
   return {status,dispose,whenIdle:async()=>{await background;},service};

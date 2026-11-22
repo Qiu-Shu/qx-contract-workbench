@@ -43,11 +43,14 @@ export function createXhsRuntime({stateDir,executable,baseUrl='http://127.0.0.1:
   }
   async function stopOwned(){
     const owned=child;child=null;
-    if(!owned||owned.exitCode!==null)return;
+    if(!owned||owned.exitCode!==null||owned.signalCode||!owned.pid)return;
+    const exited=new Promise(resolve=>{owned.once('exit',resolve);owned.once('close',resolve);});
     if(process.platform==='win32'&&owned.pid){
       const killer=spawnImpl('taskkill',['/PID',String(owned.pid),'/T','/F'],{windowsHide:true,stdio:'ignore',shell:false});
       killer.on('error',()=>owned.kill());
+      killer.on('exit',code=>{if(code&&owned.exitCode===null&&!owned.signalCode)owned.kill();});
     }else owned.kill();
+    await exited;
   }
   async function start(){
     try{

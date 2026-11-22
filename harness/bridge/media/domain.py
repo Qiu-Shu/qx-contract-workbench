@@ -299,6 +299,7 @@ class MediaConversationPending(DomainModel):
 
 
 class MediaConversationSnapshot(DomainModel):
+    topic_project_id: Identifier | None = None
     session_id: Annotated[str, Field(pattern=r'^[A-Za-z0-9_-]{1,128}$')]
     details: MediaConversationDetails = Field(default_factory=MediaConversationDetails)
     profile_id: Identifier | None = None

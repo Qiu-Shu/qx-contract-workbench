@@ -9,11 +9,13 @@ const legacy = 'D:/qx-contract-workbench-20261102';
 const dataParent = path.join(legacy,'.local/desktop-data');
 const node = 'C:/Users/Lenovo/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe';
 const {createModelCredentialStore} = require(path.join(legacy,'desktop/model-credentials.cjs'));
+const {claimLauncher}=require('../desktop/installed-stop.cjs');
 const {createCaseMemoryRuntime} = require('../desktop/case-memory-runtime.cjs');
 app.setName('qunxing-workbench-desktop');
 app.setPath('userData',dataParent);
 app.disableHardwareAcceleration();
 app.whenReady().then(async()=>{
+  const owner=await claimLauncher(root);
   const local=path.join(root,'.local'); fs.mkdirSync(local,{recursive:true});
   const profile=path.join(local,'dsh-home/profiles/web'); fs.mkdirSync(profile,{recursive:true});
   // UI settings are saved in this profile. Never overwrite them on each launch.
@@ -21,7 +23,7 @@ app.whenReady().then(async()=>{
   if(!fs.existsSync(profilePatch))fs.copyFileSync(path.join(root,'config/cordis.patch.yml'),profilePatch);
   const store=createModelCredentialStore({dataParent,safeStorage});
   let child,memoryRuntime;
-  const finish=async code=>{try{await memoryRuntime?.stop();}catch{code=1;console.error('增强记忆数据库尚未确认停止。');}app.exit(code);};
+  const finish=async code=>{try{await memoryRuntime?.stop();}catch{code=1;console.error('增强记忆数据库尚未确认停止。');}await owner.close();app.exit(code);};
   const status=await store.withSecret(async secret=>{
     try{memoryRuntime=await createCaseMemoryRuntime({data:root,payload:root,
       python:path.join(legacy,'.venv/Scripts/python.exe'),secret});}

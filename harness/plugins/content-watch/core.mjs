@@ -202,6 +202,7 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
       const item=report.items?.find(item=>item.id===itemId);if(report.id!==reportId||!item)throw Error('选题来源记录无效。');
       state.active={id:randomUUID(),phase:'draft-preparing',reportId,itemId};state.message='正在核对选题来源并生成口播与拍摄稿…';await save();
       const result=await draft({...report,onSubmitting:async({messageId})=>{
+        await withStateFile(()=>writeRoute({reportId,itemId,messageId,phase:'pending'}));
         state.active.phase='draft-submitting';state.active.messageId=messageId;
         state.drafts={...state.drafts,[key]:{messageId,submittedAt:clock()}};
         state.drafts=Object.fromEntries(Object.entries(state.drafts).slice(-200));await save();
@@ -212,8 +213,59 @@ export async function createContentWatch({stateDir,client,deliver,draft,prepareD
     finally{scriptPending=false;state.active=null;try{await save();}finally{await lock.close();await unlink(lockPath).catch(()=>{});}}
     return snapshot();
   }
+  const routePath=join(directory,'selected-topic.json');
+  async function writeRoute(route){
+    const tmp=routePath+'.'+randomUUID()+'.tmp';
+    await writeFile(tmp,JSON.stringify(route),{mode:0o600});await rename(tmp,routePath);
+  }
+  async function readRoute(){
+    try{return JSON.parse(await readFile(routePath,'utf8'));}
+    catch(error){
+      if(error.code!=='ENOENT'||Object.keys(state.drafts||{}).length)throw Error('SELECTED_TOPIC_UNAVAILABLE');
+      return {phase:'detached'};
+    }
+  }
+  async function loadTopic(route){
+    const {reportId,itemId,messageId}=route;
+    if(!/^[a-f0-9-]{36}$/.test(reportId)||!itemId||!messageId)throw Error('INVALID_SELECTED_REPORT');
+    const report=JSON.parse(await readFile(join(directory,'reports',reportId+'.json'),'utf8'));
+    const item=report.items?.find(item=>item.id===itemId);
+    if(report.id!==reportId||!item?.title||!report.profile?.targetClients)throw Error('INVALID_SELECTED_REPORT');
+    return {reportId,itemId,messageId,title:item.title,audience:report.profile.targetClients};
+  }
   return {
     status:snapshot,isBusy:()=>!!operation,
+    selectedTopic(sessionId,messageId){
+      if(sessionId!=='qx-content-watch'||!messageId)return null;
+      return withStateFile(async()=>{
+        const route=await readRoute();
+        if(route.phase==='detached'||route.messageId!==messageId)return null;
+        if(route.phase==='pending'){
+          if(state.drafts?.[route.reportId+':'+route.itemId]?.messageId!==messageId)throw Error('INVALID_SELECTED_REPORT');
+          const topic=await loadTopic(route);
+          await writeRoute({...route,phase:'admitted'});return topic;
+        }
+        if(route.phase!=='admitted')throw Error('SELECTED_TOPIC_UNAVAILABLE');
+        return loadTopic(route);
+      });
+    },
+    activeTopic(sessionId){
+      if(sessionId!=='qx-content-watch')throw Error('OUTSIDE_CONVERSATION');
+      return withStateFile(async()=>{
+        const route=await readRoute();
+        if(route.phase==='detached')return null;
+        if(route.phase!=='admitted')throw Error('SELECTED_TOPIC_UNAVAILABLE');
+        return loadTopic(route);
+      });
+    },
+    detachTopic(sessionId,messageId){
+      if(sessionId!=='qx-content-watch')throw Error('OUTSIDE_CONVERSATION');
+      return withStateFile(async()=>{
+        const route=await readRoute();
+        if(route.phase!=='admitted'||route.messageId!==messageId)throw Error('SELECTED_TOPIC_CHANGED');
+        await writeRoute({phase:'detached'});
+      });
+    },
     async saveProfile(input){
       if(operation)throw Error('正在整理，请完成后修改业务方向和目标客户。');
       const profile={practice:field(input.practice,'业务方向'),targetClients:field(input.targetClients,'目标客户')};

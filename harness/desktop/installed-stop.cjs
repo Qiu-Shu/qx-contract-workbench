@@ -1,3 +1,4 @@
+const {claimPipes}=require('./directory-lease.cjs');
 // Kept independent of application dependencies so an upgrade can stop older hosts.
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net');
 const {createHash}=require('node:crypto');
@@ -50,17 +51,7 @@ function hostPipes(data){
   const legacy='\\\\.\\pipe\\qx-host-'+createHash('sha256').update(data.toLowerCase()).digest('hex').slice(0,24);
   return [...new Set([hostPipe(data),legacy])];
 }
-async function claimLauncher(data){
-  const servers=[];
-  const close=()=>Promise.all(servers.map(server=>new Promise(resolve=>server.close(resolve))));
-  try{
-    for(const pipe of hostPipes(data)){
-      const server=net.createServer(socket=>socket.end());servers.push(server);
-      await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(pipe,resolve)});
-    }
-    return {close};
-  }catch(error){await close();throw error;}
-}
+function claimLauncher(data){return claimPipes(hostPipes(data));}
 function pipeOwned(pipe){
   return new Promise(resolve=>{
     const socket=net.createConnection(pipe);

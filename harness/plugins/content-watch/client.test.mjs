@@ -51,15 +51,15 @@ async function fixture(t,{status=ready,respond}={}){
 test('first setup requires both lawyer fields and saves one authorized request despite rapid double submit',async t=>{
   let release;
   const f=await fixture(t,{respond:async(url,options)=>options.method==='POST'?new Promise(resolve=>{release=()=>resolve(ready);}):{...ready,profile:null,enabled:false,status:'unconfigured',sessionId:null}});
-  let tree=f.render(),save=button(tree,'保存并启用');assert.equal(save.props.disabled,true);
+  let tree=f.render(),save=button(tree,'保存业务方向');assert.equal(save.props.disabled,true);
   find(tree,node=>node.props['aria-label']==='业务方向').props.onChange({target:{value:'劳动用工'}});
-  tree=f.render();assert.equal(button(tree,'保存并启用').props.disabled,true);
+  tree=f.render();assert.equal(button(tree,'保存业务方向').props.disabled,true);
   find(tree,node=>node.props['aria-label']==='目标客户').props.onChange({target:{value:'中小企业负责人'}});
   tree=f.render();const form=find(tree,node=>node.type==='form');
   const event={preventDefault(){}};const first=form.props.onSubmit(event);form.props.onSubmit(event);
   const posts=f.requests.filter(r=>r.options.method==='POST');assert.equal(posts.length,1);
   assert.equal(posts[0].options.headers['x-qx-content-watch'],'1');
-  assert.deepEqual(JSON.parse(posts[0].options.body),{practice:'劳动用工',targetClients:'中小企业负责人',enabled:true});
+  assert.deepEqual(JSON.parse(posts[0].options.body),{practice:'劳动用工',targetClients:'中小企业负责人',enabled:false});
   assert.match(text(tree),/每 3 天/);assert.match(text(tree),/当前模型/);release();await first;await tick();
 });
 
@@ -107,7 +107,7 @@ test('pause, resume and manual collection map to distinct actions and errors sta
     return state;
   }});
   await button(f.render(),'暂停整理').props.onClick();await tick();
-  await button(f.render(),'恢复整理').props.onClick();await tick();
+  await button(f.render(),'启用定时整理').props.onClick();await tick();
   await button(f.render(),'立即整理').props.onClick();await tick();
   assert.deepEqual(f.requests.filter(r=>r.options.method==='POST').map(r=>JSON.parse(r.options.body).action),['pause','resume','run']);
 });
@@ -131,7 +131,7 @@ test('a stale poll failure cannot overwrite a newer successful action',async t=>
   await button(f.render(),'暂停整理').props.onClick();await tick();
   rejectPoll(Error('旧请求已断开'));await poll;await tick();
   assert.doesNotMatch(text(f.render()),/旧请求已断开/);
-  assert.ok(button(f.render(),'恢复整理'));
+  assert.ok(button(f.render(),'启用定时整理'));
 });
 
 test('new setup defaults to JustOneAPI without QR or local component actions',async t=>{
@@ -157,7 +157,7 @@ test('saving an API credential only saves connection and checks local presence, 
   assert.deepEqual(posts.map(r=>JSON.parse(r.options.body)),[{provider:'justone',token:'synthetic-test-token'},{action:'check-login'}]);
   assert.equal(find(tree,node=>node.props['aria-label']==='JustOneAPI Token').props.value,'');
   assert.match(text(tree),/首次整理时验证服务连接/);assert.doesNotMatch(text(tree),/小红书已连接|可以开始整理/);
-  assert.ok(button(tree,'恢复整理'));assert.equal(button(tree,'立即整理').props.disabled,false);
+  assert.ok(button(tree,'启用定时整理'));assert.equal(button(tree,'立即整理').props.disabled,false);
 });
 
 test('a blank API token preserves the saved credential and polling preserves unsaved connection edits',async t=>{

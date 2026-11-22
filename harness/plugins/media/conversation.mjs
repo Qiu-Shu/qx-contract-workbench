@@ -1,3 +1,5 @@
+
+import {normalizeError} from './worker-client.mjs';
 // Native tools share the media worker; composing text uses the current chat model.
 export const conversationInstructions=`新媒体创作是当前助手在同一个对话中的能力，不是独立页面或新的工作台。
 只有用户要求选题、短视频、公众号/社交文案、改稿、分镜或拍摄内容包时使用 media_*；普通法律问答不要强行转成创作流程。
@@ -14,32 +16,68 @@ brief 记录 angle/audience/claims/memory_refs/pending；pending 只记录事实
 用户要文件时 media_export(draft 或 approved)，再 media_job 查询，只在 succeeded 后提供返回的完整 download_url 链接，逐字保留协议、地址和端口，不缩写为相对路径。草稿明确标注草稿；导出不是对外发布。失败不宣称成功；不要编造路径或绕过过期下载检查。下载链接使用 Markdown，不自动打开其他工作台。
 跨次继续旧稿，用户明确要求时才 catalog 查看标题并 resume 用户选定项目；new 仅在用户明确要另起一个选题时使用。保留旧稿和版本。feedback 只记录用户实际反馈，不虚报发布。`;
 
-const messages={VERSION_CONFLICT:'内容有新版本，请重新读取当前对话进度后再修改。',
-  BRIEF_REQUIRED:'保存口播前需要先整理并保存提纲；可由助手根据本次已知信息完成，不需用户填表。',SCRIPT_REQUIRED:'先保存当前文稿，再编排引用其段落的分镜。',
-  PROJECT_CHANGED_RESUME_REQUIRED:'该稿件在别处已修改，请重新接续这个项目并核对最新内容。',
-  LATER_USER_CONFIRMATION_REQUIRED:'请先展示本次待确认内容，等用户在下一条消息明确确认后再继续。',
-  NO_PENDING_CONFIRMATION:'当前没有有效的待确认版本，请先准备并展示要确认的内容。',
-  OUTSIDE_CONVERSATION:'只能使用本次对话已选入的素材或任务。',INCOMPLETE_PACKAGE:'完整内容包还需要提纲、文稿和拍摄分镜。',
-  REVIEW_REQUIRED:'当前版本尚未确认，可先导出草稿，或展示完整内容请用户确认。',
-  STALE_REFERENCE:'引用内容已更新，请按提纲、文稿、分镜顺序核对并更新引用。'};
 function keys(value,allowed){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!allowed.includes(k)))throw Error('UNKNOWN_FIELDS');}
 function data(value){if(value===undefined)return {};if(typeof value!=='string'||Buffer.byteLength(value)>200000)throw Error('INVALID_DATA');const result=JSON.parse(value);keys(result,Object.keys(result));return result;}
 
-async function userMessage(ctx,session){
-  const list=await ctx.sessionQuery.listEvents(session);
-  // Confirm against a real user event, never a tool argument or compacted summary.
-  for(const record of [...list].sort((a,b)=>b.seq-a.seq)){
-    if(record.type!=='user/message'||record.surface!=='current')continue;
-    const event=(await ctx.sessionQuery.readEvent({sessionId:session,seq:record.seq,before:0,after:0})).target;
-    if(event?.type!=='user/message'||event.data?.source?.kind!=='user')continue;
-    const text=(event.data.content||[]).filter(b=>b.type==='text'&&typeof b.text==='string').map(b=>b.text).join('\n');
-    if(text.length>100000)throw Error('USER_MESSAGE_TOO_LONG');
-    return {seq:record.seq,text};
-  }
-  throw Error('HOST_USER_MESSAGE_REQUIRED');
-}
+const topicPrefix='qx-topic-';
 
 export function registerConversation(ctx,run){
+  const turns=new Map();
+  ctx.on?.('agent/inbox/claimed',({agent,message,turn})=>{
+    const session=agent?.session?.id;
+    if(!session||!Number.isInteger(turn))return;
+    // Mixed inputs in a single turn have no unambiguous user authority.
+    const previous=turns.get(session);
+    if(message?.source?.kind==='runtime-context'){
+      if(previous?.turn!==turn)turns.delete(session);
+      return;
+    }
+    turns.set(session,{turn,id:previous?.turn===turn?null:message?.id,source:message?.source?.kind,calls:new Map()});
+  });
+  ctx.on?.('session/event',(session,event)=>{
+    const id=session?.header?.id??session?.id,active=turns.get(id);
+    if(id==='qx-content-watch'&&event?.type==='user/message'&&active?.id===event.data?.id&&active?.source==='qx-content-watch'&&event.data?.source?.kind===active.source){
+      // Record the admitted selection even if this run ends before its first media call.
+      Promise.resolve(ctx.get?.('qxSelectedTopic')?.resolve(id,active.id)).catch(()=>{});
+    }
+    if(!active||active.turn!==event?.data?.turn)return;
+    if(event.type==='tool/call')active.calls.set(event.data.callId,event.data.name);
+    if(event.type==='turn/end')turns.delete(id);
+  });
+  async function authority(session,callId,name,request){
+    const active=turns.get(session);
+    if(!active?.id||!callId||active.calls.get(callId)!==name||session.startsWith(topicPrefix))throw Error('HOST_USER_MESSAGE_REQUIRED');
+    const events=(await ctx.sessionQuery.listEvents(session)).filter(e=>e.type==='user/message'&&e.surface==='current').sort((a,b)=>b.seq-a.seq);
+    async function read(record){
+      return (await ctx.sessionQuery.readEvent({sessionId:session,seq:record.seq,before:0,after:0})).target;
+    }
+    if(!events.length)throw Error('HOST_USER_MESSAGE_REQUIRED');
+    // Harness can append generated runtime context after the claimed input.
+    let index=0,current=await read(events[index]);
+    while(current?.data?.source?.kind==='runtime-context'&&index+1<events.length)current=await read(events[++index]);
+    const message=current?.data;
+    if(current?.type!=='user/message'||message?.id!==active.id||message?.source?.kind!==active.source)throw Error('HOST_USER_MESSAGE_REQUIRED');
+    const routes=ctx.get?.('qxSelectedTopic');
+    let topic=null,text='',detach=false;
+    if(active.source==='qx-content-watch'){
+      if(session!=='qx-content-watch')throw Error('OUTSIDE_CONVERSATION');
+      topic=await routes?.resolve(session,message.id);
+      if(!topic)throw Error('HOST_USER_MESSAGE_REQUIRED');
+      if(!['read','schema','update'].includes(request.op)&&!(request.op==='save'&&['brief','script','shooting_plan'].includes(request.payload.kind)))throw Error('OUTSIDE_CONVERSATION');
+    }else if(active.source==='user'){
+      text=(message.content||[]).filter(b=>b.type==='text'&&typeof b.text==='string').map(b=>b.text).join('\n');
+      if(text.length>100000)throw Error('USER_MESSAGE_TOO_LONG');
+      if(session==='qx-content-watch'){
+        if(!routes?.active)throw Error('SELECTED_TOPIC_UNAVAILABLE');
+        topic=await routes.active(session);
+        detach=!!topic&&['new','resume'].includes(request.op);
+      }
+    }else throw Error('HOST_USER_MESSAGE_REQUIRED');
+    if(turns.get(session)!==active)throw Error('HOST_USER_MESSAGE_REQUIRED');
+    return {input:{session_id:session,user_message:{seq:events[index].seq,text},
+      ...(topic?{host_topic:{report_id:topic.reportId,item_id:topic.itemId,title:topic.title,audience:topic.audience},topic_detach:detach}:{})},
+      detached:detach?()=>routes.detach(session,topic.messageId):null};
+  }
   ctx.effect(()=>ctx.systemPrompt.context({name:'qunxing:media-conversation',order:280,required:true,interpolate:false,text:conversationInstructions}), 'qx media conversational guidance');
   function tool(name,description,parameters,translate){
     ctx.tools.register({name,description,parameters,
@@ -51,8 +89,9 @@ export function registerConversation(ctx,run){
           const session=exec?.agent?.session?.id;
           if(typeof session!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(session))throw Error('HOST_SESSION_REQUIRED');
           const request=translate(args);
-          const user=await userMessage(ctx,session);
-          const result=await run('_conversation',{...request,session_id:session,user_message:user});
+          const host=await authority(session,exec.callId,name,request);
+          const result=await run('_conversation',{...request,...host.input});
+          if(host.detached)await host.detached();
           if(result.download_url){
             if(!/^\/api\/qx-media\/download\?id=[a-f0-9-]{36}$/.test(result.download_url))throw Error('INVALID_DOWNLOAD_URL');
             // Chat Markdown drops root-relative links. Use the actual listener,
@@ -60,7 +99,10 @@ export function registerConversation(ctx,run){
             result.download_url=new URL(result.download_url,ctx.webServer.getOrigin()).href;
           }
           return JSON.stringify(result);
-        }catch(error){return JSON.stringify({error:error.message,notice:messages[error.message]||'本次操作未完成，请根据缺项或版本提示修正；已保存内容保留。'});}
+        }catch(error){
+          const detail=normalizeError(error,'conversation');
+          return JSON.stringify({error:detail.code,notice:detail.safe_message,detail});
+        }
       },presentCall:()=>({card:'generic',kind:'read',title:description.split('。')[0]})});
   }
   const revision={type:'number',description:'上次 media_context 返回的 revision；所有写入必须提供。'};
