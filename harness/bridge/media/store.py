@@ -204,6 +204,12 @@ class MediaStore:
                 entity = self._entity(db, entity_id, write=True)
                 if entity['kind'] != kind: raise ValueError('REFERENCE_MISMATCH')
                 if entity['revision'] != expected_revision: raise ValueError('VERSION_CONFLICT')
+                if entity['visibility']==visibility:
+                    current=db.execute('SELECT sha256,content FROM media_revisions WHERE entity_id=? AND revision=?',
+                                       (entity_id,expected_revision)).fetchone()
+                    if current and current['sha256']==digest(value) and current['content']==encoded(value):
+                        return d.MediaRevisionRef(kind=kind,entity_id=entity_id,revision=expected_revision,
+                                                  content_sha256=current['sha256'])
                 db.execute('UPDATE media_entities SET revision=?,visibility=? WHERE id=?',
                            (expected_revision+1, visibility, entity_id))
             sha = digest(value)
