@@ -5,10 +5,17 @@ from uuid import uuid4
 
 from . import domain as d
 from .store import digest, encoded
+from .errors import KnownFailure, public_error, stored_error
 
 
-class KnownFailure(Exception):
-    """The provider returned a definite failure, rather than an unknown outcome."""
+def completion_state(row, *, interrupted=False, unknown=False, failed=False):
+    if row['sent'] and (interrupted or unknown):
+        return 'outcome_unknown'
+    if row['state'] == 'cancel_requested' and not row['sent']:
+        return 'cancelled'
+    if interrupted:
+        return 'queued'
+    return 'failed' if failed else 'succeeded'
 
 
 class MediaJobs:
@@ -27,6 +34,11 @@ class MediaJobs:
         value = dict(row)
         for name in ('input','output','receipt'):
             value[name] = json.loads(value[name]) if value[name] is not None else None
+        value['input'].pop('_credential_digest', None)
+        if value['error']:
+            detail=stored_error(value['error'], row['attempt_id'])
+            value['error_detail'] = detail
+            value['error'] = detail['safe_message']
         return value
 
     def _validate_refs(self, db, request):
@@ -48,7 +60,7 @@ class MediaJobs:
         if request['kind'] == 'export' and request['mode'] == 'approved' and not request.get('review_ref'):
             raise ValueError('REVIEW_REQUIRED')
 
-    def submit(self, value):
+    def submit(self, value, *, credential=None):
         value = d.JOB_INPUT.validate_python(value).model_dump(mode='json')
         actor = self.store.actor
         sha = digest(value)
@@ -59,10 +71,12 @@ class MediaJobs:
                 if previous['input_digest'] != sha: raise ValueError('IDEMPOTENCY_CONFLICT')
                 return self._view(previous)
             self._validate_refs(db, value)
+            # Internal metadata is excluded from the business digest and every public job view.
+            stored = {**value, '_credential_digest':digest(credential)} if credential else value
             identifier, now = str(uuid4()), d.utc_stamp()
             db.execute('''INSERT INTO media_jobs(id,workspace_id,owner_user_id,request_id,input_digest,input,
                        kind,project_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
-                       (identifier,actor.workspace_id,actor.user_id,value['request_id'],sha,encoded(value),
+                       (identifier,actor.workspace_id,actor.user_id,value['request_id'],sha,encoded(stored),
                         value['kind'],value.get('project_ref',{}).get('entity_id'),'queued',now,now))
             return self._view(self._row(db, identifier))
 
@@ -103,6 +117,16 @@ class MediaJobs:
             raise ValueError('STALE_ATTEMPT')
         return row
 
+    def check_credential(self, claim, credential):
+        if not isinstance(credential, str) or not credential or len(credential)>4096:
+            raise PermissionError('MODEL_NOT_AUTHORIZED')
+        with self.store.db() as db:
+            row = self._attempt(db,claim)
+            expected = json.loads(row['input']).get('_credential_digest')
+            # Older authorized jobs predate account binding and use the configured provider.
+            if expected is not None and digest(credential) != expected:
+                raise PermissionError('CREDENTIAL_CHANGED')
+
     def mark_sent(self, claim):
         with self.store.db(write=True) as db:
             row = self._attempt(db,claim)
@@ -110,14 +134,11 @@ class MediaJobs:
             self._validate_refs(db,json.loads(row['input']))
             db.execute('UPDATE media_jobs SET sent=1,updated_at=? WHERE id=?',(d.utc_stamp(),row['id']))
 
-    def finish(self, claim, output=None, *, receipt=None, error=None, unknown=False, publish=None):
+    def finish(self, claim, output=None, *, receipt=None, error=None, unknown=False, interrupted=False, publish=None):
         with self.store.db(write=True) as db:
             row = self._attempt(db,claim)
-            state = 'succeeded'
-            if row['state'] == 'cancel_requested': state = 'cancelled'
-            elif unknown: state = 'outcome_unknown'
-            elif error: state = 'failed'
-            else:
+            state = completion_state(row, interrupted=interrupted, unknown=unknown, failed=error is not None)
+            if state=='succeeded':
                 try: self._validate_refs(db,json.loads(row['input']))
                 except (ValueError,PermissionError): state,error = 'failed','STALE_INPUT'
             if state=='succeeded' and publish:
@@ -128,7 +149,21 @@ class MediaJobs:
                 except (ValueError,PermissionError):
                     db.execute('ROLLBACK TO publish_output');db.execute('RELEASE publish_output')
                     state,error,output='failed','STALE_OUTPUT',None
-            if receipt is None and row['receipt']: receipt=json.loads(row['receipt'])
+            if state == 'outcome_unknown':
+                error = ValueError('OUTCOME_UNKNOWN')
+            if state in ('queued', 'cancelled'):
+                error = None
+            if error is not None:
+                error = encoded(public_error(error if isinstance(error, BaseException) else ValueError(error),
+                                             'job', row['attempt_id']))
+            if row['receipt']:
+                recorded = json.loads(row['receipt'])
+                if receipt is None:
+                    receipt = recorded
+                elif isinstance(receipt, dict):
+                    receipt = {**receipt, **recorded}
+                else:
+                    receipt = {'result':receipt, **recorded}
             db.execute('UPDATE media_jobs SET state=?,output=?,receipt=?,error=?,updated_at=? WHERE id=?',
                        (state,encoded(output) if state=='succeeded' else None,
                         encoded(receipt) if receipt is not None else None,error,d.utc_stamp(),row['id']))
@@ -146,16 +181,28 @@ class MediaJobs:
             row = self._row(db,identifier)
             if row['state'] in ('queued','running'):
                 state = 'cancel_requested' if row['state']=='running' else 'cancelled'
-                db.execute('UPDATE media_jobs SET state=?,updated_at=? WHERE id=?',(state,d.utc_stamp(),identifier))
+                now = d.utc_stamp()
+                receipt = json.loads(row['receipt']) if row['receipt'] else {}
+                receipt['cancel_requested_at'] = now
+                db.execute('UPDATE media_jobs SET state=?,receipt=?,updated_at=? WHERE id=?',
+                           (state,encoded(receipt),now,identifier))
             return self._view(self._row(db,identifier))
+
+    def finish_exception(self, claim, error):
+        return self.finish(claim, error=error, unknown=not isinstance(error, KnownFailure),
+                           interrupted=isinstance(error, asyncio.CancelledError))
 
     def recover(self, old_worker_run_id):
         with self.store.db(write=True) as db:
-            db.execute('''UPDATE media_jobs SET state=CASE WHEN sent=1 THEN 'outcome_unknown'
-                WHEN state='cancel_requested' THEN 'cancelled' ELSE 'queued' END,updated_at=?
-                WHERE worker_run_id=? AND workspace_id=? AND owner_user_id=?
-                AND state IN ('running','cancel_requested')''',
-                (d.utc_stamp(),old_worker_run_id,self.store.actor.workspace_id,self.store.actor.user_id))
+            rows = db.execute('''SELECT * FROM media_jobs WHERE worker_run_id=? AND workspace_id=?
+                AND owner_user_id=? AND state IN ('running','cancel_requested')''',
+                (old_worker_run_id,self.store.actor.workspace_id,self.store.actor.user_id)).fetchall()
+            for row in rows:
+                state = completion_state(row, interrupted=True)
+                error = (encoded(public_error(ValueError('OUTCOME_UNKNOWN'), 'job', row['attempt_id']))
+                         if state == 'outcome_unknown' else None)
+                db.execute('UPDATE media_jobs SET state=?,error=?,updated_at=? WHERE id=?',
+                           (state,error,d.utc_stamp(),row['id']))
 
     async def run_next(self, worker_run_id, handler):
         claim = self.claim(worker_run_id)
@@ -164,8 +211,6 @@ class MediaJobs:
             output,receipt = await handler(claim,lambda:self.mark_sent(claim))
             self.finish(claim,output,receipt=receipt)
         except (Exception,asyncio.CancelledError) as error:
-            state = self.get(claim['id'])
-            unknown = bool(state['sent']) and not isinstance(error,KnownFailure)
-            self.finish(claim,error=type(error).__name__,unknown=unknown)
+            self.finish_exception(claim,error)
             if isinstance(error,asyncio.CancelledError): raise
         return True

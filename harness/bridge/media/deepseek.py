@@ -5,7 +5,7 @@ from urllib.error import HTTPError
 
 from pydantic import ValidationError
 
-from .jobs import KnownFailure
+from .errors import KnownFailure
 from .store import encoded
 
 ENDPOINTS={'content':'https://api.deepseek.com/chat/completions',

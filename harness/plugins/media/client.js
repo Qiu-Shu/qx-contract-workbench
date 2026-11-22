@@ -50,7 +50,7 @@ function renderProfile(main){main.append(el('h2','我的 IP'),el('p','填写服�
   for(const memory of state.rows.memory.filter(m=>m.value.profile_ref.entity_id===state.profile)){const item=el('div',null,{class:'entry'});item.append(el('p',memory.value.original),el('p',{unconfirmed:'私人 · 尚未确认公开',confirmed:'已确认可公开',revoked:'已撤回公开'}[memory.value.confirmation],{class:'badge'}));
     const stale=memory.value.profile_ref.revision!==profile().ref.revision;
     row(item,button(stale?'按当前画像重新确认公开':memory.value.confirmation==='confirmed'?'撤回公开':'确认此版本可公开',async()=>{await api(!stale&&memory.value.confirmation==='confirmed'?'revoke_memory':'confirm_memory',{ref:memory.ref});await load();}));main.append(item);}}
-function modelConsent(main){const label=el('label');const check=el('input',null,{type:'checkbox',id:'model-consent'});label.append(check,document.createTextNode('本次允许使用已配置的 DeepSeek 处理选中内容并产生用量（含最多一次格式修复）'));main.append(label);if(!state.status.model_configured)main.append(el('p','尚未配置模型；你仍可手工编辑与导出。',{class:'hint'}));}
+function modelConsent(main){const label=el('label');const check=el('input',null,{type:'checkbox',id:'model-consent'});label.append(check,document.createTextNode('本次允许使用已配置的 DeepSeek 处理选中内容并产生用量（含最多一次格式修复）'));main.append(label);if(!state.status.model_configured)main.append(el('p','提交模型任务时将检查凭据；手工编辑与导出可直接使用。',{class:'hint'}));}
 function renderTopics(main){main.append(el('h2','今日选题'),el('p','来源日期与事件时间分别记录。列表和视频标题只作线索，使用前需核对正文。',{class:'hint'}));
   row(main,button('刷新公开来源',async()=>submit({kind:'source_refresh',source_ids:state.status.sources.map(s=>s.id),query:'公开来源列表'})));
   field(main,'按主题检索公开网页（最多 128 字）','search-query',profile()?.value.primary_business||'');

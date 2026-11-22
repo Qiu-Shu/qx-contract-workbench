@@ -21,6 +21,8 @@ from .exports import prepare_export,publish_export,cleanup_export,download
 from .regions import recommend,save_event,confirm_region
 from .deepseek import generate,official_request
 
+EXTERNAL_KINDS = frozenset(("brief","script","shooting_plan","interview","source_search","source_fetch"))
+
 ROOT=Path(__file__).resolve().parents[2]
 
 
@@ -44,20 +46,19 @@ class MediaService:
         self.jobs=MediaJobs(self.store);self.sources=MediaSources(self.store)
         self.scraper_python=scraper_python
         self.worker_id=str(uuid4())
+        self.default_credential=os.environ.get('DEEPSEEK_API_KEY','')
         self.registry={item['id']:item for item in json.loads((ROOT/'sources/media-source-registry.json').read_text(encoding='utf-8'))['sources']}
 
     def dispatch(self,action,args):
         if action=='_conversation':
             from .conversation import MediaConversation
             return MediaConversation(self).dispatch(args)
-        if action=='_credential':
-            keys(args,['value'])
-            if type(args.get('value')) is not str or len(args['value'])>4096: raise ValueError('INVALID_CREDENTIAL')
-            os.environ['DEEPSEEK_API_KEY']=args['value']
-            return {'configured':bool(args['value'])}
+        if action=='_submit_with_credential':
+            keys(args,['value','request'])
+            return self.submit(args['request'], args['value'])
         if action=='status':
             keys(args,[])
-            return {'model_configured':bool(os.environ.get('DEEPSEEK_API_KEY')),'sources':list(self.registry.values()),
+            return {'model_configured':bool(self.default_credential),'sources':list(self.registry.values()),
                     'source_health':[self.sources.health(key) for key in self.registry if self.sources.health(key)],
                     'jobs':self.jobs.list(),'readonly':self.store.readonly}
         if action=='list':
@@ -105,12 +106,7 @@ class MediaService:
             keys(args,['project_ref','refs'])
             return approve_package(self.store,d.MediaRevisionRef.model_validate(args['project_ref']),args['refs']).model_dump()
         if action=='submit':
-            request=d.JOB_INPUT.validate_python(args).model_dump(mode='json')
-            if request['kind'] in ('brief','script','shooting_plan','interview','source_search','source_fetch') and not (request['model_authorized'] and os.environ.get('DEEPSEEK_API_KEY')):
-                raise PermissionError('MODEL_NOT_AUTHORIZED')
-            if request['kind']=='source_refresh' and any(identifier not in self.registry for identifier in request['source_ids']):
-                raise ValueError('UNKNOWN_SOURCE_CONFIG')
-            return self.jobs.submit(request)
+            return self.submit(args, self.default_credential)
         if action in ('job','cancel'):
             keys(args,['id']);return (self.jobs.get if action=='job' else self.jobs.cancel)(args['id'])
         if action=='job_by_request':
@@ -129,6 +125,16 @@ class MediaService:
                 rows.append({**item,**result})
             return sorted(rows,key=lambda item:(-item['total_score'],item['ref']['entity_id']))
         raise ValueError('UNKNOWN_ACTION')
+
+    def submit(self, args, credential):
+        request=d.JOB_INPUT.validate_python(args).model_dump(mode='json')
+        if request['kind'] in EXTERNAL_KINDS:
+            if not request['model_authorized'] or not isinstance(credential,str) or not 0<len(credential)<=4096:
+                raise PermissionError('MODEL_NOT_AUTHORIZED')
+            return self.jobs.submit(request,credential=credential)
+        if request['kind']=='source_refresh' and any(identifier not in self.registry for identifier in request['source_ids']):
+            raise ValueError('UNKNOWN_SOURCE_CONFIG')
+        return self.jobs.submit(request)
 
     def context(self,request):
         if request['kind']=='interview':
@@ -155,10 +161,10 @@ class MediaService:
         if result.returncode or not response.get('ok'): raise ValueError(response.get('error','FETCH_FAILED'))
         return response['result']
 
-    def execute(self,claim):
+    def execute(self,claim,credential=None):
         request=claim['input'];kind=request['kind']
         if kind in ('source_search','source_fetch'):
-            if not request['model_authorized'] or not os.environ.get('DEEPSEEK_API_KEY'): raise PermissionError('MODEL_NOT_AUTHORIZED')
+            if not request['model_authorized'] or not credential: raise PermissionError('MODEL_NOT_AUTHORIZED')
             if kind=='source_search':
                 if not request['query'].strip(): raise ValueError('EMPTY_QUERY')
                 priors=self.store.list('source');payload={'query':request['query'],'count':request['count'],'need_content':False}
@@ -169,7 +175,7 @@ class MediaService:
                 safe_url(url,{urlsplit(url).hostname})
                 payload={'url':url}
             self.jobs.mark_sent(claim)
-            response=official_request('search' if kind=='source_search' else 'fetch',payload,os.environ['DEEPSEEK_API_KEY'])
+            response=official_request('search' if kind=='source_search' else 'fetch',payload,credential)
             self.jobs.record_receipt(claim,{'tool':kind,'http_response_received':True,'request_count':1})
             return (search_values(response,priors,request['count']) if kind=='source_search' else fetch_value(response,source)),None
         if kind=='source_refresh':
@@ -183,10 +189,10 @@ class MediaService:
         validator=d.MediaInterviewQuestions if kind=='interview' else d.INPUT_MODELS[kind]
         def authorized():
             self.context(request)
-            return request['model_authorized'] and bool(os.environ.get('DEEPSEEK_API_KEY')) and self.jobs.get(claim['id'])['state']=='running'
+            return request['model_authorized'] and bool(credential) and self.jobs.get(claim['id'])['state']=='running'
         def send(payload):
             self.jobs.mark_sent(claim)
-            return official_request('content',payload,os.environ['DEEPSEEK_API_KEY'])
+            return official_request('content',payload,credential)
         result=generate(kind,context,validator,authorize=authorized,send=send,
             record=lambda receipt:self.jobs.record_receipt(claim,receipt),max_tokens=request['max_tokens'])
         output=result['output']
@@ -203,12 +209,19 @@ class MediaService:
         except (ValueError,PermissionError): raise KnownFailure('INVALID_GENERATED_CONTENT') from None
         return output,None
 
-    async def run_next(self):
+    async def run_next(self, resolve_credential=None):
         claim=self.jobs.claim(self.worker_id)
         if claim is None: return False
         output=None
         try:
-            output,receipt=await asyncio.to_thread(self.execute,claim)
+            if claim['kind'] in EXTERNAL_KINDS:
+                if not claim['input'].get('model_authorized'):
+                    raise PermissionError('MODEL_NOT_AUTHORIZED')
+                credential=await resolve_credential() if resolve_credential else self.default_credential
+                self.jobs.check_credential(claim,credential)
+                output,receipt=await asyncio.to_thread(self.execute,claim,credential)
+            else:
+                output,receipt=await asyncio.to_thread(self.execute,claim)
             publish=None
             if claim['kind']=='source_refresh':
                 def publish(db,value): return {'sources':[self.sources.publish_refresh(db,p) for p in value]}
@@ -222,9 +235,7 @@ class MediaService:
                     return {'ref':ref.model_dump(),'value':value}
             self.jobs.finish(claim,output,receipt=receipt,publish=publish)
         except (Exception,asyncio.CancelledError) as error:
-            current=self.jobs.get(claim['id'])
-            self.jobs.finish(claim,error=type(error).__name__+': '+str(error)[:100],
-                unknown=bool(current['sent']) and not isinstance(error,KnownFailure))
+            self.jobs.finish_exception(claim,error)
             if isinstance(error,asyncio.CancelledError): raise
         finally:
             if claim['kind']=='export' and output is not None: cleanup_export(self.store,output)
