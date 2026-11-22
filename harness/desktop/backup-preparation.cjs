@@ -84,7 +84,7 @@ const policy={
   '.local/initialized-payload.json':'runtime','.local/runtime.json':'runtime','.local/host-state.json':'runtime',
   ...Object.fromEntries(['host','desktop'].flatMap(name=>['.log','.log.1','-events.jsonl','-events.jsonl.1'].map(suffix=>[`.local/${name}${suffix}`,'runtime']))),
 };
-const branches=new Set(['','.local','.local/dsh-home','.local/dsh-home/.local','.local/dsh-home/qx-wechat','.local/case-memory-runtime',
+const branches=new Set(['','.local','.local/business-flows','.local/dsh-home','.local/dsh-home/.local','.local/dsh-home/qx-wechat','.local/case-memory-runtime',
   '.local/content-watch','.local/content-watch/reports','.local/content-watch/auth','.local/content-watch/runtime','.local/feishu']);
 const contentUuid='[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const contentReport=new RegExp('^\\.local/content-watch/reports/'+contentUuid+'(?:\\.json|(?:-draft-[0-5])?\\.md)$');
@@ -116,6 +116,11 @@ function inspectScope(data){
         if(!stat.isFile())disposition='unclassified';
         else if(contentReport.test(next))disposition='protect';
         else if(contentTemporary.test(next))disposition='runtime';
+      }
+      if(relative==='.local/business-flows'&&stat.isFile()){
+        // Each committed WorkflowStore record holds its session draft and handoff state.
+        if(/^[A-Za-z0-9_-]{1,128}\.json$/.test(name))disposition='protect';
+        else if(/^[A-Za-z0-9_-]{1,128}\.json\.tmp$/.test(name))disposition='runtime';
       }
       if(relative==='.local/feishu'){
         if(!stat.isFile())disposition='unclassified';

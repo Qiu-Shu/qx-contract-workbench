@@ -160,6 +160,22 @@ test('excluded cache and credential links remain visible as requiring review',as
   assert.equal(report.files.length,0);assert.doesNotMatch(JSON.stringify(report),/outside-secret|do-not-read/);
 });
 
+test('backup retains confirmed workflow state and unsent drafts, excluding interrupted writes',async t=>{
+  const {WorkflowStore}=await import('./integration/business-workflows.mjs');
+  const {inspectScope}=require('./backup-preparation.cjs'),data=fixture(t),folder='.local/business-flows';
+  const store=new WorkflowStore(path.join(data,folder));
+  store.update('intake',{mode:'reception',revision:0});
+  store.saveDraft('intake',{case_handoff:{summary:'等待律师核对的摘要'}});
+  store.update('contract',{mode:'contract',revision:0,party:'甲方',confirmed:true});
+  write(data,folder+'/intake.json.tmp','incomplete write');
+  write(data,folder+'/unsupported.bak','unknown format');
+  const plan=inspectScope(data);
+  assert.deepEqual(plan.files.filter(file=>file.path.startsWith(folder+'/')).map(file=>file.path),
+    [folder+'/contract.json',folder+'/intake.json']);
+  assert.equal(plan.scopes.find(entry=>entry.path===folder+'/intake.json.tmp').policy,'runtime');
+  assert.equal(plan.scopes.find(entry=>entry.path===folder+'/unsupported.bak').policy,'unclassified');
+});
+
 test('an idle content watcher does not make an otherwise supported backup scope unknown',async t=>{
   const {inspectScope}=require('./backup-preparation.cjs');
   const {createContentWatch}=await import('../plugins/content-watch/core.mjs');
