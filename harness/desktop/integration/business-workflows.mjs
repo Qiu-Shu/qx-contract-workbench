@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {mkdirSync,readFileSync,writeFileSync,renameSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 
@@ -8,18 +9,63 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 function identifier(id){if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id))fail('会话编号无效。');return id;}
 function bounded(value,max,label){if(typeof value!=='string'||!value.trim()||value.length>max||value.includes('\0'))fail(`${label}不能为空且不能超过 ${max} 字。`);return value.trim();}
 
+function draftReceipt(state){
+  const draft=state?.draft||null;
+  return {draft,draft_hash:draft?createHash('sha256').update(JSON.stringify(draft)).digest('hex'):null};
+}
+
 export class WorkflowStore{
   constructor(directory){this.directory=directory;mkdirSync(directory,{recursive:true});}
   get(id){
     try{return JSON.parse(readFileSync(join(this.directory,identifier(id)+'.json'),'utf8'));}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
+  write(id,state){
+    const file=join(this.directory,identifier(id)+'.json'),temporary=file+'.tmp';
+    writeFileSync(temporary,JSON.stringify(state));renameSync(temporary,file);return state;
+  }
+  getDraft(id){return draftReceipt(this.get(id));}
+  saveDraft(id,patch){
+    const state=this.get(id);
+    const group={contract:'contract_options',reception:'case_handoff'}[state?.mode];
+    const values=patch?.[group];
+    if(!group||Object.keys(patch||{}).length!==1||!values||typeof values!=='object'||Array.isArray(values))fail('当前业务不支持这些草稿字段。');
+    const bounds=group==='contract_options'?{party:100,review:20,focus:2000}:{summary:12000};
+    for(const [key,value] of Object.entries(values)){
+      if(!Object.hasOwn(bounds,key)||typeof value!=='string'||value.length>bounds[key]||value.includes('\0'))fail('草稿字段无效或过长。');
+      if(key==='review'&&!Object.hasOwn(reviews,value))fail('审查程度无效。');
+    }
+    const merged={...state.draft?.[group],...values};
+    const previousHash=draftReceipt(state).draft_hash;
+    state.draft={[group]:Object.fromEntries(Object.keys(bounds).filter(key=>Object.hasOwn(merged,key)).map(key=>[key,merged[key]]))};
+    if(previousHash!==draftReceipt(state).draft_hash)delete state.handoffTarget;
+    return draftReceipt(this.write(id,state));
+  }
+  handoffTarget(id,hash,target){
+    const state=this.get(id);
+    if(state?.mode!=='reception'||typeof hash!=='string')fail('接待交接草稿无效。');
+    if(state.handoffTarget?.hash===hash)return state.handoffTarget.sessionId;
+    if(!state.draft||draftReceipt(state).draft_hash!==hash)fail('交接草稿已变化，请重新核对。',409);
+    if(!target)return null;
+    identifier(target);
+    if(id===target||this.get(target))fail('请选择新的办案对话。',409);
+    state.handoffTarget={hash,sessionId:target};
+    this.write(id,state);
+    return target;
+  }
+  clearDraft(id,hash){
+    const state=this.get(id);
+    if(state?.draft&&typeof hash==='string'&&draftReceipt(state).draft_hash===hash){
+      delete state.draft;this.write(id,state);
+    }
+    return draftReceipt(state);
+  }
   list(){return readdirSync(this.directory).filter(name=>/^[A-Za-z0-9_-]{1,128}\.json$/.test(name)).map(name=>{
     const {sessionId,mode,stage,revision,updatedAt}=this.get(name.slice(0,-5));return {sessionId,mode,stage,revision,updatedAt};
   });}
   update(id,input){
     identifier(id);
-    if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['mode','revision','party','review','focus','confirmed','stage','confirmEngagement','sourceSessionId','summary','confirmHandoff'].includes(key)))fail('业务设置包含不支持的字段。');
+    if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['mode','revision','party','review','focus','confirmed','stage','confirmEngagement','sourceSessionId','summary','confirmHandoff','submittedDraftHash'].includes(key)))fail('业务设置包含不支持的字段。');
     const old=this.get(id);
     if(!Number.isSafeInteger(input.revision)||input.revision!==(old?.revision||0))fail('业务设置已更新，请刷新后重试。',409);
     const mode=input.mode||old?.mode;if(!modes.includes(mode))fail('请选择有效的业务。');
@@ -47,8 +93,8 @@ export class WorkflowStore{
       if(this.get(input.sourceSessionId)?.mode!=='reception')fail('交接来源必须为客户接待对话。');
       next.sourceSessionId=input.sourceSessionId;next.summary=bounded(input.summary,12000,'交接摘要');next.handoffConfirmedAt=Date.now();
     }
-    const file=join(this.directory,id+'.json'),temporary=file+'.tmp';
-    writeFileSync(temporary,JSON.stringify(next));renameSync(temporary,file);return next;
+    if(input.confirmed===true&&next.mode==='contract'&&old?.draft&&draftReceipt(old).draft_hash===input.submittedDraftHash)delete next.draft;
+    return this.write(id,next);
   }
 }
 
@@ -78,6 +124,12 @@ export function installWorkflows(ctx,{directory}={}){
       if(!ctx.sessions.get(identifier(id)))fail('请等待对话加载完成后重试。',409);
       const text=await request.text();if(Buffer.byteLength(text)>96*1024)fail('提交内容过长。',413);
       let input;try{input=JSON.parse(text);}catch{fail('业务设置格式无效。');}
+      if(input?.action==='saveDraft')return json(store.saveDraft(id,input.draft));
+      if(input?.action==='handoffTarget'){
+        if(input.target&&!ctx.sessions.get(identifier(input.target)))fail('办案对话尚未就绪。',409);
+        return json({target:store.handoffTarget(id,input.draft_hash,input.target)});
+      }
+      if(input?.action==='clearDraft')return json(store.clearDraft(id,input.draft_hash));
       return json({state:store.update(id,input)});
     }catch(error){return json({error:error.status?error.message:'业务设置暂不可用，请稍后重试。'},error.status||500);}
   }});

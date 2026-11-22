@@ -56,3 +56,45 @@ test('HTTP route accepts the advertised Chinese handoff length and rejects stale
   assert.equal(section.text({agent:{session:{id:'other'}}}),'');
   assert.equal(section.interpolate,false);
 });
+
+test('unsubmitted fields survive restart without changing business context or another session',t=>{
+  const {dir,store}=fixture(t);
+  const old=store.update('a',{mode:'reception',revision:0});
+  store.update('b',{mode:'reception',revision:0});
+  const summary=' 待核实的中文摘要'.repeat(140);
+  const first=store.saveDraft('a',{case_handoff:{summary}});
+  assert.equal(new WorkflowStore(dir).getDraft('a').draft.case_handoff.summary,summary);
+  assert.equal(store.getDraft('b').draft,null);
+  assert.equal(store.get('a').revision,old.revision);
+  assert.equal(instructionsFor(store.get('a')),instructionsFor(old));
+  assert.throws(()=>store.saveDraft('a',{case_handoff:{confirmed:true}}));
+  store.saveDraft('a',{case_handoff:{summary:'后来补写的内容'}});
+  store.clearDraft('a',first.draft_hash);
+  assert.equal(store.getDraft('a').draft.case_handoff.summary,'后来补写的内容');
+});
+test('contract confirmation clears only the matching draft snapshot',t=>{
+  const {store}=fixture(t);store.update('c',{mode:'contract',revision:0});
+  const first=store.saveDraft('c',{contract_options:{party:'甲方',focus:'付款',review:'focused'}});
+  const second=store.saveDraft('c',{contract_options:{focus:'付款和解除'}});
+  assert.equal(second.draft.contract_options.party,'甲方');
+  assert.throws(()=>store.update('c',{revision:0,confirmed:true,submittedDraftHash:second.draft_hash}));
+  store.update('c',{revision:1,party:'甲方',confirmed:true,submittedDraftHash:first.draft_hash});
+  assert.equal(store.getDraft('c').draft_hash,second.draft_hash);
+  store.update('c',{revision:2,party:'甲方',review:'focused',focus:'付款和解除',confirmed:true,submittedDraftHash:second.draft_hash});
+  assert.equal(store.getDraft('c').draft,null);
+});
+
+test('lost case creation or cleanup response resumes the same handoff after restart',t=>{
+  const {dir,store}=fixture(t);store.update('source',{mode:'reception',revision:0});
+  const save={case_handoff:{summary:'合成交接'}};
+  const {draft_hash}=store.saveDraft('source',save);
+  assert.equal(store.handoffTarget('source',draft_hash),null);
+  assert.equal(store.handoffTarget('source',draft_hash,'dest'),'dest');
+  store.update('dest',{mode:'case',revision:0,sourceSessionId:'source',confirmHandoff:true,summary:'合成交接'});
+  const reopened=new WorkflowStore(dir);
+  assert.equal(reopened.handoffTarget('source',draft_hash,'other'),'dest');
+  reopened.clearDraft('source',draft_hash);
+  assert.equal(reopened.handoffTarget('source',draft_hash),'dest');
+  reopened.saveDraft('source',save);
+  assert.equal(reopened.handoffTarget('source',draft_hash),null);
+});

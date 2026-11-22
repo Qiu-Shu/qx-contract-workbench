@@ -31,6 +31,60 @@ window.qxCreateComparisonAnalysis=function(read){
     }finally{pending.delete(id);}
   };
 };
+// Lives with the plugin, so navigating away cannot drop a pending field or change its session.
+window.qxBusinessDrafts=function(api,changed){
+  const records=new Map();
+  function init(id,state){
+    if(!records.has(id))records.set(id,{draft:state?.draft||null,tail:Promise.resolve(),status:''});
+    return records.get(id);
+  }
+  function enqueue(record,operation){
+    const work=record.tail.then(operation);
+    record.tail=work.catch(()=>{});
+    return work;
+  }
+  function flush(id){
+    const rec=records.get(id);
+    if(!rec)return Promise.resolve(null);
+    clearTimeout(rec.timer);
+    const draft=rec.draft;
+    return enqueue(rec,async()=>{
+      if(!draft||rec.submitted===draft||rec.saved===draft)return rec.hash||null;
+      try{
+        const reply=await api(id,{action:'saveDraft',draft});
+        rec.saved=draft;rec.hash=reply.draft_hash;
+        if(rec.draft===draft){rec.status='草稿已保存';changed();}
+        return rec.hash;
+      }catch(error){
+        if(rec.draft===draft){rec.status='草稿未保存：'+error.message;changed();}
+        throw error;
+      }
+    });
+  }
+  function edit(id,group,patch){
+    const rec=records.get(id);
+    rec.draft={[group]:{...rec.draft?.[group],...patch}};
+    clearTimeout(rec.timer);rec.status='正在保存草稿…';changed();
+    rec.timer=setTimeout(()=>{void flush(id).catch(()=>{});},500);
+  }
+  function commit(id,operation){
+    const rec=records.get(id),draft=rec?.draft;
+    if(!draft)return operation(null);
+    const receipt=flush(id);
+    return enqueue(rec,async()=>{
+      const hash=await receipt;
+      const result=await operation(hash);
+      rec.submitted=draft;
+      if(rec.draft===draft){rec.draft=null;rec.saved=null;rec.hash=null;rec.status='';changed();}
+      return result;
+    });
+  }
+  function flushAll(){
+    return Promise.allSettled([...records.entries()].filter(([,rec])=>rec.draft&&rec.saved!==rec.draft)
+      .map(([id])=>flush(id)));
+  }
+  return {init,edit,flush,flushAll,commit,get:id=>records.get(id)};
+};
 window.qxInstallBusiness=function(ctx,React){
   const h=React.createElement,controller=new AbortController(),disposers=[];
   const draftRetainer=window.qxCreateDraftRetainer(ctx.sessions);disposers.push(()=>draftRetainer.dispose());
@@ -62,12 +116,17 @@ window.qxInstallBusiness=function(ctx,React){
   disposers.push(ctx.sessions.list.subscribe(observeNavigation));observeNavigation();
   async function api(id,body){
     const response=await fetch('/api/qx-business/state'+(id?'?sessionId='+encodeURIComponent(id):''),{credentials:'same-origin',signal:controller.signal,
-      ...(body?{method:'POST',headers:{'content-type':'application/json','x-qx-workflow':'1'},body:JSON.stringify(body)}:{})});
+      ...(body?{method:'POST',keepalive:body.action==='saveDraft',headers:{'content-type':'application/json','x-qx-workflow':'1'},body:JSON.stringify(body)}:{})});
     const data=await response.json();if(!response.ok)throw Error(data.error||'业务设置暂不可用');return data;
   }
+  const drafts=window.qxBusinessDrafts(api,()=>publish({}));
+  const saveOnHide=()=>{void drafts.flushAll();};
+  window.addEventListener('pagehide',saveOnHide);
+  disposers.push(()=>window.removeEventListener('pagehide',saveOnHide));
   function remember(state,id=state?.sessionId){
     if(!id)return;
     if(snapshot.states[id]&&(!state||snapshot.states[id].revision>state.revision))return;
+    if(state)drafts.init(id,state);
     publish({states:{...snapshot.states,[id]:state},index:state?[...snapshot.index.filter(item=>item.sessionId!==id),state]:snapshot.index});
   }
   async function load(id){const {state}=await api(id);remember(state,id);return state;}
@@ -77,8 +136,8 @@ window.qxInstallBusiness=function(ctx,React){
     const reload=React.useCallback(()=>{let live=true;setError('');load(id).catch(e=>{if(live&&!controller.signal.aborted)setError(e.message)});return()=>{live=false};},[id]);
     React.useEffect(reload,[reload]);return {state:data.states[id],error,reload};
   }
-  async function create(mode,extra){
-    if(snapshot.busy)return;const before=activeId(),epoch=navigationEpoch,current=ctx.sessions.list.getSnapshot().byId[before];
+  async function create(mode,extra,draftHash){
+    if(snapshot.busy){if(extra)throw Error('请等待当前操作完成。');return;}const before=activeId(),epoch=navigationEpoch,current=ctx.sessions.list.getSnapshot().byId[before];
     if(extra&&(typeof extra.summary!=='string'||!extra.summary.trim()||extra.summary.length>12000))throw Error('交接摘要须为 1–12000 字。');
     if(extra&&extra.sourceSessionId!==before)throw Error('接待对话已切换，请回到原对话确认交接。');
     publish({busy:true,error:''});
@@ -88,10 +147,14 @@ window.qxInstallBusiness=function(ctx,React){
       if(!workspace)throw Error('请先在工作区中选择或添加一个文件夹，再新建业务对话。');
       if(!extra&&current?.blank&&snapshot.states[before]?.mode===mode&&workspace.sessionIds.includes(before)){ctx.uiWorkspace.openSession(before);return before;}
       const key=JSON.stringify([workspace.workspaceId,mode,extra]);
-      let id=pendingCreations.get(key);
-      if(!id||!ctx.sessions.list.getSnapshot().byId[id]?.blank){id=await ctx.sessions.create({workspaceId:workspace.workspaceId,agentPreset:'qunxing'});pendingCreations.set(key,id);}
+      const reserved=draftHash?(await api(before,{action:'handoffTarget',draft_hash:draftHash})).target:null;
+      let id=reserved||pendingCreations.get(key);
+      if(!reserved&&(!id||!ctx.sessions.list.getSnapshot().byId[id]?.blank)){id=await ctx.sessions.create({workspaceId:workspace.workspaceId,agentPreset:'qunxing'});pendingCreations.set(key,id);}
+      if(draftHash&&!reserved)id=(await api(before,{action:'handoffTarget',draft_hash:draftHash,target:id})).target;
       const existing=await load(id);
+      if(reserved&&existing&&(existing.sourceSessionId!==before||existing.summary!==extra.summary.trim()))throw Error('办案对话已变更，请从办案历史核对交接记录。');
       if(!existing)await save(id,{mode,...extra});
+      if(draftHash)await api(before,{action:'clearDraft',draft_hash:draftHash});
       pendingCreations.delete(key);
       if(activeId()===before&&navigationEpoch===epoch&&!controller.signal.aborted)ctx.uiWorkspace.openSession(id);
       return id;
@@ -127,12 +190,18 @@ window.qxInstallBusiness=function(ctx,React){
   }
   function FlowDock({session,input,inputActions}){
     const id=session.sessionId||session.id,{state,error,reload}=useFlow(id),data=useBusiness();
-    const [notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false),[party,setParty]=React.useState(''),[review,setReview]=React.useState('full'),[focus,setFocus]=React.useState('');
-    const [confirmSigned,setConfirmSigned]=React.useState(false),[handoff,setHandoff]=React.useState(false),[summary,setSummary]=React.useState(''),[confirmed,setConfirmed]=React.useState(false),alive=React.useRef(true);
-    React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;inputs.delete(id)}},[id]);
+    const [notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false);
+    const [confirmSigned,setConfirmSigned]=React.useState(false),[handoff,setHandoff]=React.useState(false),[confirmed,setConfirmed]=React.useState(false),alive=React.useRef(true);
+    React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;inputs.delete(id);if(drafts.get(id)?.status.startsWith('正在'))void drafts.flush(id).catch(()=>{})}},[id]);
     React.useEffect(()=>{inputs.set(id,{input,actions:inputActions});return()=>inputs.delete(id)},[id,input,inputActions]);
     React.useEffect(()=>{draftRetainer.update(id,input);},[id,input]);
-    React.useEffect(()=>{if(state){setReview(state.review||'full');setFocus(state.focus||'');setParty(state.party||'');}},[state?.revision]);
+    const record=drafts.get(id),options=record?.draft?.contract_options||{};
+    const party=options.party??state?.party??'',review=options.review??state?.review??'full',focus=options.focus??state?.focus??'';
+    const summary=record?.draft?.case_handoff?.summary??'';
+    const setParty=party=>drafts.edit(id,'contract_options',{party});
+    const setReview=review=>drafts.edit(id,'contract_options',{review});
+    const setFocus=focus=>drafts.edit(id,'contract_options',{focus});
+    const setSummary=summary=>drafts.edit(id,'case_handoff',{summary});
     async function act(operation){setBusy(true);setNotice('');try{await operation()}catch(e){if(alive.current)setNotice(e.message)}finally{if(alive.current)setBusy(false)}}
     if(error)return h('section',{className:'qx-business-dock'},h('p',{role:'alert'},error),h('button',{type:'button',onClick:reload},'重试业务设置'));
     if(state===undefined)return h('p',{className:'qx-business-loading',role:'status'},'正在读取业务设置…');
@@ -143,20 +212,20 @@ window.qxInstallBusiness=function(ctx,React){
     let controls=null;
     if(state.mode==='contract')controls=state.confirmed?h('div',{className:'qx-business-controls'},h('span',null,`我方：${state.party} · ${ {quick:'快速审查',full:'全面审查',focused:'重点审查'}[state.review]}`),button('按此选项继续',async()=>send(id,'请按我已确认的立场和程度继续审查。')),button('调整审查选项',()=>save(id,{confirmed:false}))):
       session.blank?h('p',{className:'qx-business-help'},'第一步：把合同拖入或上传后发送。启用脱敏时，请先逐份完成右侧复核。'):
-      h('div',null,!state.party?h('div',null,h('p',null,'第二步：我们代表哪一方？'),h('div',{className:'qx-business-controls'},button('甲方',()=>save(id,{party:'甲方'})),button('乙方',()=>save(id,{party:'乙方'})),h('input',{'aria-label':'其他我方立场',placeholder:'其他：填写主体名称或角色',value:party,maxLength:100,onChange:e=>setParty(e.target.value)}),button('确认其他立场',()=>save(id,{party}),{disabled:disabled||!party.trim()}))):
+      h('div',null,!state.party?h('div',null,h('p',null,'第二步：我们代表哪一方？'),h('div',{className:'qx-business-controls'},button('甲方',()=>{setParty('甲方');return save(id,{party:'甲方'});}),button('乙方',()=>{setParty('乙方');return save(id,{party:'乙方'});}),h('input',{'aria-label':'其他我方立场',placeholder:'其他：填写主体名称或角色',value:party,maxLength:100,onChange:e=>setParty(e.target.value)}),button('确认其他立场',()=>save(id,{party}),{disabled:disabled||!party.trim()}))):
         h('div',null,h('p',null,`第三步：我方为 ${state.party}，需要什么程度的审查？`),h('div',{className:'qx-business-controls'},
           ...[['quick','快速审查'],['full','全面审查（推荐）'],['focused','重点审查']].map(([value,label])=>h('button',{type:'button',disabled,key:value,'aria-pressed':review===value,onClick:()=>setReview(value)},label))),
           h('label',{className:'qx-business-field'},'我方立场',h('input',{value:party,maxLength:100,onChange:e=>setParty(e.target.value),'aria-label':'审查我方立场'})),
           review==='focused'&&h('textarea',{'aria-label':'重点审查事项',placeholder:'例如：付款、违约责任、解除条件',value:focus,maxLength:2000,onChange:e=>setFocus(e.target.value)}),
-          button('开始审查',async()=>{if(input.draft.trim()||input.attachmentIds?.length)throw Error('请先发送输入框中的补充材料，再开始审查。');await save(id,{party,review,...review==='focused'?{focus}:{},confirmed:true});send(id,'我方立场和审查程度已确认，请开始审查。');},{className:'qx-business-primary',disabled:disabled||!party.trim()||(review==='focused'&&!focus.trim())})));
+          button('开始审查',async()=>{if(input.draft.trim()||input.attachmentIds?.length)throw Error('请先发送输入框中的补充材料，再开始审查。');await drafts.commit(id,hash=>save(id,{party,review,...review==='focused'?{focus}:{},confirmed:true,...hash?{submittedDraftHash:hash}:{}}));send(id,'我方立场和审查程度已确认，请开始审查。');},{className:'qx-business-primary',disabled:disabled||!party.trim()||(review==='focused'&&!focus.trim())})));
     if(state.mode==='reception')controls=h('div',null,h('div',{className:'qx-business-controls'},
       h('label',null,'接待阶段 ',h('select',{'aria-label':'接待阶段',value:state.stage,disabled,onChange:e=>{const value=e.target.value;if(value==='engaged')setConfirmSigned(true);else void act(()=>save(id,{stage:value}));}},Object.entries(stages).map(([value,label])=>h('option',{key:value,value},label)))),
       button('转入办案',async()=>{setHandoff(!handoff);setConfirmed(false)})),
       confirmSigned&&h('div',{className:'qx-business-confirm'},h('p',null,'请核实委托已经成立，再标记为“已委托”。'),button('确认已委托',async()=>{await save(id,{stage:'engaged',confirmEngagement:true});if(alive.current)setConfirmSigned(false)}),button('暂不标记',async()=>setConfirmSigned(false))),
       handoff&&h('div',{className:'qx-business-handoff'},h('label',{className:'qx-business-field'},'办案交接摘要',h('textarea',{'aria-label':'办案交接摘要',placeholder:'填写已核实的当事人、核心事实、目标和材料位置。尚未核实的内容请明确标注。',value:summary,maxLength:12000,onChange:e=>{setSummary(e.target.value);setConfirmed(false)}})),
-        h('label',null,h('input',{type:'checkbox',checked:confirmed,onChange:e=>setConfirmed(e.target.checked)}),' 我已核对上述摘要，确认带入办案对话'),button('确认并新建办案对话',()=>create('case',{sourceSessionId:id,summary,confirmHandoff:true}),{disabled:disabled||!confirmed||!summary.trim(),className:'qx-business-primary'})));
+        h('label',null,h('input',{type:'checkbox',checked:confirmed,onChange:e=>setConfirmed(e.target.checked)}),' 我已核对上述摘要，确认带入办案对话'),button('确认并新建办案对话',()=>drafts.commit(id,hash=>create('case',{sourceSessionId:id,summary,confirmHandoff:true},hash)),{disabled:disabled||!confirmed||!summary.trim(),className:'qx-business-primary'})));
     if(state.mode==='case'&&state.summary)controls=h('details',null,h('summary',null,'已确认的接待交接摘要'),h('p',{className:'qx-business-prose'},state.summary));
-    return h('section',{className:'qx-business-dock','aria-label':item.title+'业务引导'},title,controls,state.mode==='contract'&&h(ContractComparison,{session,input,inputActions}),notice&&h('p',{role:'status',className:'qx-business-error'},notice));
+    return h('section',{className:'qx-business-dock','aria-label':item.title+'业务引导'},title,controls,record?.status&&h('small',{role:'status'},record.status),record?.status.startsWith('草稿未保存')&&button('重试保存',()=>drafts.flush(id)),state.mode==='contract'&&h(ContractComparison,{session,input,inputActions}),notice&&h('p',{role:'status',className:'qx-business-error'},notice));
   }
   function Reply(props){
     const id=props.useSession(session=>session.sessionId||session.id),data=useBusiness(),[notice,setNotice]=React.useState('');
@@ -181,5 +250,5 @@ window.qxInstallBusiness=function(ctx,React){
   const style=document.createElement('style');style.textContent=`
   .qx-business-sidebar{display:flex;flex-direction:column;min-height:0;height:100%;width:100%}.qx-business-native-workspaces{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}.qx-business-entries{padding:6px 8px 12px;border-bottom:1px solid var(--border-color,#e5e5e5);flex-shrink:0;max-height:50vh;overflow:auto}.qx-business-eyebrow{font-size:11px;color:var(--text-secondary,#737373);margin:6px 6px 9px;letter-spacing:.04em}.qx-business-entry-row{display:flex;gap:3px}.qx-business-entry{display:flex;align-items:center;gap:10px;min-height:38px;flex:1;padding:8px;border:0;background:transparent;border-radius:6px;text-align:left;color:inherit;font:inherit;cursor:pointer}.qx-business-entry:hover,.qx-business-entry[aria-current=true]{background:var(--surface-hover,#ece9e3)}.qx-business-plus{margin-left:auto;color:#8a806f}.qx-business-history-toggle{border:0;background:transparent;color:inherit;padding:5px;cursor:pointer}.qx-business-history{padding:2px 4px 4px 27px;max-height:200px;overflow:auto}.qx-business-history button{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;border:0;background:transparent;color:inherit;text-align:left;font:inherit;font-size:12px;padding:7px 3px;cursor:pointer}.qx-business-history button:hover,.qx-business-history button[aria-current=page]{background:var(--surface-hover,#ece9e3)}.qx-business-history p{font-size:12px;color:#777}.qx-business-dock{padding:10px 12px;border:1px solid var(--border-color,#ded9cf);border-radius:8px;margin:0 0 8px;background:var(--surface-primary,transparent);font-size:13px}.qx-business-dock-title{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.qx-business-dock-title span,.qx-business-help,.qx-business-loading{font-size:12px;color:var(--text-secondary,#74706a)}.qx-business-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px}.qx-business-controls button,.qx-business-dock button{border:1px solid var(--border-color,#cec7ba);background:var(--surface-primary,transparent);color:inherit;padding:6px 10px;border-radius:5px;cursor:pointer;font:inherit}.qx-business-controls button:hover:enabled,.qx-business-dock button:hover:enabled{background:var(--surface-hover,#ece9e3)}.qx-business-dock button[aria-pressed=true],.qx-business-dock .qx-business-primary{background:#57482f;color:#fff;border-color:#57482f}.qx-business-dock input:not([type=checkbox]),.qx-business-dock select,.qx-business-dock textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--border-color,#cfc9be);border-radius:4px;padding:6px;max-width:100%;min-width:0}.qx-business-dock textarea{width:100%;min-height:70px;box-sizing:border-box;margin:8px 0}.qx-business-field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.qx-business-confirm,.qx-business-handoff{margin-top:12px;padding-top:10px;border-top:1px solid #ddd4c5}.qx-business-error{color:#ac422d;font-size:12px;overflow-wrap:anywhere}.qx-business-prose{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}.qx-business-reply .qx-business-eyebrow{margin-left:0}.qx-business-notes{margin-top:14px;padding:10px 12px;border-left:2px solid #c6bfae;background:var(--surface-secondary,#f5f3ee)}.qx-business-notes summary{cursor:pointer;font-size:12px;color:var(--text-secondary,#625b50)}.qx-business-entries button:focus-visible,.qx-business-dock button:focus-visible,.qx-business-reply button:focus-visible{outline:2px solid #967943;outline-offset:2px}.qx-business-dock button:disabled,.qx-business-entries button:disabled{opacity:.5;cursor:wait}@media(max-width:700px){.qx-business-dock-title span{display:block;width:100%}.qx-business-controls{gap:5px}.qx-business-dock{padding:8px}.qx-business-dock button{min-height:34px}}
   `;document.head.append(style);disposers.push(()=>style.remove());
-  return()=>{controller.abort();disposers.reverse().forEach(dispose=>dispose());inputs.clear();listeners.clear();};
+  return()=>{disposers.reverse().forEach(dispose=>dispose());inputs.clear();listeners.clear();return drafts.flushAll().finally(()=>controller.abort());};
 };

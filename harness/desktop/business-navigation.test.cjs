@@ -66,3 +66,26 @@ for(const initialized of [false,true])test(`no current conversation after initia
  const root=render({wide:true});let entry;function walk(el){if(!el||typeof el!=='object')return;if(el.props['aria-label']==='新建合同审查对话')entry=el;for(const child of el.children||[])walk(child)}walk(root);
  assert.equal(entry.props.disabled,!initialized);
 });
+
+test('an old confirmation and unmount flush cannot resurrect A or erase resumed edits B',async()=>{
+ const window={};vm.runInNewContext(business,{window,setTimeout,clearTimeout});
+ const saved=[];
+ const drafts=window.qxBusinessDrafts(async(id,msg)=>{
+   saved.push([id,msg.draft.case_handoff.summary]);return {draft_hash:msg.draft.case_handoff.summary};
+ },()=>{});
+ drafts.init('one',{});drafts.init('two',{});
+ drafts.edit('one','case_handoff',{summary:'甲'});
+ let confirm,started;
+ const entered=new Promise(resolve=>{started=resolve;});
+ const pending=drafts.commit('one',async hash=>{assert.equal(hash,'甲');started();await new Promise(resolve=>{confirm=resolve;});});
+ const delayed=drafts.flush('one');
+ await entered;
+ drafts.edit('one','case_handoff',{summary:'乙'});
+ drafts.edit('two','case_handoff',{summary:'不同会话'});
+ confirm();await Promise.all([pending,delayed,drafts.flush('one'),drafts.flush('two')]);
+ assert.deepEqual(saved.filter(([id])=>id==='one').map(([,text])=>text),['甲','乙']);
+ assert.equal(drafts.get('one').draft.case_handoff.summary,'乙');
+ assert.equal(drafts.get('two').draft.case_handoff.summary,'不同会话');
+ await assert.rejects(drafts.commit('one',async()=>{throw Error('保存失败');}));
+ assert.equal(drafts.get('one').draft.case_handoff.summary,'乙');
+});
