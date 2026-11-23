@@ -81,4 +81,5 @@
 | 由原版初始化，再由候选版读取同一测试数据目录 | 原合同立场、确认状态、原件哈希和旧选题保留。转办重试只产生一个办案会话。再次初始化返回 `unchanged`。 |
 | 用包内 Node 启动 `desktop-runner/installed-host.cjs` | 取得本机登录回执并读取工作台 HTML。业务接口返回原采购方立场和转办记录，正常停止后台。 |
 | 用包内 MCP 工具读取 `sales-dev-1.docx` | 在两个原文片段精确定位 60% 和 50% 两处付款比例。以已知摘录为输入，生成并重开 Word 和 HTML 草稿，原件哈希一致。 |
-| 原生 Electron 首次启动 | `node harness/packaging/check-first-run.cjs <candidate> <isolated-data>` 退出 1。桌面主进程写入启动事件，首启窗口未出现。候选进程记录程序目录访问错误。现装 0.2.19 对照组也未通过同一自动化检查。原生桌面发布仍待在目标 Windows 环境验证。 |
+| 自动化环境中的原生首启检查 | `node harness/packaging/check-first-run.cjs <candidate> <isolated-data>` 退出 1。桌面主进程写入启动事件，候选进程记录程序目录访问错误，检查未观察到窗口。现装 0.2.19 对照组在同一检查中也未出现设置窗口。 |
+| 目标 Windows 桌面的原生首启 | 正式版运行期间，从候选目录的同一可执行文件建立独立命名的硬链接 `AI师兄修复试用版.exe` 并启动。观察到「配置 API · AI师兄法律助手平台」，随后同一候选进程显示「AI师兄法律助手平台」主窗口。候选目录旁的 `AI-Shixiong-Preview-Data/.local/desktop-events.jsonl` 依次记录 `page-ready` 和 `startup_complete`。本项验证到工作台页面就绪。 |
