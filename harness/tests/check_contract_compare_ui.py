@@ -5,33 +5,63 @@ from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parent
 
 def write_financial_filters_fixture(workspace):
-    for name,ratio,amount,equivalent in [('数值原稿.txt','60%','100元','1%'),('数值修改稿.txt','50%','−100元','10‰')]:
-        (workspace/name).write_text(
-            f'第一条 签署\n签署付{ratio}。\n第二条 结算\n本次结算调整为{amount}。\n第三条 计取\n按{equivalent}计取。',encoding='utf-8')
+    clauses=[
+        ('一、预付款','签署后支付百分之六十。','签署后支付百分之五十。'),
+        ('二、结算','本次结算调整为100元。','本次结算调整为−100元。'),
+        ('三、货款','按合同总价的60%付款。','按当批货款的60%付款。'),
+        ('四、发票','收到发票后付款。','开具发票后付款。'),
+        ('五、计取','按1%计取。','按10‰计取。'),
+        ('六、折扣','折扣率为百分之六十。','折扣率为60%。'),
+        ('七、装订','附件采用左侧装订。','附件采用上侧装订。'),
+    ]
+    for side,name in [(1,'数值原稿.txt'),(2,'数值修改稿.txt')]:
+        (workspace/name).write_text('\n'.join(f'{row[0]}\n{row[side]}' for row in clauses),encoding='utf-8')
 
 def check_financial_filters(page,folder,select_file):
     select_file('原版本','数值原稿.txt')
     select_file('新版本','数值修改稿.txt')
-    panel=page.get_by_role('region',name='合同对比',exact=True)
+    panel=page.get_by_role('region',name='合同对比',exact=True).filter(has=page.get_by_role('button',name='合同对比',exact=True))
     rows=panel.locator('.qx-compare-results article')
-    expect(rows).to_have_count(3)
-    expect(rows.nth(2)).to_contain_text('按10‰计取。')
-    expect(rows.nth(2).locator('.qx-compare-facets')).to_have_count(0)
-    button=panel.get_by_role('button',name='金额／比例 2',exact=True)
+    expect(rows).to_have_count(7)
+    for index,excerpt in [(4,'按10‰计取。'),(5,'折扣率为60%。'),(6,'附件采用上侧装订。')]:
+        expect(rows.nth(index)).to_contain_text(excerpt)
+        expect(rows.nth(index).locator('.qx-compare-facets')).to_have_count(0)
+    expect(panel.locator('.qx-compare-filters button')).to_have_count(7)
+    button=panel.get_by_role('button',name='金额与付款 4',exact=True)
     expect(button).to_have_attribute('aria-pressed','false')
     button.click()
     expect(button).to_have_attribute('aria-pressed','true')
-    expect(rows).to_have_count(2)
-    for row,before,after,facet in [(rows.nth(0),'签署付60%。','签署付50%。','比例'),(rows.nth(1),'本次结算调整为100元。','本次结算调整为−100元。','金额')]:
+    expect(rows).to_have_count(4)
+    for row,before,after,facet in [
+        (rows.nth(0),'签署后支付百分之六十。','签署后支付百分之五十。','比例'),
+        (rows.nth(1),'本次结算调整为100元。','本次结算调整为−100元。','金额'),
+        (rows.nth(2),'按合同总价的60%付款。','按当批货款的60%付款。','计算基数'),
+        (rows.nth(3),'收到发票后付款。','开具发票后付款。','付款条件'),
+    ]:
         expect(row.locator('[data-side="原稿"] .qx-compare-text')).to_have_text(before)
         expect(row.locator('[data-side="修改稿"] .qx-compare-text')).to_have_text(after)
         expect(row.locator('.qx-compare-facets')).to_have_text(facet)
     expect(panel.locator('input:visible, textarea:visible, [contenteditable=true]:visible')).to_have_count(0)
-    rows.nth(1).scroll_into_view_if_needed()
+    rows.last.scroll_into_view_if_needed()
+    panel.locator('.qx-compare-results').evaluate('el=>el.scrollTop=el.scrollHeight')
     page.screenshot(path=str(folder/'financial-filters.png'))
-    panel.get_by_role('button',name='全部 3',exact=True).click()
-    expect(rows).to_have_count(3)
-    return {'totalChanges':3,'valueChanges':2,'filterClicks':1,'visibleTextInputs':0}
+    all_changes=panel.get_by_role('button',name='全部 7',exact=True)
+    all_changes.click()
+    panel.get_by_role('button',name='修改 7',exact=True).press('Tab')
+    expect(button).to_be_focused()
+    button.press('Space')
+    expect(button).to_be_focused()
+    expect(rows).to_have_count(4)
+    expect(button).to_have_attribute('aria-pressed','true')
+    source=panel.get_by_role('region',name='已核验原文位置')
+    for side,quote,name in [('原','收到发票后付款。','数值原稿.txt'),('新','开具发票后付款。','数值修改稿.txt')]:
+        rows.nth(3).get_by_role('button',name='回看'+side+'版本 第8行',exact=True).press('Enter')
+        expect(source).to_be_focused()
+        expect(source).to_contain_text(name)
+        expect(source.locator('mark')).to_have_text(quote)
+    all_changes.click()
+    expect(rows).to_have_count(7)
+    return {'totalChanges':7,'paymentChanges':4,'filterClicks':1,'filterButtons':7,'visibleTextInputs':0,'keyboardFilter':True,'sourceLinksChecked':2}
 
 def settle_sidebar(page):
     page.evaluate('''async()=>{let last='',stable=0;for(let i=0;i<120&&stable<12;i++){
@@ -274,7 +304,7 @@ try:
         expect(page.get_by_role('button',name='新增 1',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='删除 1',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='修改 3',exact=True)).to_be_visible()
-        for label,count,excerpt in [('金额／比例 2',2,'20,000元'),('日期／期限 2',2,'15日'),('违约责任文字 1',1,'每日2%')]:
+        for label,count,excerpt in [('金额与付款 2',2,'20,000元'),('日期／期限 2',2,'15日'),('违约责任文字 1',1,'每日2%')]:
             page.get_by_role('button',name=label,exact=True).click()
             expect(page.locator('.qx-compare-results article')).to_have_count(count)
             expect(page.locator('.qx-compare-results')).to_contain_text(excerpt)

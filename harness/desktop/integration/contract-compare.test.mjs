@@ -64,6 +64,43 @@ test('rate changes remain discoverable when neither clause contains a currency a
   }
 });
 
+test('payment basis and trigger hints compare the two source clauses',async t=>{
+  const root=await fixture(t),scope={root,sessionId:'payment-terms'};
+  const examples=[
+    ['按合同总价的60%','按当批货款的60%',['paymentBase']],
+    ['按合同总价的百分之陆拾','按当批货款的百分之陆拾',['paymentBase'],false],
+    ['按合同总价的百分之六十','按合同总价的百分之陆拾',[],false],
+    ['按合同总价的60‱','按当批货款的60‱',['paymentBase'],false],
+    ['按合同总价的1,000‱','按当批货款的1,000‱',['paymentBase'],false],
+    ['按合同总价的百分之六十','按合同总价的60%',[],false],
+    ['预付款占合同总价60%。','预付款占该批货款60%。',['paymentBase']],
+    ['收到发票后付款。','开具发票后付款。',['paymentTrigger']],
+    ['买方在收到发票后付款。','买方在收到了发票后付款。',[]],
+    ['开具了发票后付款。','收到了发票后付款。',['paymentTrigger']],
+    ['按合同总价的60%','按本合同总价的60%',[]],
+    ['验收合格后，甲方应在三日内支付尾款。','验收前，甲方应在三日内支付尾款。',['paymentTrigger']],
+    ['在签署合同后支付合同总价的60%。','在验收合格后支付当批货款的60%。',['paymentBase','paymentTrigger']],
+    ['收到发票后归档，甲方于月底付款。','开具发票后归档，甲方于月底付款。',[]],
+    ['保函按合同总价的60%开立。','保函按当批货款的60%开立。',[]],
+    ['付款保函按合同总价的60%开立。','付款保函按当批货款的60%开立。',[]],
+    ['收到发票后付款申请可归档。','开具发票后付款申请可归档。',[]],
+    ['签署后付60%，验收后付40%。','签署后付60%，验收后付 40%。',[]],
+    ['签署后付60%，验收后付40%。','签署后付50%，验收后付50%。',[]],
+    ['收到发票后支付合同总价的60%。','收到 发票 后付款，按合同总价的 60%。',[]],
+  ];
+  for(const [before,after,expected,ratioChanged] of examples){
+    await writeFile(join(root,'a.txt'),before);await writeFile(join(root,'b.txt'),after);
+    const {changes}=await engine.compareContracts(scope,'a.txt','b.txt');
+    assert.equal(changes.length,1);
+    assert.deepEqual(changes[0].facets.filter(facet=>facet.startsWith('payment')),expected,before+' → '+after);
+    if(ratioChanged!==undefined)assert.equal(changes[0].facets.includes('ratio'),ratioChanged,before+' → '+after);
+    for(const side of ['before','after']){
+      const source=await engine.resolveContractReference(scope,changes[0][side].reference);
+      assert.equal(source.text,side==='before'?before:after);
+    }
+  }
+});
+
 test('equal readable documents still have full reading rows; unreadable input never masquerades as an empty document',async t=>{
   const root=await fixture(t);await writeFile(join(root,'a.txt'),'同一合同\n未改条款');await writeFile(join(root,'b.txt'),'同一合同\n未改条款');
   const result=await engine.compareContracts({root,sessionId:'s'},'a.txt','b.txt');assert.equal(result.equal,true);assert.equal(result.rows.length,2);

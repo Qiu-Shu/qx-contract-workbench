@@ -65,7 +65,11 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
   ctx.tools.register({name:'contract_compare',description:'只读比较当前工作区的两份合同文字，返回增删及绑定原件摘要、页码或段落的引用。Office/PDF先用已有材料工具按original视图解析；部分结果不表示全文无差异。此工具不会生成或应用修订，批注和修订继续使用现有合同审查工具。',parameters:{type:'object',properties:{before:{type:'string'},after:{type:'string'},start:{type:'integer',minimum:0}},required:['before','after'],additionalProperties:false},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},isConcurrencySafe:()=>true,presentCall:()=>({card:'generic',kind:'read',title:'对比合同文字'}),execute:async(args,exec)=>{
     try{
       const result=await execute('compare',{...args,sessionId:exec.agent?.session?.id});const start=Number.isSafeInteger(args.start)&&args.start>=0?args.start:0;
-      const changes=result.changes.slice(start,start+4).map(change=>({before:change.before&&{...change.before,text:change.before.text.slice(0,800)},after:change.after&&{...change.after,text:change.after.text.slice(0,800)}}));
+      const changes=result.changes.slice(start,start+4).map(({before,after,facets})=>({
+        before:before&&{...before,text:before.text.slice(0,800)},
+        after:after&&{...after,text:after.text.slice(0,800)},
+        facets
+      }));
       const {rows,...summary}=result; // Full reading context belongs to the UI, not paginated model output.
       return JSON.stringify({...summary,changes,totalChanges:result.changes.length,nextStart:start+4<result.changes.length?start+4:null,note:'长段摘录最多800字符；完整对比及原文定位见工作台的合同对比入口。文字变化不是法律影响结论。'});
     }catch(error){throw comparisonError(error.status?error.message:'对比未完成，请先读取并解析材料');}
