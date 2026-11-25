@@ -35,7 +35,10 @@ window.qxCreateComparisonAnalysis=function(read){
 window.qxBusinessDrafts=function(api,changed){
   const records=new Map();
   function init(id,state){
-    if(!records.has(id))records.set(id,{draft:state?.draft||null,tail:Promise.resolve(),status:''});
+    if(!records.has(id)){
+      const draft=state?.draft||null;
+      records.set(id,{draft,base:draft,saved:draft,tail:Promise.resolve(),status:''});
+    }
     return records.get(id);
   }
   function enqueue(record,operation){
@@ -43,20 +46,31 @@ window.qxBusinessDrafts=function(api,changed){
     record.tail=work.catch(()=>{});
     return work;
   }
-  function flush(id){
+  // Reapply only edits made since this window saw the given base.
+  function rebaseDraft(base,local,latest){
+    const group=Object.keys(local||{})[0];
+    const edits=Object.entries(local?.[group]||{}).filter(([key,value])=>base?.[group]?.[key]!==value);
+    return edits.length?{[group]:{...latest?.[group],...Object.fromEntries(edits)}}:latest;
+  }
+  function flush(id,verify=false){
     const rec=records.get(id);
     if(!rec)return Promise.resolve(null);
     clearTimeout(rec.timer);
-    const draft=rec.draft;
     return enqueue(rec,async()=>{
-      if(!draft||rec.submitted===draft||rec.saved===draft)return rec.hash||null;
+      const draft=rec.draft;
+      if(rec.conflict)throw Error(rec.conflict.message);
+      if(!draft||rec.submitted===draft||(rec.saved===draft&&!verify))return rec.hash||null;
       try{
-        const reply=await api(id,{action:'saveDraft',draft});
-        rec.saved=draft;rec.hash=reply.draft_hash;
-        if(rec.draft===draft){rec.status='草稿已保存';changed();}
+        const {draft:latest,draft_hash}=await api(id,{action:'saveDraft',draft,baseDraft:rec.base});
+        const group=Object.keys(draft)[0],values=draft[group],current=latest?.[group];
+        const same=current&&Object.keys(current).length===Object.keys(values).length&&Object.keys(values).every(key=>current[key]===values[key]);
+        rec.saved=same?draft:latest;rec.base=latest;rec.hash=draft_hash;
+        if(rec.draft===draft){rec.draft=rec.saved;rec.status='草稿已保存';changed();}
+        else if(!same){rec.draft=rebaseDraft(draft,rec.draft,latest);changed();}
         return rec.hash;
       }catch(error){
-        if(rec.draft===draft){rec.status='草稿未保存：'+error.message;changed();}
+        if(error.currentDraft!==undefined)rec.conflict={message:error.message,latest:error.currentDraft};
+        if(rec.draft===draft||rec.conflict){rec.status='草稿未保存：'+error.message;changed();}
         throw error;
       }
     });
@@ -64,18 +78,41 @@ window.qxBusinessDrafts=function(api,changed){
   function edit(id,group,patch){
     const rec=records.get(id);
     rec.draft={[group]:{...rec.draft?.[group],...patch}};
-    clearTimeout(rec.timer);rec.status='正在保存草稿…';changed();
-    rec.timer=setTimeout(()=>{void flush(id).catch(()=>{});},500);
+    clearTimeout(rec.timer);
+    if(!rec.conflict){
+      rec.status='正在保存草稿…';
+      rec.timer=setTimeout(()=>{void flush(id).catch(()=>{});},500);
+    }
+    changed();
+  }
+  function retry(id,useStored=false){
+    const rec=records.get(id);
+    if(rec.conflict){
+      const {latest}=rec.conflict;
+      rec.draft=useStored?latest:rebaseDraft(rec.base,rec.draft,latest);
+      rec.base=latest;rec.saved=latest;rec.hash=null;rec.conflict=null;rec.status='';changed();
+    }
+    return flush(id,true);
   }
   function commit(id,operation){
     const rec=records.get(id),draft=rec?.draft;
-    if(!draft)return operation(null);
-    const receipt=flush(id);
+    if(!rec)return operation(null);
+    const receipt=draft?flush(id,true):Promise.resolve(null);
     return enqueue(rec,async()=>{
       const hash=await receipt;
-      const result=await operation(hash);
+      if(draft&&rec.draft!==draft)throw Error(draft.case_handoff?'交接摘要已更新，请重新核对。':'草稿选项已更新，请核对后开始审查。');
+      let result;
+      try{result=await operation(hash);}catch(error){
+        if(error.currentDraft!==undefined){
+          rec.base=error.currentDraft;rec.saved=rec.base;rec.hash=null;
+          rec.draft=rebaseDraft(draft,rec.draft,rec.base);changed();
+        }
+        throw error;
+      }
       rec.submitted=draft;
+      rec.base=null;
       if(rec.draft===draft){rec.draft=null;rec.saved=null;rec.hash=null;rec.status='';changed();}
+      else if(draft){rec.draft=rebaseDraft(draft,rec.draft,null);rec.saved=null;rec.hash=null;changed();}
       return result;
     });
   }
@@ -83,7 +120,7 @@ window.qxBusinessDrafts=function(api,changed){
     return Promise.allSettled([...records.entries()].filter(([,rec])=>rec.draft&&rec.saved!==rec.draft)
       .map(([id])=>flush(id)));
   }
-  return {init,edit,flush,flushAll,commit,get:id=>records.get(id)};
+  return {init,edit,flush,retry,flushAll,commit,get:id=>records.get(id)};
 };
 window.qxInstallBusiness=function(ctx,React){
   const h=React.createElement,controller=new AbortController(),disposers=[];
@@ -118,7 +155,7 @@ window.qxInstallBusiness=function(ctx,React){
     const response=await fetch('/api/qx-business/state'+(id?'?sessionId='+encodeURIComponent(id):''),{credentials:'same-origin',signal:controller.signal,
       ...(body?{method:'POST',keepalive:body.action==='saveDraft',headers:{'content-type':'application/json','x-qx-workflow':'1'},body:JSON.stringify(body)}:{})});
     const data=await response.json();
-    if(!response.ok)throw Object.assign(Error(data.error||'业务设置暂不可用'),{status:response.status});
+    if(!response.ok)throw Object.assign(Error(data.error||'业务设置暂不可用'),{status:response.status,currentDraft:data.currentDraft});
     return data;
   }
   const drafts=window.qxBusinessDrafts(api,()=>publish({}));
@@ -174,7 +211,7 @@ window.qxInstallBusiness=function(ctx,React){
       if(draftHash&&!reserved)id=(await api(before,{action:'handoffTarget',draft_hash:draftHash,target:id})).target;
       const existing=await load(id);
       if(reserved&&existing&&(existing.sourceSessionId!==before||existing.summary!==extra.summary.trim()))throw Error('办案对话已变更，请从办案历史核对交接记录。');
-      if(!existing)await save(id,{mode,...extra});
+      if(!existing)await save(id,{mode,...extra,...(draftHash?{sourceDraftHash:draftHash}:{})});
       if(draftHash)await api(before,{action:'clearDraft',draft_hash:draftHash});
       pendingCreations.delete(key);
       if(activeId()===before&&navigationEpoch===epoch&&!controller.signal.aborted)ctx.uiWorkspace.openSession(id);
@@ -255,19 +292,21 @@ window.qxInstallBusiness=function(ctx,React){
           review==='focused'&&h('label',{className:'qx-business-field'},'重点审查事项',h('textarea',{
             'aria-label':'重点审查事项',placeholder:'例如：付款、违约责任、解除条件',value:focus,maxLength:2000,disabled,onChange:e=>setFocus(e.target.value)
           })),
-          button('开始审查',async()=>{if(input.draft.trim()||input.attachmentIds?.length)throw Error('请先发送输入框中的补充材料，再开始审查。');await drafts.commit(id,hash=>save(id,{party,review,...review==='focused'?{focus}:{},confirmed:true,...hash?{submittedDraftHash:hash}:{}}));send(id,'我方立场和审查程度已确认，请开始审查。');},{className:'qx-business-primary',disabled:disabled||(review==='focused'&&!focus.trim())})));
+          button('开始审查',async()=>{if(input.draft.trim()||input.attachmentIds?.length)throw Error('请先发送输入框中的补充材料，再开始审查。');await drafts.commit(id,hash=>save(id,{party,review,...review==='focused'?{focus}:{},confirmed:true,expectedDraftHash:hash}));send(id,'我方立场和审查程度已确认，请开始审查。');},{className:'qx-business-primary',disabled:disabled||(review==='focused'&&!focus.trim())})));
     if(state.mode==='reception')controls=h('div',null,h('div',{className:'qx-business-controls'},
       h('label',null,'接待阶段 ',h('select',{'aria-label':'接待阶段',value:state.stage,disabled,onChange:e=>{const value=e.target.value;if(value==='engaged')setConfirmSigned(true);else void act(()=>save(id,{stage:value}));}},Object.entries(stages).map(([value,label])=>h('option',{key:value,value},label)))),
       button('转入办案',async()=>{setHandoff(!handoff);setConfirmed(false)})),
       confirmSigned&&h('div',{className:'qx-business-confirm'},h('p',null,'请核实委托已经成立，再标记为“已委托”。'),button('确认已委托',async()=>{await save(id,{stage:'engaged',confirmEngagement:true});if(alive.current)setConfirmSigned(false)}),button('暂不标记',async()=>setConfirmSigned(false))),
       handoff&&h('div',{className:'qx-business-handoff'},h('label',{className:'qx-business-field'},'办案交接摘要',h('textarea',{'aria-label':'办案交接摘要',placeholder:'填写已核实的当事人、核心事实、目标和材料位置。尚未核实的内容请明确标注。',value:summary,maxLength:12000,onChange:e=>{setSummary(e.target.value);setConfirmed(false)}})),
-        h('label',null,h('input',{type:'checkbox',checked:confirmed,onChange:e=>setConfirmed(e.target.checked)}),' 我已核对上述摘要，确认带入办案对话'),button('确认并新建办案对话',()=>drafts.commit(id,hash=>create('case',{sourceSessionId:id,summary,confirmHandoff:true},hash)),{disabled:disabled||!confirmed||!summary.trim(),className:'qx-business-primary'})));
+        h('label',null,h('input',{type:'checkbox',checked:confirmed===summary,onChange:e=>setConfirmed(e.target.checked?summary:false)}),' 我已核对上述摘要，确认带入办案对话'),button('确认并新建办案对话',()=>drafts.commit(id,hash=>create('case',{sourceSessionId:id,summary,confirmHandoff:true},hash)),{disabled:disabled||confirmed!==summary||!summary.trim(),className:'qx-business-primary'})));
     if(state.mode==='case'&&state.summary)controls=h('details',null,h('summary',null,'已确认的接待交接摘要'),h('p',{className:'qx-business-prose'},state.summary));
     const contract=state.mode==='contract', compact=contract&&session.blank===false;
     const fields=h(React.Fragment,null,controls,contract&&h(ContractComparison,{session,input,inputActions}));
     return h('section',{className:compact?'qx-business-dock qx-contract-dock':'qx-business-dock','aria-label':item.title+'业务引导'},
       compact?h('details',null,h('summary',null,'合同审查选项'),h('div',{className:'qx-contract-settings'},fields)):h(React.Fragment,null,title,fields),
-      record?.status&&h('small',{role:'status'},record.status),record?.status.startsWith('草稿未保存')&&button('重试保存',()=>drafts.flush(id)),
+      record?.status&&h('small',{role:'status'},record.status),record?.conflict?
+        h('div',{className:'qx-business-controls'},button('保留本窗修改',()=>drafts.retry(id)),button('采用已存草稿',()=>drafts.retry(id,true))):
+        record?.status.startsWith('草稿未保存')&&button('重试保存',()=>drafts.flush(id)),
       notice&&h('p',{role:'status',className:'qx-business-error'},notice));
   }
   function Reply(props){

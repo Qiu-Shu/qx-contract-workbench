@@ -22,6 +22,18 @@ test('contract waits for role and explicit review confirmation; focused review r
   assert.match(instructionsFor(a),/乙方/);assert.match(instructionsFor(a),/全面/);
   assert.doesNotMatch(instructionsFor(a),/不得开始正式审查/);
 });
+test('only focused review sends the saved focus to the model, including after reopening',t=>{
+  const {dir,store}=fixture(t);
+  const focus='只核对第七条里的尾款';
+  let state=store.update('contract',{mode:'contract',revision:0,party:'采购方',review:'focused',focus,confirmed:true});
+  assert.ok(instructionsFor(state).includes(focus));
+  for(const review of ['full','quick','focused']){
+    state=store.update('contract',{revision:state.revision,review,confirmed:true});
+    const reopened=new WorkflowStore(dir).get('contract');
+    assert.equal(reopened.focus,focus);
+    assert.equal(instructionsFor(reopened).includes(focus),review==='focused');
+  }
+});
 test('stale edits fail, signed engagement requires lawyer confirmation and survives restart',t=>{
   const {store}=fixture(t);store.update('reception',{mode:'reception',revision:0});
   assert.throws(()=>store.update('reception',{revision:0,stage:'quoted'}),/刷新/);

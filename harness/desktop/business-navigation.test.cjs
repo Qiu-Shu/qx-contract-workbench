@@ -74,6 +74,103 @@ test('unsent attachments retain their existing session across navigation, then r
  assert.equal(released,3);assert.equal(changed,null);
 });
 const business=fs.readFileSync(require.resolve('./integration/business-client.js'),'utf8');
+test('two contract windows preserve unrelated autosaves and require a choice for competing edits',async t=>{
+  const {WorkflowStore}=await import('./integration/business-workflows.mjs');
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'qx-draft-merge-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const store=new WorkflowStore(dir),id='case-contract',group='contract_options';
+  store.update(id,{mode:'contract',revision:0});
+  store.saveDraft(id,{[group]:{party:'买方',review:'focused',focus:'付款'}});
+  const window={};vm.runInNewContext(business,{window,setTimeout,clearTimeout});
+  function editor(){
+    const client=window.qxBusinessDrafts(async(id,msg)=>store.saveDraft(id,msg.draft,msg.baseDraft),()=>{});
+    client.init(id,store.get(id));return client;
+  }
+  const a=editor(),b=editor(),idle=editor();
+  a.edit(id,group,{focus:'交付'});await a.flush(id);
+  b.edit(id,group,{party:'卖方'});await b.flush(id);
+  await idle.flushAll();
+  assert.deepEqual(store.getDraft(id).draft[group],{party:'卖方',review:'focused',focus:'交付'});
+  assert.equal(b.get(id).draft[group].focus,'交付');
+  a.edit(id,group,{focus:'质保'});await a.flush(id);
+  b.edit(id,group,{focus:'验收'});
+  await assert.rejects(b.flush(id),/草稿/);
+  await b.flushAll();
+  assert.equal(store.getDraft(id).draft[group].focus,'质保');
+  assert.equal(b.get(id).draft[group].focus,'验收');
+  await b.retry(id);
+  assert.equal(store.getDraft(id).draft[group].focus,'验收');
+  a.edit(id,group,{focus:'保函'});
+  await assert.rejects(a.flush(id),/已存：验收/);
+  a.edit(id,group,{focus:'尾款'});
+  assert.match(a.get(id).status,/已存：验收/);
+  await a.retry(id,true);
+  assert.equal(a.get(id).draft[group].focus,'验收');
+  let submissions=0;
+  const confirm=hash=>{
+    submissions++;
+    return store.update(id,{revision:store.get(id).revision,...a.get(id).draft[group],confirmed:true,expectedDraftHash:hash});
+  };
+  b.edit(id,group,{focus:'交货'});await b.flush(id);
+  await assert.rejects(a.commit(id,confirm),/核对/);
+  assert.equal(submissions,0);
+  assert.equal(a.get(id).draft[group].focus,'交货');
+  await assert.rejects(a.commit(id,hash=>{
+    store.saveDraft(id,{[group]:{focus:'移交'}});
+    return confirm(hash);
+  }),/核对/);
+  assert.equal(store.get(id).confirmed,false);
+  assert.equal(a.get(id).draft[group].focus,'移交');
+  await a.commit(id,confirm);
+  assert.equal(store.get(id).focus,'移交');
+  assert.equal(store.getDraft(id).draft,null);
+  const fresh=editor();
+  store.saveDraft(id,{[group]:{focus:'后续修订'}});
+  await assert.rejects(fresh.commit(id,hash=>store.update(id,{
+    revision:store.get(id).revision,confirmed:true,expectedDraftHash:hash
+  })),/核对/);
+  assert.equal(fresh.get(id).draft[group].focus,'后续修订');
+});
+test('an old reception window cannot create a case or clear a newer handoff summary',async t=>{
+  const {installWorkflows}=await import('./integration/business-workflows.mjs');
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'qx-handoff-merge-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let route;
+  const store=installWorkflows({effect:fn=>fn(),systemPrompt:{context:()=>()=>{}},sessions:{get:id=>({id})},
+    connection:{fetch:{register:entry=>{route=entry}}}},{directory:dir});
+  const api=async(id,body)=>{
+    const response=await route.fetch(new Request('http://localhost/api/qx-business/state?sessionId='+id,{method:'POST',
+      headers:{'content-type':'application/json','x-qx-workflow':'1'},body:JSON.stringify(body)}));
+    const data=await response.json();
+    if(!response.ok)throw Object.assign(Error(data.error),{status:response.status,currentDraft:data.currentDraft});
+    return data;
+  };
+  const source='reception',group='case_handoff';
+  await api(source,{revision:0,mode:'reception'});
+  await api(source,{action:'saveDraft',draft:{[group]:{summary:'费用未付'}}});
+  const window={};vm.runInNewContext(business,{window,setTimeout,clearTimeout});
+  const editor=()=>{const client=window.qxBusinessDrafts(api,()=>{});client.init(source,store.get(source));return client;};
+  const old=editor(),other=editor();
+  other.edit(source,group,{summary:'费用已付'});await other.flush(source);
+  const handoff=(target,summary,afterReservation)=>async hash=>{
+    await api(source,{action:'handoffTarget',draft_hash:hash,target});
+    if(afterReservation)await afterReservation();
+    await api(target,{revision:0,mode:'case',sourceSessionId:source,summary,confirmHandoff:true,sourceDraftHash:hash});
+    await api(source,{action:'clearDraft',draft_hash:hash});
+  };
+  await assert.rejects(old.commit(source,handoff('stale','费用未付')),/核对/);
+  assert.equal(store.get('stale'),null);
+  assert.equal(store.get(source).draft[group].summary,'费用已付');
+  assert.equal(old.get(source).draft[group].summary,'费用已付');
+  await assert.rejects(old.commit(source,handoff('raced','费用已付',async()=>{
+    other.edit(source,group,{summary:'付款已核实'});await other.flush(source);
+  })),/核对/);
+  assert.equal(store.get('raced'),null);
+  assert.equal(old.get(source).draft[group].summary,'付款已核实');
+  await old.commit(source,handoff('good','付款已核实'));
+  assert.equal(store.get('good').summary,'付款已核实');
+  assert.equal(store.get(source).draft,undefined);
+});
 for(const phase of ['pending','ready'])test(`business creation follows workspace readiness: ${phase}`,()=>{
  const start=business.indexOf('  function Entries('),end=business.indexOf('  function ContractComparison(',start);
  const createElement=(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)});
@@ -109,7 +206,7 @@ test('an old confirmation and unmount flush cannot resurrect A or erase resumed 
  const window={};vm.runInNewContext(business,{window,setTimeout,clearTimeout});
  const saved=[];
  const drafts=window.qxBusinessDrafts(async(id,msg)=>{
-   saved.push([id,msg.draft.case_handoff.summary]);return {draft_hash:msg.draft.case_handoff.summary};
+   saved.push([id,msg.draft.case_handoff.summary]);return {draft:msg.draft,draft_hash:msg.draft.case_handoff.summary};
  },()=>{});
  drafts.init('one',{});drafts.init('two',{});
  drafts.edit('one','case_handoff',{summary:'甲'});
