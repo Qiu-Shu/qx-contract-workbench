@@ -125,7 +125,8 @@ window.qxInstallContractComparison=function(ctx,React){
       source.context.map(row=>h(row.selected?'mark':'p',{key:row.paragraph},row.text)),
       h('p',{className:'qx-compare-muted'},'原件 SHA-256：'+source.reference.sha256),
       !source.reference.page&&!source.reference.line&&h('p',null,'来源段落：'+source.reference.location+'。Word 页码随排版变化，请在右侧原件中核对。'));
-    const title=h('h3',null,'原文回看 · '+location(source.reference));
+    const wordParagraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(source.reference.location || '');
+    const title=h('h3',null,'原文回看 · '+(wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference)));
     return h('section',{className:'qx-compare-source',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置'},
       onReturn?h('div',{className:'qx-source-header'},title,h('button',{type:'button',onClick:onReturn},'返回回答中的引文')):title,
       onReturn?h(React.Fragment,null,h('p',{className:'qx-source-file',title:source.reference.path},source.reference.path.split(/[\\/]/).pop()),h('mark',null,source.text),
@@ -323,7 +324,7 @@ window.qxInstallContractComparison=function(ctx,React){
   @media(pointer:coarse){.qx-reply-sources button,.qx-source-header button{min-height:44px}}
   .qx-contract-reply .qx-source-header{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.qx-contract-reply .qx-source-header h3{margin:0}.qx-contract-reply .qx-compare-source details{margin-top:6px;overflow-wrap:anywhere}.qx-contract-reply .qx-compare-source summary{cursor:pointer}
   ::highlight(qx-contract-quote){background-color:rgba(255,193,35,.55)}
-  .qx-contract-reply code[data-qx-source-label]{display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0;cursor:pointer;color:var(--dsw-alias-label-primary,#3c515d);background:none;padding:0}.qx-contract-reply code[data-qx-source-label]::after{content:attr(data-qx-source-label);font:500 13px/1.6 system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}.qx-contract-reply code[role=button]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.qx-contract-reply .qx-compare-source>p{overflow-wrap:anywhere}
+  .qx-contract-reply code[data-qx-source-label]{display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0!important;cursor:pointer;color:var(--dsw-alias-label-primary,#3c515d);background:none;padding:0}.qx-contract-reply code[data-qx-source-label]>*{display:none!important}.qx-contract-reply code[data-qx-source-label]::after{content:attr(data-qx-source-label);font:500 13px/1.6 system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}.qx-contract-reply code[role=button]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.qx-contract-reply .qx-compare-source>p{overflow-wrap:anywhere}
   .qx-compare-body{border-top:1px solid var(--border-color,#ded9cf);padding:12px 0;margin-top:8px;max-height:64vh;overflow:auto;scrollbar-color:#b6ad9c transparent;background:var(--dsw-alias-bg-base,#fff)}
   .qx-compare p{margin:6px 0;overflow-wrap:anywhere}.qx-compare h2{font-size:20px;margin:0}.qx-compare h3{font-size:16px;margin:0 0 4px}
   .qx-compare-heading,.qx-compare-toolbar,.qx-compare-filters,.qx-compare-navigation,.qx-compare-reading-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

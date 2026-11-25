@@ -1,0 +1,1 @@
+{"status":"passed","source":"synthetic saved reply; real DOCX parse and Chromium Word preview","modelCalls":0,"viewports":[[1267,691],[1152,660]],"highlightedText":{"7":"付款比例：60%。","8":"付款比例：50%。"},"checks":["reply and button hit testing","filename and excerpt visible without expansion","Word text range","return focus","contract settings","selected button hover colors"]}
