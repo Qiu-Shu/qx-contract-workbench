@@ -186,7 +186,8 @@ window.qxInstallBusiness=function(ctx,React){
   function ContractComparison(props){
     const [ready,setReady]=React.useState(Boolean(window.qxComparisonPanel));
     React.useEffect(()=>{const update=()=>setReady(Boolean(window.qxComparisonPanel));window.addEventListener('qx-comparison-ready',update);update();return()=>window.removeEventListener('qx-comparison-ready',update)},[]);
-    return ready?h(window.qxComparisonPanel,props):null;
+    const View=props.messageSeq===undefined?window.qxComparisonPanel:window.qxContractSourceReply;
+    return ready&&View?h(View,props):props.children||null;
   }
   function FlowDock({session,input,inputActions}){
     const id=session.sessionId||session.id,{state,error,reload}=useFlow(id),data=useBusiness();
@@ -230,6 +231,9 @@ window.qxInstallBusiness=function(ctx,React){
   function Reply(props){
     const id=props.useSession(session=>session.sessionId||session.id),data=useBusiness(),[notice,setNotice]=React.useState('');
     const blocks=props.node?.data?.blocks||[],text=blocks.filter(block=>block.kind==='text').map(block=>block.text).join('');
+    const final=props.node?.data?.finalNode;
+    if(data.states[id]?.mode==='contract'&&props.groupPart!=='reasoning'&&props.node.data.status==='settled'&&Number.isSafeInteger(final?.seq)&&text.includes(':chars:'))
+      return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,key:id+':'+final.seq},props.renderOriginal());
     const start=text.indexOf('【可发送回复】'),split=text.indexOf('【律师参考】',start+7);
     if(data.states[id]?.mode!=='reception'||start<0||split<0||props.groupPart==='reasoning')return props.renderOriginal();
     const reply=text.slice(start+'【可发送回复】'.length,split).trim(),notes=text.slice(split+'【律师参考】'.length).trim();

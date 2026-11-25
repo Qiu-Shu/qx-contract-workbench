@@ -51,7 +51,7 @@ export async function contractMaterialPolicy(root,binding){
     }
   };
 }
-async function fileHash(path){const hash=createHash('sha256');for await(const bytes of createReadStream(path))hash.update(bytes);return hash.digest('hex');}
+export async function fileHash(path){const hash=createHash('sha256');for await(const bytes of createReadStream(path))hash.update(bytes);return hash.digest('hex');}
 async function boundedTextBytes(path){
   const handle=await open(path,'r'),buffer=Buffer.alloc(MAX_TEXT*4+1);let length=0;
   try{

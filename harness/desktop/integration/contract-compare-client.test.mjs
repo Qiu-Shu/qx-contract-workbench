@@ -19,6 +19,35 @@ test('PDF navigation waits for the exact resource and never scrolls a different 
   window.qxContractPreview({sidebarRight:{openResource(){}}},'s',{absolutePath:path,reference:{page:2,line:null}});
   assert.equal(scrolled,1);assert.equal(disconnected,1);
 });
+
+test('Word preview highlights the exact source across text runs only when all pages are ready and the match is unique',async()=>{
+  const source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const address='dsh-resource://file/session/s/C%3A/order.docx', highlights=new Map(), scrolled=[];
+  function page(words){
+    const layer={nodes:words.map(data=>({nodeType:3,data,parentElement:{scrollIntoView:()=>scrolled.push(data)}}))};
+    return {querySelector:()=>layer};
+  }
+  let pages=[page(['付款比例：','60%','。','付款比例：','50%','。'])];
+  const resource={dataset:{textpreviewUrl:address},querySelectorAll:()=>pages};
+  const document={documentElement:{dataset:{qxSessionId:'s'}},body:{},querySelectorAll:()=>[resource],
+    createTreeWalker(layer){let i=0;return {nextNode:()=>layer.nodes[i++]||null};},
+    createRange(){return {setStart(node,n){this.startContainer=node;this.from=n;},setEnd(node,n){this.endContainer=node;this.to=n;}};}};
+  const window={CSS:{highlights},Highlight:class{constructor(range){this.range=range;}}};
+  vm.runInNewContext(source,{window,document,NodeFilter:{SHOW_TEXT:4},MutationObserver:class{observe(){}disconnect(){}},setTimeout:()=>1,clearTimeout(){}});
+  const ctx={sidebarRight:{openResource(){}}};
+  const original={absolutePath:'C:/order.docx',text:'付款比例：60%。',reference:{location:'word/document.xml:body/p[7]:chars:0-9'}};
+  window.qxContractPreview(ctx,'s',original);
+  const match=highlights.get('qx-contract-quote')?.range;
+  assert.ok(match,'the verified Word text was not highlighted in the original');
+  assert.equal(match.startContainer.data,'付款比例：');assert.equal(match.endContainer.data,'。');assert.deepEqual(scrolled,['付款比例：']);
+  pages.push(page(['付款比例：60%。']));
+  window.qxContractPreview(ctx,'s',original);
+  assert.equal(highlights.size,0,'matching multiple pages must not jump to the first match');
+  pages=[page(['付款比例：60%。']),{querySelector:()=>null}];
+  window.qxContractPreview(ctx,'s',original);
+  assert.equal(highlights.size,0,'an unread page could contain a second match');
+});
+
 test('a second PDF navigation cancels the pending observer from the previous reference',async()=>{
   const source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');let stopped=0;
   const window={},document={documentElement:{dataset:{qxSessionId:'s'}},body:{},querySelectorAll:()=>[]};

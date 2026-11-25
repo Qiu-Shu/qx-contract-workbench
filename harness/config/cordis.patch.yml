@@ -40,6 +40,8 @@
       name: D:/qx-harness-workbench-20261102/plugins/account/index.mjs
     - id: qx-desktop-session
       name: '@qunxing/desktop-session'
+      config:
+        workspace: D:/qx-harness-workbench-20261102/workspace
     - id: qx-materials
       name: '@deepseek-ai/dsh-mcp-client'
       config:

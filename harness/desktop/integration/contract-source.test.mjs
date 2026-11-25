@@ -1,0 +1,76 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {installContractComparison} from './contract-compare-api.mjs';
+
+const reader = 'mcp__qx_materials__read_material';
+const location = n => 'word/document.xml:body/p[' + n + ']:chars:0-9';
+const chunks = [7, 8].map((n, i) => ({
+  ordinal: n - 1, location: location(n), page: null, text: '付款比例：' + [60, 50][i] + '%。'
+}));
+
+test('a saved chat citation opens only its read receipt, current bytes and authorized original', async t => {
+  const parent = await mkdtemp(join(tmpdir(), 'qx-chat-source-'));
+  t.after(() => rm(parent, {recursive: true, force: true}));
+  const workspace = join(parent, 'materials'), cwd = join(parent, 'session-cwd');
+  await Promise.all([mkdir(workspace), mkdir(cwd)]);
+  const file = join(workspace, '虚构采购订单.docx');
+  await copyFile(new URL('../../../tests/fixtures/acceptance/synthetic/sales-dev-1.docx', import.meta.url), file);
+  const sha256 = createHash('sha256').update(await readFile(file)).digest('hex');
+  const receipt = {path:'虚构采购订单.docx', sha256, warnings:['DOCX 修订视图：original'], chunks};
+  function readPair(id, value, seq, tool = reader, turn = 1) {
+    return [
+      {seq, type:'assistant/message', data:{turn, message:{content:[{type:'tool-call', name:tool, id}]}}},
+      {seq:seq+1, type:'tool/result', data:{turn, message:{role:'tool', toolCallId:id, content:[{type:'text', text:JSON.stringify(value)}]}}}
+    ];
+  }
+  const calls = readPair('read', receipt, 3);
+  const message = {seq:12, type:'assistant/message', data:{turn:1, message:{id:'reply',
+    content:[{type:'text', text:'来源 ' + [7,8,9].map(location).join('、')}]}}};
+  let events = [...calls, message], paths = [file];
+  const routes = new Map();
+  installContractComparison({
+    sessions:{get:id => id==='here' ? {header:{id,cwd}} : undefined},
+    sessionQuery:{listSessions:async()=>[], readSurface:async()=>({events})},
+    serial:async()=>({project:'',revision:0,paths}),
+    workspaceFiles:{stat:async()=>assert.fail('The attached original is outside the chat cwd')},
+    connection:{fetch:{register:route=>routes.set(route.path,route)}},tools:{register(){}}
+  }, {materialWorkspace:workspace});
+  const endpoint = routes.get('/api/qx-compare/message-source');
+  assert.ok(endpoint, 'missing citation lookup for existing contract replies');
+  const open = (n, sessionId='here') => endpoint.fetch(new Request('http://localhost/api/qx-compare/message-source',{
+    method:'POST',headers:{'content-type':'application/json','x-qx-compare':'1'},
+    body:JSON.stringify({sessionId,messageSeq:12,location:location(n)})
+  }));
+  for (const n of [7,8]) {
+    const response = await open(n);
+    assert.equal(response.status,200);
+    const data = await response.json();
+    assert.equal(data.absolutePath,file);
+    assert.deepEqual(data.context.filter(row=>row.selected).map(row=>row.text),[chunks[n-7].text]);
+    assert.equal(data.reference.sha256, sha256);
+    assert.equal(data.reference.location, location(n));
+  }
+  assert.equal((await open(9)).status,409, 'invented location');
+  assert.equal((await open(7,'another')).status,404, 'different session');
+  events=[...readPair('other',receipt,3,'unrelated_tool'),message];
+  assert.equal((await open(7)).status,409, 'unrelated tool result');
+  events=[...readPair('other',receipt,3,reader,0),message];
+  assert.equal((await open(7)).status,409,'a bare repeated address cannot borrow a different turn');
+  const followup={...message,data:{...message.data,message:{id:'reply',content:[{type:'text',text:'“付款比例：60%。” '+location(7)}]}}};
+  events=[...readPair('earlier',receipt,3,reader,0),followup];
+  assert.equal((await open(7)).status,200,'a follow-up can reuse the uniquely quoted passage without reading the file again');
+  events=[...calls,...readPair('again',receipt,6),message];
+  assert.equal((await open(7)).status,200,'repeated read of the same source');
+  events=[...calls,...readPair('second',{...receipt,path:'其他订单.docx'},6),message];
+  assert.equal((await open(7)).status,409,'indistinguishable locations in different originals');
+  events=[...calls,message];paths=[];
+  assert.equal((await open(7)).status,403,'an upload outside the chat workspace must still be associated');
+  paths=[file];await writeFile(file,'变更后的文件');
+  assert.equal((await open(7)).status,409,'changed original');
+  await rm(file);
+  assert.equal((await open(8)).status,404,'removed original');
+});

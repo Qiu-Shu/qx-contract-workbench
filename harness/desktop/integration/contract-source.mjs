@@ -1,0 +1,74 @@
+import {realpath} from 'node:fs/promises';
+import {isAbsolute, relative, resolve, sep} from 'node:path';
+import {comparisonError, confinedPath, contractMaterialPolicy, fileHash} from './contract-compare.mjs';
+import {unpackKnowledgeResult} from './knowledge-memory.mjs';
+import {eventText} from './knowledge-runtime.mjs';
+
+const readers = new Set(['mcp__qx_materials__read_material', 'mcp__qx_legal__read_case_material']);
+
+// A follow-up may refer to an earlier read. Reuse it only when the reply quotes the exact source beside its locator.
+function readReceipt(events, messageSeq, location) {
+  const answer = events.find(event => event.seq === messageSeq && event.type === 'assistant/message');
+  const lines = answer ? eventText(answer).split('\n').filter(line => line.includes(location)) : [];
+  if (!lines.length) throw comparisonError('这处标注不属于当前回答。', 409);
+  const cited = lines.map(line => line.replaceAll(location, ''));
+  const calls = new Set(), sameTurn = new Map(), quoted = new Map();
+  for (const event of events) {
+    if (event.seq >= messageSeq) continue;
+    const message = event.data.message;
+    if (event.type === 'assistant/message') {
+      for (const block of message?.content || []) {
+        if (block.type === 'tool-call' && readers.has(block.name)) calls.add(event.data.turn + ':' + block.id);
+      }
+    } else if (event.type === 'tool/result' && calls.has(event.data.turn + ':' + message?.toolCallId)) {
+      const receipt = unpackKnowledgeResult(message);
+      if (!receipt || !Array.isArray(receipt.chunks) || typeof receipt.path !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(receipt.sha256)) continue;
+      for (const chunk of receipt.chunks) {
+        if (chunk.location !== location || typeof chunk.text !== 'string' || !Number.isSafeInteger(chunk.ordinal)) continue;
+        const identity = JSON.stringify([receipt.path, receipt.sha256, receipt.case_id, chunk.ordinal, chunk.text]);
+        const candidate = {receipt, chunk}, text = chunk.text.trim();
+        if (event.data.turn === answer.data.turn) sameTurn.set(identity, candidate);
+        if (text && cited.some(line => line.includes(text))) quoted.set(identity, candidate);
+      }
+    }
+  }
+  const matches = quoted.size ? quoted : sameTurn;
+  if (!matches.size) throw comparisonError('这条回复没有与此标注相符的材料读取记录。请核对引文和原件。', 409);
+  if (matches.size > 1) throw comparisonError('有多份材料或版本使用同一位置，无法确定这处引文的原件。', 409);
+  return matches.values().next().value;
+}
+
+export async function locateMessageSource(ctx, scope, materialWorkspace, {messageSeq, location}) {
+  if (!Number.isSafeInteger(messageSeq) || messageSeq < 0 || typeof location !== 'string' ||
+      !location || location.length > 6000) throw comparisonError('原文标注无效。');
+  const {events} = await ctx.sessionQuery.readSurface(scope.sessionId);
+  const {receipt, chunk} = readReceipt(events, messageSeq, location);
+  if (receipt.case_id && receipt.case_id !== scope.binding.project) throw comparisonError('该引文属于其他案件。', 403);
+  const root = await realpath(materialWorkspace || scope.root);
+  let file;
+  try { file = await confinedPath(root, receipt.path); }
+  catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw comparisonError('原件已移动或删除，无法核对这处引文。', 404);
+    throw error;
+  }
+  const rel = relative(scope.root, file.path);
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+    // Uploaded files can live in the app's material store outside the native chat cwd.
+    const attached = scope.binding.paths.some(path => relative(resolve(path), file.path) === '');
+    if (!attached && !receipt.case_id) throw comparisonError('该原件不在当前对话的工作区或附件中。', 403);
+  } else {
+    await scope.authorize(file.path);
+  }
+  const hash = await fileHash(file.path);
+  const policy = await contractMaterialPolicy(root, scope.binding);
+  if (!policy.allows(file.path, hash)) throw comparisonError('当前案件无法访问这个材料版本。', 403);
+  if (hash !== receipt.sha256) throw comparisonError('原件已变化，旧引文无法定位到当前版本。', 409);
+  const context = receipt.chunks.filter(row => Math.abs(row.ordinal - chunk.ordinal) <= 1)
+    .map(row => ({text:row.text, paragraph:row.ordinal + 1, selected:row.ordinal === chunk.ordinal}));
+  return {
+    absolutePath:file.path, text:chunk.text, context,
+    reference:{path:file.key, sha256:hash, paragraph:chunk.ordinal + 1, location, page:chunk.page || null},
+    warnings:receipt.warnings || []
+  };
+}

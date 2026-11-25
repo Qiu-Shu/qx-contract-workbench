@@ -20,21 +20,58 @@ window.qxCreateComparisonState=function(request){
     dispose(){disposed=true;rows.clear();listeners.clear();}
   };
 };
+// The resident PDF.js viewer creates a page container for every page, including unrendered ones.
+// undefined waits for rendering; null leaves the verified structural excerpt as the only location.
+function qxWordQuoteRange(pane, quote) {
+  const layers=Array.from(pane.querySelectorAll('[data-pdf-page]'), page=>
+    page.querySelector('[data-document-zoom-surface]:not([hidden]) [data-pdf-text] .textLayer'));
+  if(!layers.length || layers.some(layer=>!layer))return undefined;
+  let match=null;
+  for(const layer of layers){
+    const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT), runs=[];
+    let node, length=0;
+    while((node=walker.nextNode())){
+      if(!node.data)continue;
+      runs.push({node,start:length});
+      length+=node.data.length;
+    }
+    const text=runs.map(run=>run.node.data).join(''), start=text.indexOf(quote);
+    if(start<0)continue;
+    if(match || text.indexOf(quote,start+1)>=0)return null;
+    const end=start+quote.length, first=runs.find(run=>run.start===start);
+    const last=runs.find(run=>run.start+run.node.data.length===end);
+    if(!first || !last)return null;
+    match=document.createRange();
+    match.setStart(first.node,0);match.setEnd(last.node,last.node.data.length);
+  }
+  return match;
+}
 // Called only after the host has revalidated the source hash and exact anchor.
 window.qxContractPreview=function(ctx,sessionId,source){
   window.qxContractPreview.cancel?.();
   if(document.documentElement.dataset.qxSessionId!==sessionId)throw Error('对话已切换，请回原对话重新定位。');
   const path=source.absolutePath.replace(/\\/g,'/'),address='dsh-resource://file/session/'+encodeURIComponent(sessionId)+'/'+path.split('/').map(encodeURIComponent).join('/');
   ctx.sidebarRight.openResource(address,{params:source.reference.line?{line:source.reference.line}:{}});
-  if(!source.reference.page)return;
+  const wordQuote=source.reference.location?.startsWith('word/document.xml:')&&source.text&&window.CSS?.highlights&&window.Highlight;
+  if(!source.reference.page&&!wordQuote)return;
   // The resident PDF renderer exposes page DOM, but no public page navigation method.
   let timer,observer;
   const stop=()=>{observer?.disconnect();clearTimeout(timer);};
-  window.qxContractPreview.cancel=stop;
+  window.qxContractPreview.cancel=()=>{stop();window.CSS?.highlights?.delete('qx-contract-quote');};
   const locate=()=>{
     if(document.documentElement.dataset.qxSessionId!==sessionId){stop();return;}
     for(const pane of document.querySelectorAll('[data-document-preview]')){
       if(pane.dataset.textpreviewUrl!==address)continue;
+      if(wordQuote&&!source.reference.page){
+        const range=qxWordQuoteRange(pane,source.text);
+        if(range===undefined)continue;
+        stop();
+        if(range){
+          window.CSS.highlights.set('qx-contract-quote',new window.Highlight(range));
+          range.startContainer.parentElement.scrollIntoView({block:'center',inline:'nearest'});
+        }
+        return;
+      }
       const page=pane.querySelector('[data-pdf-page="'+source.reference.page+'"]');
       if(page){page.scrollIntoView({block:'start',behavior:'instant'});stop();return;}
     }
@@ -51,6 +88,72 @@ window.qxInstallContractComparison=function(ctx,React){
     return h('div',{className:'qx-compare-picker'},h('label',null,label,h('select',{'aria-label':label,disabled:disabled||!files,value:'',onChange:event=>{const entry=files.entries[Number(event.target.value)];if(!entry)return;const path=entry.path||[folder,entry.name].filter(Boolean).join('/');entry.type==='directory'?setFolder(path):onChange(path);}},h('option',{value:''},files?'选择文件或进入文件夹':'正在读取文件…'),files?.entries.map((entry,i)=>h('option',{key:entry.path||entry.name,value:i},(entry.type==='directory'?'文件夹：':entry.indexed?'已解析：':'')+entry.name+(entry.indexed?' · '+entry.path.split('/').slice(-2,-1)[0]:''))))),folder&&h('button',{type:'button',disabled,onClick:()=>setFolder(folder.split('/').slice(0,-1).join('/'))},'返回上层'),h('p',null,value||'尚未选择'),error&&h('p',{role:'alert'},error),files?.truncated&&h('p',null,'文件较多，请从具体子文件夹选择。'));
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
+  function SourceExcerpt({source, sectionRef, onReturn}) {
+    const evidence=h(React.Fragment,null,h('p',null,source.reference.path),
+      source.context.map(row=>h(row.selected?'mark':'p',{key:row.paragraph},row.text)),
+      h('p',{className:'qx-compare-muted'},'原件 SHA-256：'+source.reference.sha256),
+      !source.reference.page&&!source.reference.line&&h('p',null,'来源段落：'+source.reference.location+'。Word 页码随排版变化，请在右侧原件中核对。'));
+    const title=h('h3',null,'原文回看 · '+location(source.reference));
+    return h('section',{className:'qx-compare-source',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置'},
+      onReturn?h('div',{className:'qx-source-header'},title,h('button',{type:'button',onClick:onReturn},'返回回答中的引文')):title,
+      onReturn?h(React.Fragment,null,h('mark',null,source.text),h('details',null,h('summary',null,'查看上下文与文件信息'),evidence)):evidence);
+  }
+
+  let lastSourceRequest = 0;
+  function MessageSourceReply({sessionId, messageSeq, text, children}) {
+    const body=React.useRef(null), section=React.useRef(null), trigger=React.useRef(null), ticket=React.useRef(0);
+    const [source,setSource]=React.useState(null),[error,setError]=React.useState('');
+    // The native Markdown renderer owns the nodes. Enhance only locator code spans in completed replies.
+    React.useLayoutEffect(()=>{
+      const root=body.current, marked=new Set();
+      function mark() {
+        for(const el of root.querySelectorAll('code')) {
+          if(el.closest('pre,a,button,[role="button"],[role="link"]'))continue;
+          const raw=el.textContent;
+          if(!/^(?:word\/document\.xml:.+|page:\d+(?::.+)?):chars:\d+-\d+$/.test(raw))continue;
+          const paragraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(raw);
+          const page=/^page:(\d+):/.exec(raw);
+          const label=paragraph?'核对第 '+paragraph[1]+' 段原文':page?'核对第 '+page[1]+' 页原文':'核对原文片段';
+          el.dataset.qxSourceLabel=label;
+          el.setAttribute('role','button');el.tabIndex=0;el.setAttribute('aria-label',label);
+          marked.add(el);
+        }
+      }
+      mark();
+      const observer=new MutationObserver(mark);observer.observe(root,{childList:true,subtree:true,characterData:true});
+      return ()=>{
+        observer.disconnect();if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;
+        for(const el of marked){delete el.dataset.qxSourceLabel;el.removeAttribute('role');el.removeAttribute('tabindex');el.removeAttribute('aria-label');}
+      };
+    },[sessionId,messageSeq,text]);
+    React.useLayoutEffect(()=>{
+      if(source||error){section.current?.focus({preventScroll:true});section.current?.scrollIntoView({block:'start'});}
+    },[source,error]);
+    async function open(event) {
+      if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
+      const el=event.target.closest?.('code[data-qx-source-label]');
+      if(!el||!body.current?.contains(el))return;
+      event.preventDefault(); event.stopPropagation();
+      const current=++lastSourceRequest;
+      trigger.current=el;ticket.current=current;setSource(null);setError('');
+      window.qxContractPreview.cancel?.();
+      const active=()=>ticket.current===current&&lastSourceRequest===current&&document.documentElement.dataset.qxSessionId===sessionId;
+      try{
+        const value=await api('message-source',{sessionId,messageSeq,location:el.textContent});
+        if(!active())return;
+        setSource(value);
+        window.qxContractPreview(ctx,sessionId,value);
+      }catch(e){if(active())setError(e.message);}
+    }
+    function back(){
+      setSource(null);setError('');trigger.current?.focus({preventScroll:true});
+      trigger.current?.scrollIntoView({block:'start',inline:'nearest'});
+    }
+    return h('div',{className:'qx-contract-reply'},
+      h('div',{ref:body,onClick:open,onKeyDown:open},children),
+      source&&h(SourceExcerpt,{source,sectionRef:section,onReturn:back}),
+      error&&h('div',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},'返回引文')));
+  }
   function Panel(props){
     const sessionId=props.session.sessionId||props.session.id;
     const [context,setContext]=React.useState(null),[problem,setProblem]=React.useState(''),[scopeChanged,setScopeChanged]=React.useState(false);
@@ -129,7 +232,7 @@ window.qxInstallContractComparison=function(ctx,React){
             return h(changed?'article':'div',{key:i,className:'qx-compare-versions'+(changed?' qx-compare-change':' qx-compare-unchanged')+(changed&&entry.changeIndex===active?' qx-compare-current':''),'data-change-index':changed?entry.changeIndex:undefined,tabIndex:changed?-1:undefined,'aria-label':changed?'第'+(entry.changeIndex+1)+'处'+kindName[kind(row)]:undefined,onClick:changed?event=>{if(!event.target.closest('button'))state.display(key,{active:entry.changeIndex})}:undefined},['before','after'].map(side=>cell(row,side,changed)),changed&&!row.characterDetail&&h('p',{className:'qx-compare-detail-note'},'该段差异较大，显示整段增删。'));
           }),value.filter!=='all'&&!matching.length&&h('p',null,'此分类没有识别到文字变化。请查看全部对照，关键词标签不能覆盖所有表达。'))),
         h('div',{className:'qx-compare-reading-footer'},h('p',null,active===undefined?'暂无可定位变更':('当前：第'+(active+1)+'处'+kindName[kind(changes[active])]+' · '+(changes[active].before?.text||'无原文').trim().slice(0,80)+' → '+(changes[active].after?.text||'已删除').trim().slice(0,80))),h('div',{className:'qx-compare-ai-action'},h('p',{className:'qx-compare-muted'},'AI 分析沿用原对话与立场，按原对话规则计费。'),h('button',{type:'button',className:'qx-compare-primary',disabled:preparing||busy,onClick:analyze},preparing?'正在核对版本…':'AI分析修改影响')))),
-      selected&&h('section',{className:'qx-compare-source',tabIndex:-1,ref:sourceRef,'aria-label':'已核验原文位置'},h('h3',null,'原文回看 · '+location(selected.reference)),h('p',null,selected.reference.path),selected.context.map(row=>h(row.selected?'mark':'p',{key:row.paragraph},row.text)),h('p',{className:'qx-compare-muted'},'原件 SHA-256：'+selected.reference.sha256),!selected.reference.page&&!selected.reference.line&&h('p',null,'来源段落：'+selected.reference.location+'。Word 页码随排版变化，请在右侧原件中核对。')));
+      selected&&h(SourceExcerpt,{source:selected,sectionRef:sourceRef}));
     const content=h('div',{className:'qx-compare-body'},
       h('div',{className:'qx-compare-heading'},h('h2',null,'合同文字对比'),h('button',{type:'button',onClick:returnToConversation},'返回原对话')),
       h('p',{className:'qx-compare-muted'},'选好两个版本后自动对比文字，不调用模型。返回对话后保留结果。'),
@@ -150,6 +253,7 @@ window.qxInstallContractComparison=function(ctx,React){
     name:'sidebar.right.tab.document.actions',id:'qx-contract-compare',order:20,
     inject:sessionId=>({ownerSessionId:sessionId})
   },PreviewEntry));
+  window.qxContractSourceReply=MessageSourceReply;
   window.qxComparisonPanel=Panel;window.dispatchEvent(new Event('qx-comparison-ready'));
 
   const style=document.createElement('style');style.textContent=`
@@ -159,6 +263,9 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-compare button,.qx-compare select,.qx-compare input{font:inherit;color:inherit;background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--border-color,#cec7ba);border-radius:5px;padding:5px 9px;max-width:100%;min-height:34px}
   .qx-compare button{cursor:pointer}.qx-compare button:hover:enabled{background:var(--surface-hover,#ece9e3)}.qx-compare button:disabled{opacity:.55;cursor:default}.qx-compare :focus-visible{outline:2px solid #967943;outline-offset:2px}
   .qx-compare .qx-compare-filters button[aria-pressed=true],.qx-compare .qx-compare-primary{background:#eee4d2;color:#4e371d;border-color:#a58a5c}
+  .qx-contract-reply .qx-source-header{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.qx-contract-reply .qx-source-header h3{margin:0}.qx-contract-reply .qx-compare-source details{margin-top:6px;overflow-wrap:anywhere}.qx-contract-reply .qx-compare-source summary{cursor:pointer}
+  ::highlight(qx-contract-quote){background-color:rgba(255,193,35,.55)}
+  .qx-contract-reply code[data-qx-source-label]{display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0;cursor:pointer;color:var(--dsw-alias-label-primary,#3c515d);background:none;padding:0}.qx-contract-reply code[data-qx-source-label]::after{content:attr(data-qx-source-label);font:500 13px/1.6 system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}.qx-contract-reply code[role=button]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.qx-contract-reply .qx-compare-source>p{overflow-wrap:anywhere}
   .qx-compare-body{border-top:1px solid var(--border-color,#ded9cf);padding:12px 0;margin-top:8px;max-height:64vh;overflow:auto;scrollbar-color:#b6ad9c transparent;background:var(--dsw-alias-bg-base,#fff)}
   .qx-compare p{margin:6px 0;overflow-wrap:anywhere}.qx-compare h2{font-size:20px;margin:0}.qx-compare h3{font-size:16px;margin:0 0 4px}
   .qx-compare-heading,.qx-compare-toolbar,.qx-compare-filters,.qx-compare-navigation,.qx-compare-reading-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -176,5 +283,5 @@ window.qxInstallContractComparison=function(ctx,React){
   @media(max-width:620px){.qx-compare-pickers,.qx-compare-versions{grid-template-columns:1fr;gap:8px}.qx-compare-cell+.qx-compare-cell{border-left:0;border-top:1px dashed #ded9cf}.qx-compare-cell::before{content:attr(data-side);display:block;font-size:12px;color:#665e51}.qx-compare-cell,.qx-compare-document-heads>div{padding:10px}}
 
   `;document.head.append(style);
-  return()=>{controller.abort();state.dispose();if(window.qxComparisonPanel===Panel)delete window.qxComparisonPanel;window.qxContractPreview.cancel?.();dispose();style.remove();};
+  return()=>{controller.abort();state.dispose();if(window.qxComparisonPanel===Panel)delete window.qxComparisonPanel;if(window.qxContractSourceReply===MessageSourceReply)delete window.qxContractSourceReply;window.qxContractPreview.cancel?.();dispose();style.remove();};
 };
