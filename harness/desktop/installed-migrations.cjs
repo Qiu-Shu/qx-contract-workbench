@@ -447,7 +447,10 @@ function migrateInstalledSkillQuality(options){
       !Array.isArray(row.previousSha256)||!row.previousSha256.length||!row.previousSha256.every(h=>/^[a-f0-9]{64}$/.test(h))||!/^[a-f0-9]{64}$/.test(row.sha256))throw new Error('Invalid Skill quality upgrade entry.');
     defaults[row.path]=row.previousSha256;targets[row.path]=row.sha256;
   }
-  const files=migrateSkillFiles(options,{version:spec.version,defaults,targets});
+  const revision=spec.fileRevision??1;
+  if(!Number.isSafeInteger(revision)||revision<1)throw new Error('Invalid Skill quality file revision.');
+  const fileVersion=revision===1?spec.version:spec.version+'-files-'+revision;
+  const files=migrateSkillFiles(options,{version:fileVersion,defaults,targets});
   if(files.status==='deferred')return files;
   const sectionHeading=headings[versionIndex];
   if(!knowledgeSection(options.seedInstructions||'',sectionHeading))return {...files,status:'deferred'};

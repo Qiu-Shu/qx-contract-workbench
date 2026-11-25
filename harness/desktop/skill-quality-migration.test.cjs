@@ -105,3 +105,40 @@ test('v4 preserves lawyer-edited status resources',t=>{
  const result=migrateInstalledSkillQuality({...f,portableConfig:[],seedInstructions:'## 来源约束交付\nUse protected tools.\n'});
  assert.ok(result.preservedCustom.includes(relative));assert.equal(fs.readFileSync(path.join(f.data,'workspace',relative),'utf8'),'my status');
 });
+
+test('updated Skill files migrate after an existing version marker and preserve custom files',t=>{
+ const f=fixture(t);
+ assert.equal(f.run().status,'applied');
+ const custom='.dsh/skills/custom/SKILL.md';
+ const customFile=path.join(f.data,'workspace',custom);
+ const customSeed=path.join(f.payload,'workspace-seed',custom);
+ for(const file of [customFile,customSeed])fs.mkdirSync(path.dirname(file),{recursive:true});
+ fs.writeFileSync(customFile,'lawyer edits');
+ fs.writeFileSync(customSeed,'replacement');
+ fs.writeFileSync(f.seed,'revised method');
+ f.spec.fileRevision=2;
+ f.spec.files[0].previousSha256.push(sha('new'));
+ f.spec.files[0].sha256=sha('revised method');
+ f.spec.files.push({path:custom,previousSha256:[sha('known default')],sha256:sha('replacement')});
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ const result=f.run();
+ assert.deepEqual(result.changedFiles,[f.spec.files[0].path]);
+ assert.deepEqual(result.preservedCustom,[custom]);
+ assert.equal(fs.readFileSync(f.file,'utf8'),'revised method');
+ assert.equal(fs.readFileSync(customFile,'utf8'),'lawyer edits');
+ assert.equal(f.run().status,'already-applied');
+});
+
+test('both manifests recognize the earlier contract method and match the shipped reference',()=>{
+ const root=path.resolve(__dirname,'..');
+ const relative='.dsh/skills/qx-contract-review/references/method.md';
+ const seed=fs.readFileSync(path.join(root,'workspace-seed',relative));
+ assert.deepEqual(seed,fs.readFileSync(path.join(root,'config/skills/qx-contract-review/references/method.md')));
+ for(const dir of ['config','packaging/payload-config']){
+  const spec=JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8'));
+  const row=spec.files.find(file=>file.path===relative);
+  assert.ok(spec.fileRevision>=2);
+  assert.ok(row.previousSha256.includes('3b1de4222f705d96c1554f4b6a140d57e23c0150b7996893e965423501bbdb13'));
+  assert.equal(row.sha256,sha(seed));
+ }
+});

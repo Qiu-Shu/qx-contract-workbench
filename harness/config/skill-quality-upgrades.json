@@ -1,5 +1,6 @@
 {
   "version": "skill-quality-v4",
+  "fileRevision": 2,
   "sourceBaseline": "Published 0.2.7 and local 0.2.8 defaults; reviewed narrow workflows 2026-11-05",
   "resources": [
     {
@@ -1619,7 +1620,7 @@
         "ed32c1140bcc9de9d6c0ed819cd5fdaf9797316e9efb4ccf98463d3abdb682dd",
         "3b1de4222f705d96c1554f4b6a140d57e23c0150b7996893e965423501bbdb13"
       ],
-      "sha256": "3b1de4222f705d96c1554f4b6a140d57e23c0150b7996893e965423501bbdb13"
+      "sha256": "de778f9ebbee25cd3e5b5944f0e61d3b76fd3be456ed1c6dcfa4f19aa7bf0698"
     },
     {
       "path": ".dsh/skills/qx-contract-review/references/specializations.md",
