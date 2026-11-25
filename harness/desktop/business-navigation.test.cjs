@@ -89,3 +89,30 @@ test('an old confirmation and unmount flush cannot resurrect A or erase resumed 
  await assert.rejects(drafts.commit('one',async()=>{throw Error('保存失败');}));
  assert.equal(drafts.get('one').draft.case_handoff.summary,'乙');
 });
+
+test('contract options stay out of the reading area after the first submission without discarding the draft or comparison',()=>{
+  const start=business.indexOf('  function FlowDock('),end=business.indexOf('  function Reply(',start);
+  const state={mode:'contract',party:'采购方'},record={draft:{contract_options:{review:'focused',focus:'付款条件'}},status:'草稿未保存'};
+  const comparison=()=>null;
+  const render=vm.runInNewContext('('+business.slice(start,end).trim()+')',{
+    h:(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)}),
+    React:{Fragment:Symbol(),useState:value=>[value,()=>{}],useRef:current=>({current}),useEffect(){}},
+    useFlow:()=>({state}),useBusiness:()=>({busy:false}),drafts:{get:()=>record},
+    modes:[{id:'contract',title:'合同审查',hint:'先发合同'}],ContractComparison:comparison
+  });
+  function nodes(element){
+    return element&&typeof element==='object'?[element,...element.children.flatMap(nodes)]:[];
+  }
+  const dock=blank=>render({session:{id:'contract-test',blank},input:{phase:'plain'}});
+  const empty=nodes(dock(true));
+  assert.ok(empty.some(el=>el.children.some(text=>typeof text==='string'&&text.includes('把合同拖入或上传'))));
+  assert.ok(!empty.some(el=>el.type==='details'));
+  const existing=dock(false),details=nodes(existing).find(el=>el.type==='details');
+  assert.ok(details,'the nonblank conversation defaults to a disclosure');
+  assert.equal(details.props.open,undefined);
+  assert.deepEqual([...details.children[0].children],['合同审查选项']);
+  assert.ok(nodes(details).some(el=>el.type===comparison));
+  assert.equal(nodes(details).find(el=>el.props['aria-label']==='重点审查事项').props.value,'付款条件');
+  assert.equal(nodes(details).find(el=>el.props['aria-label']==='审查我方立场').props.value,'采购方');
+  assert.ok(existing.children.some(el=>el?.children?.includes('重试保存')));
+});

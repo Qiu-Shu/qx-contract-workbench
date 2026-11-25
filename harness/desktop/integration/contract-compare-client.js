@@ -78,6 +78,20 @@ window.qxContractPreview=function(ctx,sessionId,source){
   };
   observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true});timer=setTimeout(stop,15000);locate();
 };
+// Use only inline citations actually rendered in this reply. A code example or external link is not a source control.
+function qxReplyCitations(root) {
+  const citations=[];
+  for(const el of root.querySelectorAll('code')){
+    if(el.parentElement.closest('pre,a,button,[role="button"],[role="link"]'))continue;
+    const location=el.textContent;
+    if(!/^(?:word\/document\.xml:.+|page:\d+(?::.+)?):chars:\d+-\d+$/.test(location))continue;
+    const paragraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(location);
+    const page=/^page:(\d+):/.exec(location);
+    const label=paragraph?'核对第 '+paragraph[1]+' 段原文':page?'核对第 '+page[1]+' 页原文':'核对原文片段';
+    citations.push({el,location,label});
+  }
+  return citations;
+}
 window.qxInstallContractComparison=function(ctx,React){
   const h=React.createElement,controller=new AbortController();
   async function api(action,data){const response=await fetch('/api/qx-compare/'+action,{method:'POST',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify(data)});const value=await response.json();if(!response.ok){if(value.code==='SCOPE_CHANGED')window.dispatchEvent(new CustomEvent('qx-comparison-scope-changed',{detail:{sessionId:data.sessionId}}));throw Error(value.error||'对比未完成，请重试。');}return value;}
@@ -103,21 +117,20 @@ window.qxInstallContractComparison=function(ctx,React){
   function MessageSourceReply({sessionId, messageSeq, text, children}) {
     const body=React.useRef(null), section=React.useRef(null), trigger=React.useRef(null), ticket=React.useRef(0);
     const [source,setSource]=React.useState(null),[error,setError]=React.useState('');
+    const [links,setLinks]=React.useState([]);
     // The native Markdown renderer owns the nodes. Enhance only locator code spans in completed replies.
     React.useLayoutEffect(()=>{
       const root=body.current, marked=new Set();
       function mark() {
-        for(const el of root.querySelectorAll('code')) {
-          if(el.closest('pre,a,button,[role="button"],[role="link"]'))continue;
-          const raw=el.textContent;
-          if(!/^(?:word\/document\.xml:.+|page:\d+(?::.+)?):chars:\d+-\d+$/.test(raw))continue;
-          const paragraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(raw);
-          const page=/^page:(\d+):/.exec(raw);
-          const label=paragraph?'核对第 '+paragraph[1]+' 段原文':page?'核对第 '+page[1]+' 页原文':'核对原文片段';
+        const unique=new Map();
+        for(const {el,location,label} of qxReplyCitations(root)){
           el.dataset.qxSourceLabel=label;
           el.setAttribute('role','button');el.tabIndex=0;el.setAttribute('aria-label',label);
           marked.add(el);
+          unique.set(location,label);
         }
+        const next=Array.from(unique,([location,label])=>({location,label}));
+        setLinks(previous=>previous.length===next.length && previous.every((link,i)=>link.location===next[i].location)?previous:next);
       }
       mark();
       const observer=new MutationObserver(mark);observer.observe(root,{childList:true,subtree:true,characterData:true});
@@ -129,17 +142,20 @@ window.qxInstallContractComparison=function(ctx,React){
     React.useLayoutEffect(()=>{
       if(source||error){section.current?.focus({preventScroll:true});section.current?.scrollIntoView({block:'start'});}
     },[source,error]);
-    async function open(event) {
+    function openInline(event) {
       if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
       const el=event.target.closest?.('code[data-qx-source-label]');
       if(!el||!body.current?.contains(el))return;
-      event.preventDefault(); event.stopPropagation();
+      event.preventDefault();event.stopPropagation();
+      open(el,el.textContent);
+    }
+    async function open(el,location) {
       const current=++lastSourceRequest;
       trigger.current=el;ticket.current=current;setSource(null);setError('');
       window.qxContractPreview.cancel?.();
       const active=()=>ticket.current===current&&lastSourceRequest===current&&document.documentElement.dataset.qxSessionId===sessionId;
       try{
-        const value=await api('message-source',{sessionId,messageSeq,location:el.textContent});
+        const value=await api('message-source',{sessionId,messageSeq,location});
         if(!active())return;
         setSource(value);
         window.qxContractPreview(ctx,sessionId,value);
@@ -150,7 +166,10 @@ window.qxInstallContractComparison=function(ctx,React){
       trigger.current?.scrollIntoView({block:'start',inline:'nearest'});
     }
     return h('div',{className:'qx-contract-reply'},
-      h('div',{ref:body,onClick:open,onKeyDown:open},children),
+      h('div',{ref:body,onClick:openInline,onKeyDown:openInline},children),
+      links.length>0&&h('nav',{className:'qx-reply-sources','aria-label':'本条回答的原文'},
+        h('strong',null,'核对原文'),
+        links.map(link=>h('button',{key:link.location,type:'button',onClick:event=>open(event.currentTarget,link.location)},link.label))),
       source&&h(SourceExcerpt,{source,sectionRef:section,onReturn:back}),
       error&&h('div',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},'返回引文')));
   }
@@ -263,6 +282,8 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-compare button,.qx-compare select,.qx-compare input{font:inherit;color:inherit;background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--border-color,#cec7ba);border-radius:5px;padding:5px 9px;max-width:100%;min-height:34px}
   .qx-compare button{cursor:pointer}.qx-compare button:hover:enabled{background:var(--surface-hover,#ece9e3)}.qx-compare button:disabled{opacity:.55;cursor:default}.qx-compare :focus-visible{outline:2px solid #967943;outline-offset:2px}
   .qx-compare .qx-compare-filters button[aria-pressed=true],.qx-compare .qx-compare-primary{background:#eee4d2;color:#4e371d;border-color:#a58a5c}
+  .qx-reply-sources{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 4px}
+  .qx-reply-sources strong{font-size:13px}.qx-reply-sources button{font:inherit;font-size:13px;line-height:1.4;min-height:30px;padding:4px 9px;cursor:pointer;border-radius:6px;border:1px solid var(--border-color,#b7aa94);color:inherit;background:var(--dsw-alias-bg-base,#fff);scroll-margin-block-start:16px}.qx-reply-sources button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
   .qx-contract-reply .qx-source-header{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.qx-contract-reply .qx-source-header h3{margin:0}.qx-contract-reply .qx-compare-source details{margin-top:6px;overflow-wrap:anywhere}.qx-contract-reply .qx-compare-source summary{cursor:pointer}
   ::highlight(qx-contract-quote){background-color:rgba(255,193,35,.55)}
   .qx-contract-reply code[data-qx-source-label]{display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0;cursor:pointer;color:var(--dsw-alias-label-primary,#3c515d);background:none;padding:0}.qx-contract-reply code[data-qx-source-label]::after{content:attr(data-qx-source-label);font:500 13px/1.6 system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}.qx-contract-reply code[role=button]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.qx-contract-reply .qx-compare-source>p{overflow-wrap:anywhere}

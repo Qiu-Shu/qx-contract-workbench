@@ -55,3 +55,15 @@ test('a second PDF navigation cancels the pending observer from the previous ref
   const ctx={sidebarRight:{openResource(){}}},original={absolutePath:'C:/合同/a.pdf',reference:{page:2}};
   window.qxContractPreview(ctx,'s',original);window.qxContractPreview(ctx,'s',{...original,absolutePath:'C:/合同/b.pdf'});assert.equal(stopped,1);
 });
+
+test('reply source labels use rendered inline locators and exclude fenced samples and links', async()=>{
+  const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const ctx={window:{}};
+  vm.runInNewContext(code,ctx);
+  const paragraph='word/document.xml:body/p[7]:chars:0-9',page='page:2:chars:0-5';
+  const span=(textContent,ancestor=null)=>({textContent,parentElement:{closest:()=>ancestor}});
+  const nodes=[span(paragraph),span(page),span(paragraph,'pre'),span(page,'a'),span('其它代码')];
+  const result=ctx.qxReplyCitations({querySelectorAll:()=>nodes});
+  assert.deepEqual(Array.from(result,item=>[item.location,item.label]),[[paragraph,'核对第 7 段原文'],[page,'核对第 2 页原文']]);
+  assert.equal(result[0].el,nodes[0]);
+});
