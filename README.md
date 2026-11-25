@@ -30,6 +30,6 @@ Windows 10/11 x64，安装器自带 Node、Python 和文档工具。首次启动
 
 ## 开发与历史
 
-当前产品源码在 [`harness/`](harness/)。构建从固定摘要的已发布二进制复用第三方运行环境，再叠加本仓库源码；并非从源码重编全部第三方组件。0.2.14–0.2.16 安装包及 0.2.17 基线归档是可复现构建所需附件，不应清理。普通用户应选择新版 `Setup.exe`，无需下载 `baseline-archive.exe`。
+律所当前只维护 [AI 师兄 Harness](harness/README.md)。Windows 安装、打包和升级见 [Harness 构建说明](harness/packaging/README.md)。宋萌家事助手与持衡独立工作台均已停用。构建从固定摘要的已发布二进制复用第三方运行环境，再叠加本仓库源码；并非从源码重编全部第三方组件。0.2.14–0.2.16 安装包及 0.2.17 基线归档是可复现构建所需附件，不应清理。普通用户应选择新版 `Setup.exe`，无需下载 `baseline-archive.exe`。
 
 根目录 Python 工程是保留的历史版本及文档解析来源，[旧版说明](README.legacy.md)中的 0.6.x 与 Harness 版本不属同一条版本线。[历史交付记录](harness/docs/) · [更新机制](harness/packaging/UPDATES.md)
