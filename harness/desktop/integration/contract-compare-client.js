@@ -38,11 +38,12 @@ function qxWordQuoteRange(pane, quote) {
     const text=runs.map(run=>run.node.data).join(''), start=text.indexOf(quote);
     if(start<0)continue;
     if(match || text.indexOf(quote,start+1)>=0)return null;
-    const end=start+quote.length, first=runs.find(run=>run.start===start);
-    const last=runs.find(run=>run.start+run.node.data.length===end);
-    if(!first || !last)return null;
+    const end=start+quote.length;
+    const first=runs.find(run=>start < run.start+run.node.data.length);
+    const last=runs.find(run=>end <= run.start+run.node.data.length);
     match=document.createRange();
-    match.setStart(first.node,0);match.setEnd(last.node,last.node.data.length);
+    match.setStart(first.node,start-first.start);
+    match.setEnd(last.node,end-last.start);
   }
   return match;
 }

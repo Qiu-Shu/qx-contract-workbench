@@ -40,6 +40,11 @@ test('Word preview highlights the exact source across text runs only when all pa
   const match=highlights.get('qx-contract-quote')?.range;
   assert.ok(match,'the verified Word text was not highlighted in the original');
   assert.equal(match.startContainer.data,'付款比例：');assert.equal(match.endContainer.data,'。');assert.deepEqual(scrolled,['付款比例：']);
+  pages=[page(['买方条款：付款比例：','60%。另有交货约定。'])];
+  window.qxContractPreview(ctx,'s',original);
+  const inside=highlights.get('qx-contract-quote')?.range;
+  assert.ok(inside,'a unique quote can start and end inside rendered text nodes');
+  assert.equal(inside.startContainer.data.slice(inside.from)+inside.endContainer.data.slice(0,inside.to),original.text);
   pages.push(page(['付款比例：60%。']));
   window.qxContractPreview(ctx,'s',original);
   assert.equal(highlights.size,0,'matching multiple pages must not jump to the first match');
