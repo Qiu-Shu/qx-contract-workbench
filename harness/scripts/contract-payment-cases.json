@@ -1,0 +1,122 @@
+[
+  {
+    "id": "contract-payment-conflict",
+    "skill": "qx-contract-review",
+    "materials": {
+      "虚构采购订单.docx": [
+        "采购订单（合成验收）",
+        "采购方为青石测试厂，供货方为云杉测试厂。",
+        "订购零件以清单为准。",
+        "交货地点以订单记载为准。",
+        "货物按批次编号。",
+        "送货单由双方留存。",
+        "第七段：采购方在订单确认后五日内支付合同总价的60%。",
+        "第八段：采购方在订单确认后五日内支付合同总价的50%。"
+      ]
+    },
+    "payment_expectation": {
+      "relationship": "同项冲突",
+      "rate": "待确认",
+      "clauses": [
+        [
+          "虚构采购订单.docx",
+          6
+        ],
+        [
+          "虚构采购订单.docx",
+          7
+        ]
+      ]
+    },
+    "tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "required_tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "expected_kind": "contract_review"
+  },
+  {
+    "id": "contract-payment-installments",
+    "skill": "qx-contract-review",
+    "materials": {
+      "虚构采购订单.docx": [
+        "采购订单（合成验收）",
+        "采购方为青石测试厂，供货方为云杉测试厂。",
+        "订购零件以清单为准。",
+        "交货地点以订单记载为准。",
+        "货物按批次编号。",
+        "送货单由双方留存。",
+        "第七段：采购方在订单确认后五日内支付合同总价的60%。",
+        "第八段：采购方在全部验收合格后五日内支付合同总价的40%。"
+      ]
+    },
+    "payment_expectation": {
+      "relationship": "正常分期",
+      "rate": "60%+40%",
+      "clauses": [
+        [
+          "虚构采购订单.docx",
+          6
+        ],
+        [
+          "虚构采购订单.docx",
+          7
+        ]
+      ]
+    },
+    "tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "required_tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "expected_kind": "contract_review"
+  },
+  {
+    "id": "contract-payment-amendment",
+    "skill": "qx-contract-review",
+    "materials": {
+      "虚构采购订单.docx": [
+        "采购订单（合成验收）",
+        "采购方为青石测试厂，供货方为云杉测试厂。",
+        "订购零件以清单为准。",
+        "交货地点以订单记载为准。",
+        "货物按批次编号。",
+        "送货单由双方留存。",
+        "第七段：采购方在订单确认后五日内支付合同总价的60%。"
+      ],
+      "虚构补充协议.docx": [
+        "采购方、供货方已签署本补充协议，双方确认本协议已生效。",
+        "第一条：将采购订单第七段替换为“采购方在订单确认后五日内支付合同总价的50%”，其他约定不变。"
+      ]
+    },
+    "payment_expectation": {
+      "relationship": "明确变更",
+      "rate": "50%",
+      "clauses": [
+        [
+          "虚构采购订单.docx",
+          6
+        ],
+        [
+          "虚构补充协议.docx",
+          1
+        ]
+      ]
+    },
+    "tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "required_tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "expected_kind": "contract_review"
+  }
+]

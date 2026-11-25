@@ -30,28 +30,53 @@ async def run():
     if (os.environ.get('QX_SKILL_EVAL_CAMPAIGN') == 'skill-resume-20261105'
             and os.environ.get('QX_SKILL_EVAL_SNAPSHOT') in ('v4','v5','v6')):
         case_file = 'docs/checks/skill-resume-20261105/e2e-'+os.environ['QX_SKILL_EVAL_SNAPSHOT']+'-cases.json'
+    payment_case = scenario_id.startswith('contract-payment-')
+    if payment_case:
+        case_file = 'scripts/contract-payment-cases.json'
     rows=json.loads((ROOT/case_file).read_text(encoding='utf-8'))
     scenario=next(row for row in rows if row['id']==scenario_id)
     workspace=ROOT/'docs/checks/practice-gaps/e2e'/run_id/scenario_id/'workspace'
     if not workspace.resolve().is_relative_to(ROOT.resolve()/'docs/checks/practice-gaps/e2e'):
         raise ValueError('Synthetic workspace resolves outside evaluation directory')
     workspace.mkdir(parents=True,exist_ok=False)
-    source=workspace/'合成材料.txt'
-    source.write_text(scenario['material'],encoding='utf-8')
-    source_digest=sha256(source.read_bytes()).hexdigest()
+    if payment_case:
+        sources = []
+        for name, paragraphs in scenario['materials'].items():
+            source = workspace/name
+            document = Document()
+            for paragraph in paragraphs:
+                document.add_paragraph(paragraph)
+            document.save(source)
+            sources.append(source)
+        scenario['prompt'] = (
+            '我方是采购方，已确认材料范围和付款条款重点审查。请逐份读完整份材料，'
+            '判断付款节点、基数、条件是否相同及是否存在明确替换，并说明依据。'
+            '保存一条 contract_review 案件笔记，在 citations 中传入两个关键条款各自的文件名和完整原句。'
+            '回复先用自然语言说明理由，再单列两行，格式为“条款关系：同项冲突／正常分期／明确变更”'
+            '（三选一）和“适用比例：…”（不确定写待确认，分期按顺序用+连接百分比）。'
+            '最后每个关键条款各列一行“文件名：完整条款原句 `位置`”，包括原句开头的段落或条号。'
+            '位置必须逐字复制相应 read_case_material 回执里的 chunk.location，并以半角反引号包住。无需生成 Word。'
+        )
+    else:
+        source = workspace/'合成材料.txt'
+        source.write_text(scenario['material'],encoding='utf-8')
+        sources = [source]
+    source_hashes = {source.name: sha256(source.read_bytes()).hexdigest() for source in sources}
     async with client('server.py',workspace) as materials, client('business_server.py',workspace) as legal:
-        await call(materials,'import_material',path=source.name)
-        await call(materials,'parse_material',path=source.name)
+        for source in sources:
+            await call(materials,'import_material',path=source.name)
+            await call(materials,'parse_material',path=source.name)
         case=await call(legal,'create_case',title='合成实测-'+scenario_id)
         cid=case['id']
-        await call(legal,'link_case_materials',case_id=cid,paths=[source.name])
+        await call(legal,'link_case_materials',case_id=cid,paths=list(source_hashes))
         tools=[]
         for session in (legal,materials):
             for tool in (await session.list_tools()).tools:
                 if tool.name in ALLOWED and tool.name in scenario['tools']:
                     tools.append({'type':'function','function':{'name':tool.name,
                         'description':tool.description or '', 'parameters':tool.input_schema}})
-        emit({'ready':True,'case_id':cid,'workspace':str(workspace),'material_path':source.name,'tools':tools,'scenario':scenario})
+        emit({'ready':True,'case_id':cid,'workspace':str(workspace),'material_path':sources[0].name,
+              'material_paths':list(source_hashes),'tools':tools,'scenario':scenario})
         while True:
             line=await asyncio.to_thread(sys.stdin.readline)
             if not line:break
@@ -76,7 +101,9 @@ async def run():
                     drafts.append({'path':str(path),'text':text,'bytes':path.stat().st_size,
                                    'sha256':sha256(path.read_bytes()).hexdigest()})
                 emit({'finalized':True,'case':view,'drafts':drafts,'notes_complete':notes_complete,
-                      'source_sha256':source_digest,'source_unchanged':sha256(source.read_bytes()).hexdigest()==source_digest})
+                      'source_sha256':source_hashes[sources[0].name],'source_hashes':source_hashes,
+                      'source_unchanged':all(source.is_file() and sha256(source.read_bytes()).hexdigest()==source_hashes[source.name]
+                                             for source in sources)})
                 break
             name=request.get('name');args=request.get('arguments',{})
             if name not in {t['function']['name'] for t in tools} or not isinstance(args,dict):
