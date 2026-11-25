@@ -30,6 +30,18 @@ class ContractCitationTests(unittest.TestCase):
         exact = cases.validate_citations(cid, [dict(ref, chunk=1)])
         self.assertEqual(exact['citations'][0]['chunk'], 1)
         self.assertFalse(exact['warnings'])
+        second = cases.read_material(cid, path.name)['chunks'][1]
+        pinned = cases.add_note(cid, 'review', '核对第二处约定。', citations=[dict(ref, location=second['location'])])
+        self.assertEqual(pinned['verification'], 'matched')
+        self.assertEqual(pinned['citations'][0]['chunk'], 1)
+        for wrong in ({'chunk': 0, 'location': second['location']}, {'chunk': 1, 'page': 99}):
+            with self.subTest(wrong=wrong):
+                note = cases.add_note(cid, 'review', '保留意见待核。', citations=[dict(ref, **wrong)])
+                self.assertEqual(note['verification'], 'unverified')
+                self.assertEqual(note['content'], '保留意见待核。')
+                self.assertTrue(note['warnings'])
+                self.assertNotIn('location', note['citations'][0])
+                self.assertNotIn('page', note['citations'][0])
 
     def test_saved_citation_keeps_the_version_parsed_after_linking(self):
         cases = self.cases
@@ -64,6 +76,7 @@ class ContractCitationTests(unittest.TestCase):
 class ContractCitationMcpTests(unittest.IsolatedAsyncioTestCase):
     async def test_record_case_note_keeps_old_source_after_reimport(self):
         from check_business_mcp import call, client
+        from docx import Document
 
         with TemporaryDirectory() as directory:
             workspace = Path(directory)
@@ -79,6 +92,9 @@ class ContractCitationMcpTests(unittest.IsolatedAsyncioTestCase):
                 note = await call(legal, 'record_case_note', case_id=cid, kind='contract_review',
                                   content='原合同约定签署后付款。', citations=[ref])
                 self.assertEqual(note['verification'], 'matched')
+                wrong = await call(legal, 'record_case_note', case_id=cid, kind='contract_review',
+                                   content='位置待核。', citations=[dict(ref, location='page:99:chars:0-8')])
+                self.assertEqual(wrong['verification'], 'unverified')
                 source.write_text('验收后' + quote, encoding='utf8')
                 await call(legal, 'link_case_materials', case_id=cid, paths=[source.name])
                 await call(materials, 'parse_material', path=source.name)
@@ -88,3 +104,10 @@ class ContractCitationMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(stale['citations'][0]['version'], 1)
                 original = await call(legal, 'read_case_material', case_id=cid, path=source.name, version=1)
                 self.assertEqual(original['chunks'][0]['text'], '签署后' + quote)
+                saved = await call(legal, 'read_case_note', case_id=cid, note_id=note['id'])
+                self.assertEqual(saved['citations'][0]['location'], original['chunks'][0]['location'])
+                exported = await call(legal, 'export_case', case_id=cid, audience='internal',
+                                      note_ids=[note['id'], wrong['id']], filename='历史引文.docx')
+                paragraphs = '\n'.join(p.text for p in Document(exported['path']).paragraphs)
+                self.assertIn(original['chunks'][0]['location'], paragraphs)
+                self.assertNotIn('page:99:', paragraphs)

@@ -184,6 +184,9 @@ class CaseStore(MaterialStore):
             if citation.get('case_id', case_id) != case_id:
                 raise ValueError('引文不能引用其他案件编号。')
             item = dict(citation);issues = []
+            # Persist only coordinates from the parser. Submitted coordinates constrain the match.
+            location = item.pop('location', None)
+            page = item.pop('page', None)
             if not isinstance(item.get('path'), str) or not item['path'].strip():
                 item['status'] = 'unverified';results.append(item)
                 warnings.append(f'引文{index}缺少材料路径，已保留待核。');continue
@@ -205,25 +208,30 @@ class CaseStore(MaterialStore):
             if issues or not isinstance(quote, str) or not quote:
                 rows = ()
             elif ordinal is None:
-                rows = db.execute('SELECT ordinal,text FROM chunks WHERE path=? AND instr(text,?)>0',
+                rows = db.execute('SELECT ordinal,text,location,page FROM chunks WHERE path=? AND instr(text,?)>0',
                                   (link['path'], quote))
             elif type(ordinal) is int and 0 <= ordinal < 2**63:
-                rows = db.execute('SELECT ordinal,text FROM chunks WHERE path=? AND ordinal=? AND instr(text,?)>0',
+                rows = db.execute('SELECT ordinal,text,location,page FROM chunks WHERE path=? AND ordinal=? AND instr(text,?)>0',
                                   (link['path'], ordinal, quote))
             else:
                 rows = ()
             matches = []
             for chunk in rows:
+                if location is not None and location != chunk['location']:
+                    continue
+                if page is not None and (type(page) is not int or page != chunk['page']):
+                    continue
                 text = chunk['text']
                 if 'start' in item or 'end' in item:
                     start, end = item.get('start'), item.get('end')
                     if not (type(start) is int and type(end) is int and 0 <= start < end <= len(text) and text[start:end] == quote):
                         continue
-                matches.append(chunk['ordinal'])
+                matches.append(chunk)
                 if len(matches) == 2:
                     break
             if len(matches) == 1:
-                item['chunk'] = matches[0]
+                match = matches[0]
+                item.update(chunk=match['ordinal'], location=match['location'], page=match['page'])
                 if archive and link['link_id'] not in archived_links:
                     self._capture_material(db, link)
                     archived_links.add(link['link_id'])
