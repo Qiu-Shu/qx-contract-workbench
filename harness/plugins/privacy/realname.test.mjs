@@ -34,9 +34,11 @@ test('review upload, verified Word, local export, stale scope and case switch',a
       origin,'x-qx-privacy':'1','content-type':typeof body==='string'?'application/octet-stream':'application/json'},
       body:typeof body==='string'?body:JSON.stringify(body)}));
   };
-  const meta=await (await post('prepare?review=1&name=local.txt&context=sample&session='+sessionId,'电话：13800138000')).json();
+  const prepared=await post('prepare?review=1&name=local.txt&context=sample&session='+sessionId,'电话：13800138000');
+  assert.equal(prepared.status,200,await prepared.clone().text());
+  const meta=await prepared.json();
   const confirmed=await post('confirm',{document_id:meta.document_id,review_token:meta.review_token,text:meta.safe_text});
-  assert.equal(confirmed.status,200);
+  assert.equal(confirmed.status,200,await confirmed.clone().text());
   const safe=Buffer.from(await confirmed.arrayBuffer()), name=decodeURIComponent(confirmed.headers.get('x-qx-safe-name'));
   const file=join(workspace,name);
   await writeFile(file,safe);

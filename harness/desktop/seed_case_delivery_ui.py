@@ -2,14 +2,14 @@
 import asyncio
 import hashlib
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
 from docx import Document
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'bridge'))
+sys.path.insert(0, str(Path(os.environ['QX_QA_PAYLOAD']) / 'bridge'))
 from check_business_mcp import call, client
 from privacy import prepare_upload, finalize_review
 

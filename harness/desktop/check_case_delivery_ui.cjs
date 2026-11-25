@@ -64,7 +64,7 @@ async function saveSession(data, fixture) {
   fs.writeFileSync(path.join(home,'storages/workspace.json'),JSON.stringify({unit:{name:'workspace',version:2},
     global:{initialized:true,workspaceIds:[workId],archivedSessionIds:[],pinnedSessionIds:[],defaultWorkspaceId:workId},
     tables:{workspaces:{[workId]:{path:cwd,title,sessionIds:[sessionId],createdAt:new Date(time),updatedAt:new Date(time)}}}}));
-  const {KnowledgeStore} = await import(pathToFileURL(path.join(root,'desktop/integration/knowledge-store.mjs')));
+  const {KnowledgeStore} = await import(pathToFileURL(path.join(payload,'desktop/integration/knowledge-store.mjs')));
   const store = new KnowledgeStore(path.join(data,'.local/layered-knowledge.sqlite'));
   try {
     store.project({id:fixture.caseId,title});
