@@ -113,6 +113,48 @@ test('contract options stay out of the reading area after the first submission w
   assert.deepEqual([...details.children[0].children],['合同审查选项']);
   assert.ok(nodes(details).some(el=>el.type===comparison));
   assert.equal(nodes(details).find(el=>el.props['aria-label']==='重点审查事项').props.value,'付款条件');
-  assert.equal(nodes(details).find(el=>el.props['aria-label']==='审查我方立场').props.value,'采购方');
+  assert.ok(!nodes(details).some(el=>el.type==='input'));
+  assert.equal(nodes(details).find(el=>el.children.includes('采购方')).props['aria-pressed'],true);
   assert.ok(existing.children.some(el=>el?.children?.includes('重试保存')));
+});
+
+test('contract party shortcuts, custom input and focused drafts use one final confirmation',async()=>{
+  const start=business.indexOf('  function FlowDock('),end=business.indexOf('  function Reply(',start);
+  const state={mode:'contract',review:'full'},record={draft:{contract_options:{}},status:''};
+  const changes=[],sent=[];
+  const drafts={
+    get:()=>record,
+    edit:(id,group,patch)=>Object.assign(record.draft[group],patch),
+    commit:async(id,apply)=>apply('draft-hash')
+  };
+  const h=(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)});
+  const render=vm.runInNewContext('('+business.slice(start,end).trim()+')',{
+    h,React:{Fragment:Symbol(),useState:value=>[value,()=>{}],useRef:current=>({current}),useEffect(){}},
+    useFlow:()=>({state}),useBusiness:()=>({busy:false}),drafts,
+    modes:[{id:'contract',title:'合同审查'}],ContractComparison:()=>null,
+    save:async(id,patch)=>{Object.assign(state,patch);changes.push(patch)},send:(id,text)=>sent.push(text)
+  });
+  const draw=()=>{
+    const root=render({session:{id:'one',blank:false},input:{phase:'plain',draft:'',attachmentIds:[]}});
+    const visit=el=>el&&typeof el==='object'?[el,...el.children.flatMap(visit)]:[];
+    return visit(root);
+  };
+  const button=text=>draw().find(el=>el.type==='button'&&el.children.includes(text));
+  const field=name=>draw().find(el=>el.props['aria-label']===name);
+  assert.ok(!draw().some(el=>el.type==='input'||el.type==='textarea'));
+  button('采购方').props.onClick();
+  assert.equal(button('采购方').props['aria-pressed'],true);
+  assert.ok(!draw().some(el=>el.type==='input'||el.type==='textarea'));
+  button('其他立场').props.onClick();
+  field('其他我方立场').props.onChange({target:{value:'联合采购代表'}});
+  button('重点审查').props.onClick();
+  assert.equal(button('开始审查').props.disabled,true);
+  field('重点审查事项').props.onChange({target:{value:'票据付款'}});
+  assert.ok(!button('确认其他立场'));
+  button('开始审查').props.onClick();
+  await new Promise(resolve=>setImmediate(resolve));
+  const last=changes.at(-1);
+  assert.equal(last.party,'联合采购代表');assert.equal(last.review,'focused');
+  assert.equal(last.focus,'票据付款');assert.equal(last.confirmed,true);
+  assert.deepEqual(sent,['我方立场和审查程度已确认，请开始审查。']);
 });

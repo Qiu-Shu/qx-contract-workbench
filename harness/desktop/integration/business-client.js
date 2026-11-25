@@ -198,6 +198,9 @@ window.qxInstallBusiness=function(ctx,React){
     React.useEffect(()=>{draftRetainer.update(id,input);},[id,input]);
     const record=drafts.get(id),options=record?.draft?.contract_options||{};
     const party=options.party??state?.party??'',review=options.review??state?.review??'full',focus=options.focus??state?.focus??'';
+    const [editingCustom,setEditingCustom]=React.useState(false),customInput=React.useRef(null);
+    const partyChoices=['甲方','乙方','采购方','供货方'];
+    const customParty=editingCustom||(!partyChoices.includes(party)&&(Boolean(party)||options.party===''));
     const summary=record?.draft?.case_handoff?.summary??'';
     const setParty=party=>drafts.edit(id,'contract_options',{party});
     const setReview=review=>drafts.edit(id,'contract_options',{review});
@@ -213,12 +216,25 @@ window.qxInstallBusiness=function(ctx,React){
     let controls=null;
     if(state.mode==='contract')controls=state.confirmed?h('div',{className:'qx-business-controls'},h('span',null,`我方：${state.party} · ${ {quick:'快速审查',full:'全面审查',focused:'重点审查'}[state.review]}`),button('按此选项继续',async()=>send(id,'请按我已确认的立场和程度继续审查。')),button('调整审查选项',()=>save(id,{confirmed:false}))):
       session.blank?h('p',{className:'qx-business-help'},'第一步：把合同拖入或上传后发送。启用脱敏时，请先逐份完成右侧复核。'):
-      h('div',null,!state.party?h('div',null,h('p',null,'第二步：我们代表哪一方？'),h('div',{className:'qx-business-controls'},button('甲方',()=>{setParty('甲方');return save(id,{party:'甲方'});}),button('乙方',()=>{setParty('乙方');return save(id,{party:'乙方'});}),h('input',{'aria-label':'其他我方立场',placeholder:'其他：填写主体名称或角色',value:party,maxLength:100,onChange:e=>setParty(e.target.value)}),button('确认其他立场',()=>save(id,{party}),{disabled:disabled||!party.trim()}))):
-        h('div',null,h('p',null,`第三步：我方为 ${state.party}，需要什么程度的审查？`),h('div',{className:'qx-business-controls'},
-          ...[['quick','快速审查'],['full','全面审查（推荐）'],['focused','重点审查']].map(([value,label])=>h('button',{type:'button',disabled,key:value,'aria-pressed':review===value,onClick:()=>setReview(value)},label))),
-          h('label',{className:'qx-business-field'},'我方立场',h('input',{value:party,maxLength:100,onChange:e=>setParty(e.target.value),'aria-label':'审查我方立场'})),
-          review==='focused'&&h('textarea',{'aria-label':'重点审查事项',placeholder:'例如：付款、违约责任、解除条件',value:focus,maxLength:2000,onChange:e=>setFocus(e.target.value)}),
-          button('开始审查',async()=>{if(input.draft.trim()||input.attachmentIds?.length)throw Error('请先发送输入框中的补充材料，再开始审查。');await drafts.commit(id,hash=>save(id,{party,review,...review==='focused'?{focus}:{},confirmed:true,...hash?{submittedDraftHash:hash}:{}}));send(id,'我方立场和审查程度已确认，请开始审查。');},{className:'qx-business-primary',disabled:disabled||!party.trim()||(review==='focused'&&!focus.trim())})));
+      h('div',null,h('div',{role:'group','aria-label':'我方立场'},h('p',null,'我们代表哪一方？'),
+        h('div',{className:'qx-business-controls'},...partyChoices.map(value=>button(value,()=>{
+          setEditingCustom(false);setParty(value);return save(id,{party:value});
+        },{key:value,'aria-pressed':!customParty&&party===value})),
+        h('button',{type:'button',disabled,'aria-pressed':customParty,onClick:()=>{
+          if(!customParty)setParty('');
+          setEditingCustom(true);customInput.current?.focus();
+        }},'其他立场')),
+        customParty&&h('label',{className:'qx-business-field'},'主体名称或角色',h('input',{
+          'aria-label':'其他我方立场',value:party,maxLength:100,disabled,ref:customInput,autoFocus:editingCustom,
+          onChange:e=>{setEditingCustom(true);setParty(e.target.value)}
+        }))),
+        party.trim()&&h('div',null,h('div',{role:'group','aria-label':'审查程度'},h('p',null,'审查程度'),
+          h('div',{className:'qx-business-controls'},...[['quick','快速审查'],['full','全面审查（推荐）'],['focused','重点审查']].map(([value,label])=>
+            h('button',{type:'button',disabled,key:value,'aria-pressed':review===value,onClick:()=>setReview(value)},label)))),
+          review==='focused'&&h('label',{className:'qx-business-field'},'重点审查事项',h('textarea',{
+            'aria-label':'重点审查事项',placeholder:'例如：付款、违约责任、解除条件',value:focus,maxLength:2000,disabled,onChange:e=>setFocus(e.target.value)
+          })),
+          button('开始审查',async()=>{if(input.draft.trim()||input.attachmentIds?.length)throw Error('请先发送输入框中的补充材料，再开始审查。');await drafts.commit(id,hash=>save(id,{party,review,...review==='focused'?{focus}:{},confirmed:true,...hash?{submittedDraftHash:hash}:{}}));send(id,'我方立场和审查程度已确认，请开始审查。');},{className:'qx-business-primary',disabled:disabled||(review==='focused'&&!focus.trim())})));
     if(state.mode==='reception')controls=h('div',null,h('div',{className:'qx-business-controls'},
       h('label',null,'接待阶段 ',h('select',{'aria-label':'接待阶段',value:state.stage,disabled,onChange:e=>{const value=e.target.value;if(value==='engaged')setConfirmSigned(true);else void act(()=>save(id,{stage:value}));}},Object.entries(stages).map(([value,label])=>h('option',{key:value,value},label)))),
       button('转入办案',async()=>{setHandoff(!handoff);setConfirmed(false)})),
