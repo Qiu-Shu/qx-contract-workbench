@@ -3,6 +3,7 @@ import {KnowledgeStore,fail,id,text} from './knowledge-store.mjs';
 import {KnowledgeRunner,createSessionSource,settings} from './knowledge-runtime.mjs';
 import {knowledgeLimits,clipUtf8,jsonBytes,takeKnowledge,knowledgeIndex,knowledgeMatch} from './knowledge-budget.mjs';
 import {createMemoryAccess,isCaseId,unpackKnowledgeResult} from './knowledge-memory.mjs';
+import {installRealnameReceipts} from './realname-scope.mjs';
 const CONTENT_PROJECT='lawyer-content',CONTENT_SESSION='qx-content-watch';
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 async function body(request){
@@ -23,6 +24,7 @@ export function installKnowledge(ctx,{store=new KnowledgeStore(join(resolve(proc
   }};
   ctx.provide?.('qxKnowledge',knowledge);
   async function ensureScope(session){contentScope(session);return isContentSession(session)?CONTENT_PROJECT:runner.ensureScope(session);}
+  installRealnameReceipts(ctx,store,ensureScope);
   ctx.on?.('qx/knowledge/resolve-session',async session=>{await ensureScope(id(session));return store.bindingInfo(session);});
   // Read existing attachment references only. No extraction, upload or model call.
   ctx.on?.('qx/knowledge/compare-scope',async session=>{

@@ -404,7 +404,7 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard'):
 
 
 def prepare_upload(source_path, vault_dir, document_id=None, custom_terms=None, context_id=None, workspace_dir=None,
-                   privacy_mode='standard', review=False):
+                   privacy_mode='standard', review=False, owner_scope=None):
     """Return only safe-copy metadata. Original, mapping and index stay private.
 
     The caller must keep the vault and upload staging outside every model-accessible
@@ -451,6 +451,7 @@ def prepare_upload(source_path, vault_dir, document_id=None, custom_terms=None, 
             'document_id': identifier, 'original_path': str(source), 'sha256': digest,
             'context_hash': hashlib.sha256(context_id.encode()).hexdigest() if context_id else None,
             'privacy_mode': privacy_mode,
+            'owner_scope': owner_scope,
         }
         manifest_path = document_dir / 'manifest.json'
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
@@ -582,9 +583,13 @@ def main():
             payload = json.load(sys.stdin)
         with _quiet_libraries():
             action = payload.pop('action', 'prepare')
-            if action not in {'prepare', 'confirm'}:
+            if action in {'realname-preview', 'realname-export'}:
+                from realname_export import realname
+                result = realname(action, **payload)
+            elif action in {'prepare', 'confirm'}:
+                result = finalize_review(**payload) if action == 'confirm' else prepare_upload(**payload)
+            else:
                 raise PrivacyError('INVALID_INPUT')
-            result = finalize_review(**payload) if action == 'confirm' else prepare_upload(**payload)
     except Exception:
         result = {'status': 'failed', 'error_code': 'INVALID_INPUT', 'error': ERRORS['INVALID_INPUT'], 'warnings': []}
     print(json.dumps(result, ensure_ascii=False))

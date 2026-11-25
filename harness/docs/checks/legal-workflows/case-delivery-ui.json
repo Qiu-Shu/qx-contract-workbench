@@ -1,0 +1,15 @@
+{
+  "judgeStatuses": [
+    "material",
+    "oral",
+    "pending"
+  ],
+  "sourceHighlighted": "样品交付期限为十天。",
+  "namedCopyDownloaded": true,
+  "sourceAndDraftHashesUnchanged": true,
+  "unambiguousMappingPromptCount": 0,
+  "conflictResolutionVerified": true,
+  "unknownTokenPreserved": true,
+  "blockedExternalHosts": [],
+  "modelCalls": 0
+}

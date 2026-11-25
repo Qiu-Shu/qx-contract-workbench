@@ -31,13 +31,27 @@ class DossierPageBreak(Input):
     type: Literal['pagebreak']
 
 
-DossierBlock = Annotated[DossierText | DossierItem | DossierTable | DossierPageBreak,
+class DossierSource(Input):
+    judgment: str = Field(min_length=1, pattern=r'\S', description='需要依据的具体判断或待查问题')
+    kind: Literal['material', 'oral', 'pending']
+    read_id: str = Field(default='', description='本案 read_case_material 实际返回的片段 read_id')
+    quote: str = Field(default='', description='该片段中连续的逐字引文')
+    reason: str = Field(default='', description='口述的归属、待补材料或判断的局限')
+
+
+class DossierLedger(Input):
+    type: Literal['source_ledger']
+    rows: list[DossierSource] = Field(min_length=1)
+
+
+DossierBlock = Annotated[DossierText | DossierItem | DossierTable | DossierPageBreak | DossierLedger,
                          Field(discriminator='type')]
 
 
 class JudgeDossier(Input):
     title: str = Field(min_length=1, pattern=r'\S', description='文档的实际标题')
     subtitle: str = ''
+    case_id: str = Field(default='', description='沿用本案材料读取记录中的 case_id')
     blocks: list[DossierBlock] = Field(min_length=1, description='庭审正文及附表。完整提纲附检索台账和结论一页纸。')
 
     @model_validator(mode='after')

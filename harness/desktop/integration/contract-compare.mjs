@@ -45,9 +45,9 @@ export async function contractMaterialPolicy(root,binding){
   const paths=[];for(const path of binding?.paths||[]){try{paths.push(normalize(await realpath(resolve(root,path))))}catch(error){if(error.code!=='ENOENT')throw comparisonError('附件位置暂时无法核验',503);}}
   return {
     fingerprint:digest(JSON.stringify([rows,paths])),
-    allows(path,sha256){const key=normalize(relative(root,resolve(root,path)).split(sep).join('/')),assigned=owners.get(key);
-      if(assigned)return assigned.some(row=>row.case_id===binding?.project&&(!sha256||row.sha256===sha256));
-      return !caseBound||paths.includes(normalize(resolve(root,path)));
+    allows(path,sha256,version){const key=normalize(relative(root,resolve(root,path)).split(sep).join('/')),assigned=owners.get(key);
+      if(assigned)return assigned.some(row=>row.case_id===binding?.project&&(!sha256||row.sha256===sha256)&&(version===undefined||row.version===version));
+      return version===undefined&&(!caseBound||paths.includes(normalize(resolve(root,path))));
     }
   };
 }

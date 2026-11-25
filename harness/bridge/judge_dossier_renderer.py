@@ -238,7 +238,47 @@ def is_positive_number(value):
     return type(value) in (int, float) and 0 < value <= sys.float_info.max
 
 
-def render(spec):
+def add_source_ledger(builder, rows, offset):
+    labels = {'material': '原文已匹配', 'oral': '当事人口述 · 待佐证', 'pending': '待核'}
+    builder.caption('本案判断与材料依据')
+    table = builder.table(['判断或问题', '来源与核验情况'], [7.3, 8.5],
+                          [[row['judgment'], ''] for row in rows], center_cols=[])
+    for number, (row, cells) in enumerate(zip(rows, table.rows[1:]), offset + 1):
+        paragraph = cells.cells[1].paragraphs[0]
+        status = row['status']
+        color = BLACK if status == 'material' else RGBColor.from_string('825119')
+        run_font(paragraph.add_run(labels[status]), SONG, 10, True, color)
+        if status == 'material':
+            link = OxmlElement('w:hyperlink')
+            link.set(qn('w:anchor'), f'QxDossierRef{number}')
+            run = paragraph.add_run(f'　查看引文 {number}')
+            run_font(run, SONG, 10, False, RGBColor.from_string('235975'))
+            run.underline = True
+            link.append(run._r)
+            paragraph._p.append(link)
+        if row.get('reason'):
+            run_font(paragraph.add_run('\n' + row['reason']), SONG, 9.5)
+
+
+def add_source_excerpts(builder, ledger):
+    for number, row in enumerate(ledger, 1):
+        if row['status'] != 'material':
+            continue
+        locator = row['location'] or f"片段 {row['chunk'] + 1}"
+        builder.caption(f"引文 {number}　{row['path']} · 版本 {row['version']} · {locator}")
+        paragraph = builder.doc.paragraphs[-1]
+        start, end = OxmlElement('w:bookmarkStart'), OxmlElement('w:bookmarkEnd')
+        start.set(qn('w:name'), f'QxDossierRef{number}')
+        start.set(qn('w:id'), str(number))
+        end.set(qn('w:id'), str(number))
+        paragraph.runs[0]._r.addprevious(start)
+        paragraph._p.append(end)
+        builder.body(row['quote'])
+        paragraph = builder.doc.add_paragraph()
+        run_font(paragraph.add_run('SHA-256 ' + row['sha256']), SONG, 8, False, GRAY)
+
+
+def render(spec, *, source_ledger=None):
     """Render a supplied outline only; return verified DOCX bytes for publication."""
     if not isinstance(spec, dict) or not isinstance(spec.get("blocks"), list):
         raise ValueError("内容稿需要提供 blocks 区块数组")
@@ -250,6 +290,9 @@ def render(spec):
             add(spec[name])
 
     text_blocks = {"h1": b.h1, "h2": b.h2, "body": b.body, "tip": b.tip, "caption": b.caption}
+    has_ledger = any(isinstance(block, dict) and block.get('type') == 'source_ledger' for block in spec['blocks'])
+    legacy_notice = source_ledger[0]['reason'] if source_ledger and not has_ledger else ''
+    ledger_entries = []
     for number, blk in enumerate(spec["blocks"], start=1):
         if not isinstance(blk, dict) or not isinstance(blk.get("type"), str):
             raise ValueError("第 %d 个区块缺少有效类型" % number)
@@ -266,6 +309,9 @@ def render(spec):
         elif kind == "pagebreak":
             b.pagebreak()
         elif kind == "table":
+            if legacy_notice:
+                b.tip(legacy_notice)
+                legacy_notice = ''
             b.table(
                 blk.get("headers"),
                 blk.get("widths"),
@@ -274,9 +320,22 @@ def render(spec):
                 center_cols=blk.get("center_cols", [0]),
                 row_height=blk.get("row_height"),
             )
+        elif kind == "source_ledger":
+            # A standalone JSON file has no case read receipts to authenticate.
+            offset = len(ledger_entries)
+            if source_ledger is None:
+                rows = [{'judgment': row['judgment'], 'status': 'oral' if row['kind'] == 'oral' else 'pending',
+                         'reason': row.get('reason', '')} for row in blk['rows']]
+            else:
+                rows = source_ledger[offset:offset + len(blk['rows'])]
+            add_source_ledger(b, rows, offset)
+            ledger_entries.extend(rows)
         else:
             raise ValueError("未知区块类型：%s" % kind)
 
+    if legacy_notice:
+        b.tip(legacy_notice)
+    add_source_excerpts(b, ledger_entries)
     stream = BytesIO()
     b.doc.save(stream)
     stream.seek(0)

@@ -30,13 +30,14 @@ AI师兄交付 Word 时需要标题与非空内容区块，副标题可省略。
 }
 ```
 
-blocks 中每个对象带 type 字段，可用八种类型。
+blocks 中每个对象带 type 字段。
 
 | type | 必需字段 | 说明 |
 | --- | --- | --- |
 | h1 | text | 一级标题，中文序号加顿号 |
 | h2 | text | 二级标题，中文括号序号 |
 | body | text | 正文段落，自动首行缩进 |
+| source_ledger | rows | 本案判断来源台账。每行含 judgment 和 kind。material 用本案 read_case_material 返回片段的 read_id 和连续原文 quote，口述用 oral，待查用 pending。reason 说明归属或待办。 |
 | item | num、head、text | 带序号的条目，head 加粗，text 接排 |
 | tip | text | 提示语，用于表注、口径说明、待核实事项 |
 | caption | text | 表题，自动与下张表同页 |

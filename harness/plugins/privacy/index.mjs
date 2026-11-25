@@ -6,6 +6,7 @@ import {resolve,dirname,join,extname,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {installRealname} from './realname.mjs';
 
 export const name='qx-upload-privacy';
 export const inject=['connection'];
@@ -46,9 +47,11 @@ export function apply(ctx,config={}){
   if(!config.workspace||!config.python)throw new Error('上传脱敏需要 workspace 和 python。');
   const workspace=resolve(config.workspace),vault=resolve(dirname(workspace),'.qx-private','uploads');
   const children=new Set();let disposed=false;
+  installRealname(ctx,{ownerRequest,workspace,vault,worker:(args,signal)=>runPrivacy(config.python,args,children,signal)});
   ctx.effect(()=>()=>{disposed=true;for(const child of children)stop(child);},'qx privacy workers');
   ctx.connection.fetch.register({path:'/api/qx-privacy/client.js',methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(join(root,'plugins/privacy/client.js')),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});
   ctx.connection.fetch.register({path:'/api/qx-privacy/review.js',methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(join(root,'plugins/privacy/review.js')),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});
+  ctx.connection.fetch.register({path:'/api/qx-privacy/realname-client.js',methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(join(root,'plugins/privacy/realname-client.js')),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});
   ctx.connection.fetch.register({path:'/api/qx-privacy/confirm',methods:['POST'],requestBody:'buffered',fetch:async request=>{
     try{
       if(!ownerRequest(request))return errorResponse('请从工作台复核资料。',403);
@@ -89,7 +92,14 @@ export function apply(ctx,config={}){
       if((await lstat(inbox)).isSymbolicLink())throw Error('vault');
       const id=randomUUID();incoming=join(inbox,id+extension);
       await pipeline(Readable.fromWeb(request.body),createWriteStream(incoming,{flags:'wx'}),{signal:request.signal});
-      const result=await runPrivacy(config.python,{source_path:incoming,vault_dir:actualVault,workspace_dir:actualWorkspace,document_id:id,custom_terms:terms,context_id:contextId,privacy_mode:privacyMode,review:true},children,request.signal);
+      let ownerScope;
+      const session=url.searchParams.get('session');
+      if(session&&session.length<=200&&ctx.serial){
+        try{const b=await ctx.serial('qx/knowledge/resolve-session',session);
+          if(typeof b?.project==='string'&&Number.isInteger(b.revision))ownerScope={session,project:b.project,revision:b.revision};
+        }catch{/* Upload can still be reviewed before a session has a stable binding. */}
+      }
+      const result=await runPrivacy(config.python,{source_path:incoming,vault_dir:actualVault,workspace_dir:actualWorkspace,document_id:id,custom_terms:terms,context_id:contextId,privacy_mode:privacyMode,review:true,owner_scope:ownerScope},children,request.signal);
       if(result.privacy_mode!==privacyMode)throw Error('本机脱敏方式未应用，原件未发送。请更新工作台后再试。');
       const preview=await realpath(result.review_path);
       if(!preview.startsWith(join(actualVault,'documents')+sep)||extname(preview)!=='.json')throw Error('review path');

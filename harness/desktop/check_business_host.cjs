@@ -25,7 +25,7 @@ mock.listen(0,'127.0.0.1',async()=>{
     initialize(payload,data);
     const config=path.join(data,'.local/dsh-home/profiles/web/cordis.patch.yml'),patch=require(path.join(payload,'node_modules/yaml')).parse(fs.readFileSync(config,'utf8'),{customTags:[{tag:'tag:yaml.org,2002:js',resolve:value=>({__jsExpr:value})}]});
     function change(entries){for(const entry of entries){if(entry.id==='qx-desktop-session')entry.name=path.join(root,'desktop/integration/index.mjs').replaceAll('\\','/');if(entry.insert)change(entry.insert);}}
-    change(patch);
+    if(process.env.QX_QA_INSTALLED!=='1')change(patch);
     patch.push({id:'llm-deepseek',config:{baseURL:process.env.DEEPSEEK_BASE_URL}});
     fs.writeFileSync(config,JSON.stringify(patch));
     await runHost({payload,data,store:{withSecret:async consume=>{await consume('sk-synthetic-business-test');return {status:'saved'}}},app:{exit:code=>process.exit(code)}});

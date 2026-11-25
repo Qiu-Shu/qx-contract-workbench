@@ -372,22 +372,8 @@
     },
     {
       "name": "generate_judge_dossier",
-      "description": "将已整理的公开履职资料、庭审提纲和两张附表排成 Word 草稿。工具本身不执行检索。\n\n    先读取 judge-background-dossier 技能，再用实际标题和已整理的本案内容生成。只在完成撰稿时调用。\n    spec 包含必填 title 和 blocks，可选 subtitle。未核实事项标为待核，来源链接、案号保留原文。\n    filename 为简单的 .docx 文件名；同名另存。成功后用 present 展示实际返回的文件。\n    ",
+      "description": "将已整理的公开履职资料、庭审提纲和两张附表排成 Word 草稿。工具本身不执行检索。\n\n    先读取 judge-background-dossier 技能，再用实际标题和已整理的本案内容生成。只在完成撰稿时调用。\n    本案判断用 source_ledger。沿用 read_case_material 的 case_id、片段 read_id 和逐字 quote；\n    当事人口述用 oral，其余未核事项用 pending。来源链接、案号保留原文。\n    filename 为简单的 .docx 文件名；同名另存。成功后用 present 展示实际返回的文件。\n    ",
       "inputSchema": {
-        "type": "object",
-        "properties": {
-          "spec": {
-            "$ref": "#/$defs/JudgeDossier"
-          },
-          "filename": {
-            "default": "法官背调与开庭提纲.docx",
-            "title": "Filename",
-            "type": "string"
-          }
-        },
-        "required": [
-          "spec"
-        ],
         "$defs": {
           "DossierItem": {
             "additionalProperties": false,
@@ -419,6 +405,30 @@
             "title": "DossierItem",
             "type": "object"
           },
+          "DossierLedger": {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "source_ledger",
+                "title": "Type",
+                "type": "string"
+              },
+              "rows": {
+                "items": {
+                  "$ref": "#/$defs/DossierSource"
+                },
+                "minItems": 1,
+                "title": "Rows",
+                "type": "array"
+              }
+            },
+            "required": [
+              "type",
+              "rows"
+            ],
+            "title": "DossierLedger",
+            "type": "object"
+          },
           "DossierPageBreak": {
             "additionalProperties": false,
             "properties": {
@@ -432,6 +442,51 @@
               "type"
             ],
             "title": "DossierPageBreak",
+            "type": "object"
+          },
+          "DossierSource": {
+            "additionalProperties": false,
+            "properties": {
+              "judgment": {
+                "description": "需要依据的具体判断或待查问题",
+                "minLength": 1,
+                "pattern": "\\S",
+                "title": "Judgment",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "material",
+                  "oral",
+                  "pending"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "read_id": {
+                "default": "",
+                "description": "本案 read_case_material 实际返回的片段 read_id",
+                "title": "Read Id",
+                "type": "string"
+              },
+              "quote": {
+                "default": "",
+                "description": "该片段中连续的逐字引文",
+                "title": "Quote",
+                "type": "string"
+              },
+              "reason": {
+                "default": "",
+                "description": "口述的归属、待补材料或判断的局限",
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "judgment",
+              "kind"
+            ],
+            "title": "DossierSource",
             "type": "object"
           },
           "DossierTable": {
@@ -541,6 +596,12 @@
                 "title": "Subtitle",
                 "type": "string"
               },
+              "case_id": {
+                "default": "",
+                "description": "沿用本案材料读取记录中的 case_id",
+                "title": "Case Id",
+                "type": "string"
+              },
               "blocks": {
                 "description": "庭审正文及附表。完整提纲附检索台账和结论一页纸。",
                 "items": {
@@ -552,6 +613,7 @@
                       "h2": "#/$defs/DossierText",
                       "item": "#/$defs/DossierItem",
                       "pagebreak": "#/$defs/DossierPageBreak",
+                      "source_ledger": "#/$defs/DossierLedger",
                       "table": "#/$defs/DossierTable",
                       "tip": "#/$defs/DossierText"
                     },
@@ -569,6 +631,9 @@
                     },
                     {
                       "$ref": "#/$defs/DossierPageBreak"
+                    },
+                    {
+                      "$ref": "#/$defs/DossierLedger"
                     }
                   ]
                 },
@@ -585,7 +650,21 @@
             "type": "object"
           }
         },
-        "title": "generate_judge_dossierArguments"
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/JudgeDossier"
+          },
+          "filename": {
+            "default": "法官背调与开庭提纲.docx",
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "title": "generate_judge_dossierArguments",
+        "type": "object"
       }
     },
     {

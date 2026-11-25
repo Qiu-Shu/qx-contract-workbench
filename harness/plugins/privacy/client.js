@@ -77,6 +77,7 @@
   }
   async function convert(file,settings,signal){
     const query=new URLSearchParams({name:file.name,context:settings.context,mode:settings.mode,review:'1'});
+    if(settings.session)query.set('session',settings.session);
     const response=await fetch('/api/qx-privacy/prepare?'+query,{method:'POST',credentials:'same-origin',signal,headers:{'content-type':'application/octet-stream','x-qx-privacy':'1','x-qx-terms':encodeURIComponent(JSON.stringify(settings.terms.split(/\r?\n/).map(t=>t.trim()).filter(Boolean)))},body:file});
     if(!response.ok){let message='脱敏服务未就绪，原件未发送。请稍后重新添加。';try{message=(await response.json()).error||message;}catch{}throw Error(message);}
     if(response.headers.get('x-qx-privacy-mode')!==settings.mode)throw Error('脱敏服务尚未应用所选方式，原件未发送。请更新或重新连接工作台后再添加文件。');
@@ -103,7 +104,8 @@
     if(event.type==='change')target.value='';
     const controller=new AbortController();controllers.add(controller);
     batches.set(controller,{key,scope});
-    const settings={context:key==='knowledge'?crypto.randomUUID():state.context,terms:state.terms,mode:state.mode};state.busy++;state.error=false;state.message='';repaint();
+    const settings={context:key==='knowledge'?crypto.randomUUID():state.context,terms:state.terms,mode:state.mode,
+      session:['knowledge','new-session'].includes(key)?null:key};state.busy++;state.error=false;state.message='';repaint();
     void(async()=>{
       try{
         const converted=[];for(const file of files)converted.push(await convert(file,settings,controller.signal));
