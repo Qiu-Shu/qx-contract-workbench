@@ -22,6 +22,44 @@ test('ordinary blank reuse remains available without a business extension',()=>{
  assert.equal(create.call(owner,{workspaceId:'w',path:'/case',sessionIds:['ordinary']},{}).sessionId,'ordinary');
 });
 
+test('an older window reloads the current contract settings before the lawyer retries',async t=>{
+  const {WorkflowStore}=await import('./integration/business-workflows.mjs');
+  const path=require('node:path'),os=require('node:os');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qx-contract-windows-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const store=new WorkflowStore(dir),id='synthetic-contract';
+  const first=store.update(id,{mode:'contract',party:'采购方',revision:0});
+  const second=store.update(id,{review:'focused',focus:'付款期限',revision:first.revision});
+  const snapshot={states:{[id]:first},index:[]},requests=[];
+  const fetch=async(url,options)=>{
+    assert.equal(new URL(url,'http://localhost').searchParams.get('sessionId'),id);
+    requests.push(options.method||'GET');
+    try{
+      const state=options.body?store.update(id,JSON.parse(options.body)):store.get(id);
+      return Response.json({state});
+    }catch(error){return Response.json({error:error.message},{status:error.status});}
+  };
+  const api=business.slice(business.indexOf('  async function api('),business.indexOf('  const drafts='));
+  const stateMethods=business.slice(business.indexOf('  function remember('),business.indexOf('  function useFlow('));
+  const window={};
+  vm.runInNewContext(business,{window,setTimeout,clearTimeout});
+  const drafts=window.qxBusinessDrafts(fetch,()=>{});
+  const localOptions={party:'供货方',review:'quick'};
+  drafts.init(id,{draft:{contract_options:localOptions}});
+  const save=vm.runInNewContext(api+stateMethods+';save',{
+    snapshot,fetch,controller:new AbortController(),drafts,publish:patch=>Object.assign(snapshot,patch)
+  });
+  await assert.rejects(save(id,{party:'供货方'}),/已更新.*采购方.*重点审查.*付款期限/);
+  assert.deepEqual(drafts.get(id).draft.contract_options,localOptions);
+  assert.equal(snapshot.states[id].revision,second.revision);
+  assert.equal(snapshot.states[id].focus,'付款期限');
+  assert.equal(store.get(id).party,'采购方','another window’s change must not be overwritten on conflict');
+  await save(id,{party:'供货方'});
+  assert.deepEqual(requests,['POST','GET','POST']);
+  assert.equal(store.get(id).party,'供货方');
+  assert.equal(store.get(id).focus,'付款期限');
+});
+
 test('unsent attachments retain their existing session across navigation, then release on removal or teardown',async()=>{
  const window={},business=fs.readFileSync(require.resolve('./integration/business-client.js'),'utf8');
  vm.runInNewContext(business,{window});assert.equal(typeof window.qxCreateDraftRetainer,'function');

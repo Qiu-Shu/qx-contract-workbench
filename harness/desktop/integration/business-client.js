@@ -117,7 +117,9 @@ window.qxInstallBusiness=function(ctx,React){
   async function api(id,body){
     const response=await fetch('/api/qx-business/state'+(id?'?sessionId='+encodeURIComponent(id):''),{credentials:'same-origin',signal:controller.signal,
       ...(body?{method:'POST',keepalive:body.action==='saveDraft',headers:{'content-type':'application/json','x-qx-workflow':'1'},body:JSON.stringify(body)}:{})});
-    const data=await response.json();if(!response.ok)throw Error(data.error||'业务设置暂不可用');return data;
+    const data=await response.json();
+    if(!response.ok)throw Object.assign(Error(data.error||'业务设置暂不可用'),{status:response.status});
+    return data;
   }
   const drafts=window.qxBusinessDrafts(api,()=>publish({}));
   const saveOnHide=()=>{void drafts.flushAll();};
@@ -130,7 +132,26 @@ window.qxInstallBusiness=function(ctx,React){
     publish({states:{...snapshot.states,[id]:state},index:state?[...snapshot.index.filter(item=>item.sessionId!==id),state]:snapshot.index});
   }
   async function load(id){const {state}=await api(id);remember(state,id);return state;}
-  async function save(id,patch){const old=snapshot.states[id];const {state}=await api(id,{revision:old?.revision||0,...patch});remember(state);return state;}
+  function contractSettingsSummary(state){
+    const review={quick:'快速审查',full:'全面审查',focused:'重点审查'}[state.review];
+    return '我方：'+(state.party||'尚未选择')+' · '+review+
+      (state.review==='focused'&&state.focus?'（'+state.focus+'）':'');
+  }
+  async function save(id,patch){
+    const revision=snapshot.states[id]?.revision||0;
+    try{
+      const {state}=await api(id,{revision,...patch});remember(state);return state;
+    }catch(error){
+      if(error.status===409){
+        const latest=await load(id);
+        if(latest&&latest.revision!==revision){
+          const current=latest.mode==='contract'?'已保存的设置为「'+contractSettingsSummary(latest)+'」。':'';
+          throw Error('业务设置已更新。'+current+'请核对后重试。');
+        }
+      }
+      throw error;
+    }
+  }
   function useFlow(id){
     const data=useBusiness();const [error,setError]=React.useState('');
     const reload=React.useCallback(()=>{let live=true;setError('');load(id).catch(e=>{if(live&&!controller.signal.aborted)setError(e.message)});return()=>{live=false};},[id]);
@@ -214,7 +235,7 @@ window.qxInstallBusiness=function(ctx,React){
     const button=(label,fn,extra={})=>h('button',{type:'button',disabled,onClick:()=>void act(fn),...extra},label);
     const title=h('div',{className:'qx-business-dock-title'},h('strong',null,item.title),h('span',null,item.hint));
     let controls=null;
-    if(state.mode==='contract')controls=state.confirmed?h('div',{className:'qx-business-controls'},h('span',null,`我方：${state.party} · ${ {quick:'快速审查',full:'全面审查',focused:'重点审查'}[state.review]}`),button('按此选项继续',async()=>send(id,'请按我已确认的立场和程度继续审查。')),button('调整审查选项',()=>save(id,{confirmed:false}))):
+    if(state.mode==='contract')controls=state.confirmed?h('div',{className:'qx-business-controls'},h('span',null,contractSettingsSummary(state)),button('按此选项继续',async()=>send(id,'请按我已确认的立场和程度继续审查。')),button('调整审查选项',()=>save(id,{confirmed:false}))):
       session.blank?h('p',{className:'qx-business-help'},'第一步：把合同拖入或上传后发送。启用脱敏时，请先逐份完成右侧复核。'):
       h('div',null,h('div',{role:'group','aria-label':'我方立场'},h('p',null,'我们代表哪一方？'),
         h('div',{className:'qx-business-controls'},...partyChoices.map(value=>button(value,()=>{
