@@ -6,6 +6,13 @@ import {eventText} from './knowledge-runtime.mjs';
 
 const readers = new Set(['mcp__qx_materials__read_material', 'mcp__qx_legal__read_case_material']);
 
+// The contract workflow writes one citation per list item: filename：quotation `locator`.
+function citationFileLabel(line) {
+  const label = line?.trim().replace(/^(?:>\s*)+/, '').replace(/^(?:[-+*]|\d+[.)])\s+/, '')
+    .match(/^(?:\*\*|`|《)?(.+?\.(?:docx|pdf))(?:\*\*|`|》)?\s*[:：]/iu)?.[1];
+  return label?.replaceAll('\\', '/');
+}
+
 // A follow-up may refer to an earlier read. Reuse it only when the reply quotes the exact source beside its locator.
 function readReceipt(events, messageSeq, location, citationContext) {
   const answer = events.find(event => event.seq === messageSeq && event.type === 'assistant/message');
@@ -37,6 +44,23 @@ function readReceipt(events, messageSeq, location, citationContext) {
   let matches = Array.from((quoted.size ? quoted : sameTurn).values());
   if (citationContext !== undefined && quoted.size) {
     matches = matches.filter(({chunk}) => citationContext.includes(chunk.text.trim()));
+  }
+  const label = citationFileLabel(citationContext);
+  if (label) {
+    const namedLines = lines.flatMap(line => {
+      const cells = line.split(/(?<!\\)\|/);
+      return cells.flatMap((cell, index) => {
+        if (!cell.includes(location)) return [];
+        // In a locator-only table column the preceding cell holds the cited text.
+        const bare = cell.trim().replace(/^`(.*)`$/, '$1');
+        return [bare === location && index > 0 ? cells[index - 1] : cell];
+      });
+    }).filter(line => citationFileLabel(line) === label);
+    matches = matches.filter(({receipt, chunk}) => {
+      const path = receipt.path.replaceAll('\\', '/');
+      const expected = label.includes('/') ? path : path.split('/').pop();
+      return label === expected && namedLines.some(line => !quoted.size || line.includes(chunk.text.trim()));
+    });
   }
   if (!matches.length) throw comparisonError('这条回复没有与此标注相符的材料读取记录。请核对引文和原件。', 409);
   if (matches.length > 1) throw comparisonError('有多份材料或版本使用同一位置，无法确定这处引文的原件。', 409);

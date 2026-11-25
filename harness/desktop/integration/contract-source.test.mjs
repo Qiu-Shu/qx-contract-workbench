@@ -84,6 +84,39 @@ test('a saved chat citation opens only its read receipt, current bytes and autho
   events = [...readPair('original', receipt, 3, reader, 0), ...readPair('amendment', amended, 6, reader, 0),
     {...message, data:{...message.data, message:{content:[{type:'text', text:lines[0]+'\n'+partial}]}}}];
   assert.equal((await open(7, 'here', partial)).status, 409, 'a partial citation cannot borrow a full quotation from a sibling line');
+  const sameClause = {...amended, chunks:receipt.chunks};
+  const citeFile = path => path + '：' + chunks[0].text + ' `' + location(7) + '`';
+  const replyFor = labels => ({...message, data:{...message.data, message:{content:[
+    {type:'text', text:labels.map(path => '- ' + citeFile(path)).join('\n')}
+  ]}}});
+  events = [...calls, ...readPair('same-clause', sameClause, 6), replyFor([receipt.path, sameClause.path])];
+  for (const [path, expected] of [[receipt.path, file], [sameClause.path, secondFile]]) {
+    const selected = await open(7, 'here', citeFile(path).replaceAll('`', ''));
+    assert.equal(selected.status, 200, 'the saved file label distinguishes identical clauses');
+    assert.equal((await selected.json()).absolutePath, expected);
+  }
+  assert.equal((await open(7, 'here', citeFile('其他' + receipt.path))).status,409,'filename substrings are not evidence');
+  events = [...calls, ...readPair('same-clause', sameClause, 6), replyFor([receipt.path])];
+  assert.equal((await open(7, 'here', citeFile(sameClause.path))).status,409,'the clicked file must also be named in the saved answer');
+  events = [...calls, replyFor([sameClause.path])];
+  assert.equal((await open(7, 'here', citeFile(sameClause.path))).status,409,'a lone receipt for another file must not satisfy an explicit label');
+  for (const formatted of [
+    '> ' + citeFile(receipt.path),
+    '| ' + citeFile(receipt.path) + ' |',
+    '| ' + receipt.path + '：' + chunks[0].text + ' | `' + location(7) + '` |',
+    '| ' + citeFile(receipt.path) + ' | ' + citeFile(sameClause.path) + ' |',
+  ]) {
+    events = [...calls, ...readPair('same-clause', sameClause, 6), {...message, data:{...message.data,
+      message:{content:[{type:'text', text:formatted}]}}}];
+    assert.equal((await open(7, 'here', citeFile(receipt.path))).status,200,formatted);
+  }
+  const short = receipt.path + '：60% `' + location(7) + '`';
+  events = [...calls, {...message, data:{...message.data, message:{content:[{type:'text', text:'> '+short}]}}}];
+  assert.equal((await open(7, 'here', short)).status,200,'a unique same-turn locator still works with a short quote');
+  events = [...calls, ...readPair('other-folder', {...receipt, path:'附件/'+receipt.path}, 6), replyFor([receipt.path])];
+  assert.equal((await open(7, 'here', citeFile(receipt.path))).status,409,'same filename in different folders');
+  events = [...calls, ...readPair('old-version', {...receipt, sha256:'f'.repeat(64)}, 6), replyFor([receipt.path])];
+  assert.equal((await open(7, 'here', citeFile(receipt.path))).status,409,'same file in two versions');
   events=[...calls,message];paths=[];
   assert.equal((await open(7)).status,403,'an upload outside the chat workspace must still be associated');
   paths=[file];await writeFile(file,'变更后的文件');
