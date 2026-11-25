@@ -179,7 +179,9 @@ class MediaService:
             self.jobs.record_receipt(claim,{'tool':kind,'http_response_received':True,'request_count':1})
             return (search_values(response,priors,request['count']) if kind=='source_search' else fetch_value(response,source)),None
         if kind=='source_refresh':
-            results=[self.sources.prepare_refresh(self.registry[identifier],self.fetch) for identifier in request['source_ids']]
+            source_ids = dict.fromkeys(request['source_ids'])
+            results = [self.sources.prepare_refresh(self.registry[identifier], self.fetch)
+                       for identifier in source_ids]
             return results,None
         if kind=='export':
             result=prepare_export(self.store,d.MediaRevisionRef.model_validate(request['project_ref']),request['expected_refs'],

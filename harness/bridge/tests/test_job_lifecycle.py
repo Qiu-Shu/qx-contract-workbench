@@ -77,6 +77,38 @@ class JobLifecycle(unittest.TestCase):
             with self.subTest(sent=sent, cancelled=cancelled):
                 check_recover_matches_live_transition(self.workspace, sent, cancelled, expected)
 
+    def test_recovered_refresh_keeps_partial_results_for_repeated_source_ids(self):
+        service = MediaService(self.workspace)
+        request = dict(kind='source_refresh', request_id=str(uuid4()),
+                       source_ids=['national', 'jilin', 'national'], query='fixture')
+        job = service.dispatch('submit', request)
+        service.jobs.claim('interrupted-worker')
+
+        reopened = MediaService(self.workspace)
+        reopened.jobs.recover('interrupted-worker')
+        self.assertEqual(reopened.dispatch('submit', request)['id'], job['id'])
+        fetched = []
+
+        def fixture_fetch(config):
+            fetched.append(config['id'])
+            if config['id'] == 'jilin':
+                raise TimeoutError()
+            return {'title': 'Fixture', 'url': config['url'], 'text': 'Fixture source'}
+
+        reopened.fetch = fixture_fetch
+        asyncio.run(reopened.run_next())
+        result = reopened.jobs.get(job['id'])
+        self.assertEqual(fetched, ['national', 'jilin'])
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual([source['state'] for source in result['output']['sources']], ['fresh', 'error'])
+        self.assertEqual(len(reopened.store.list('source')), 1)
+
+        # The successful source remains available from cache on the next refresh.
+        reopened.dispatch('submit', {**request, 'request_id': str(uuid4())})
+        fetched.clear()
+        asyncio.run(reopened.run_next())
+        self.assertEqual(fetched, ['jilin'])
+
     def test_provider_401_keeps_safe_reason(self):
         check_public_job_error(self.workspace, KnownFailure('PROVIDER_HTTP_401'), '401')
 
