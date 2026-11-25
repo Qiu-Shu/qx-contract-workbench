@@ -120,7 +120,7 @@ def read_case_material(case_id: str, path: str, start: int = 0, limit: int = 6,
     """读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。
     当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。
     """
-    return cases.read_material(case_id, path, start, limit, page, version)
+    return cases.read_material(case_id, path, start, limit, page, version, issue_receipts=True)
 
 
 @mcp.tool()
@@ -136,14 +136,18 @@ def generate_judge_dossier(spec: JudgeDossier, filename: str = '法官背调与�
     """将已整理的公开履职资料、庭审提纲和两张附表排成 Word 草稿。工具本身不执行检索。
 
     先读取 judge-background-dossier 技能，再用实际标题和已整理的本案内容生成。只在完成撰稿时调用。
-    spec 包含必填 title 和 blocks，可选 subtitle。未核实事项标为待核，来源链接、案号保留原文。
+    本案判断用 source_ledger。沿用 read_case_material 的 case_id、片段 read_id 和逐字 quote；
+    当事人口述用 oral，其余未核事项用 pending。来源链接、案号保留原文。
     filename 为简单的 .docx 文件名；同名另存。成功后用 present 展示实际返回的文件。
     """
     from docx_delivery import _publish
     from judge_dossier_renderer import render
+    from judge_dossier_sources import resolve_ledger
 
-    document = render(spec.model_dump(exclude_unset=True))
-    return {'status': 'draft', **_publish(cases.store, filename, document)}
+    ledger = resolve_ledger(cases, spec)
+    document = render(spec.model_dump(exclude_unset=True), source_ledger=ledger)
+    return {'status': 'draft', **_publish(cases.store, filename, document),
+            'case_id': spec.case_id, 'source_ledger': ledger}
 
 
 @mcp.tool()

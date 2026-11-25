@@ -142,3 +142,21 @@ test('both manifests recognize the earlier contract method and match the shipped
   assert.equal(row.sha256,sha(seed));
  }
 });
+
+test('hearing ledger instructions upgrade only the previous shipped text',()=>{
+ const root=path.resolve(__dirname,'..');
+ const previous={
+  'SKILL.md':'28672913842c1fa8bc8aa91e107ed32a7eeaad3743e8c326f774557d58fb21b1',
+  'references/format.md':'d5bcb21a73677bfa45d64e755310b0a1f54c3ce3b1bceee1178f9c4574952553',
+ };
+ for(const dir of ['config','packaging/payload-config']){
+  const spec=JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8'));
+  assert.ok(spec.fileRevision>=3);
+  for(const [file,old] of Object.entries(previous)){
+   const relative='.dsh/skills/judge-background-dossier/'+file;
+   const row=spec.files.find(entry=>entry.path===relative);
+   assert.ok(row.previousSha256.includes(old));
+   assert.equal(row.sha256,sha(fs.readFileSync(path.join(root,'workspace-seed',relative))));
+  }
+ }
+});

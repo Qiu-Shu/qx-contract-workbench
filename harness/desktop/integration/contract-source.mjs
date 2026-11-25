@@ -1,4 +1,5 @@
 import {realpath} from 'node:fs/promises';
+import {DatabaseSync} from 'node:sqlite';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
 import {comparisonError, confinedPath, contractMaterialPolicy, fileHash} from './contract-compare.mjs';
 import {unpackKnowledgeResult} from './knowledge-memory.mjs';
@@ -49,6 +50,57 @@ export async function locateMessageSource(ctx, scope, materialWorkspace, {messag
       (typeof citationContext !== 'string' || citationContext.length > 16000))) throw comparisonError('原文标注无效。');
   const {events} = await ctx.sessionQuery.readSurface(scope.sessionId);
   const {receipt, chunk} = readReceipt(events, messageSeq, location, citationContext);
+  return openReadChunk(scope, materialWorkspace, receipt, chunk);
+}
+
+// A case ledger is a tool result, independent of the surrounding assistant prose.
+export async function locateDossierSource(ctx, scope, materialWorkspace, {callId, row}) {
+  if (typeof callId !== 'string' || !callId || callId.length > 256 || !Number.isSafeInteger(row) || row < 0) {
+    throw comparisonError('请选择提纲中的一项材料依据。');
+  }
+  const {events} = await ctx.sessionQuery.readSurface(scope.sessionId);
+  const calls = new Set(), dossiers = [];
+  for (const event of events) {
+    const message = event.data?.message;
+    if (event.type === 'assistant/message') {
+      for (const block of message?.content || []) {
+        if (block.type === 'tool-call' && block.id === callId && block.name === 'mcp__qx_legal__generate_judge_dossier') {
+          calls.add(event.data.turn + ':' + callId);
+        }
+      }
+    } else if (event.type === 'tool/result' && message) {
+      if (message.toolCallId === callId && calls.has(event.data.turn + ':' + callId)) dossiers.push(unpackKnowledgeResult(message));
+    }
+  }
+  if (dossiers.length !== 1 || dossiers[0]?.status !== 'draft') throw comparisonError('未找到这份提纲的生成记录。', 409);
+  const [dossier] = dossiers;
+  if (!dossier.case_id || dossier.case_id !== scope.binding.project) throw comparisonError('请在该提纲所属案件中核对原文。', 403);
+  const item = dossier.source_ledger?.[row];
+  if (item?.status !== 'material' || !item.read_id || !item.quote?.trim() || !Number.isSafeInteger(item.version) ||
+      !Number.isSafeInteger(item.chunk) || !/^[a-f0-9]{64}$/.test(item.sha256)) throw comparisonError('该项尚无已读取的材料原文。', 409);
+  // The material may have been read in another conversation for this case. Use the
+  // same durable receipt as the Word generator; an assistant's claim cannot create one.
+  const root = await realpath(materialWorkspace || scope.root);
+  let db, chunk;
+  try {
+    const index = await confinedPath(root, '.qx-materials/index.sqlite', {internal:true});
+    db = new DatabaseSync(index.path, {readOnly:true});
+    chunk = db.prepare(`SELECT c.ordinal, c.page, c.location, c.text FROM legal_read_receipts r
+      JOIN legal_material_links l USING(link_id) JOIN legal_material_chunks c USING(link_id,ordinal)
+      WHERE r.read_id=? AND l.case_id=? AND l.path=? AND l.sha256=? AND l.version=? AND c.ordinal=? AND c.location=?`)
+      .get(item.read_id, dossier.case_id, item.path, item.sha256, item.version, item.chunk, item.location);
+  } catch (error) {
+    if (error.status) throw error;
+    throw comparisonError('无法读取该案的材料回执，请重新读取原件后核对。', 409);
+  } finally { db?.close(); }
+  if (!chunk || !chunk.text.includes(item.quote) || (item.page ?? null) !== chunk.page) {
+    throw comparisonError('台账与本案材料的读取记录不符，请重新核对原件。', 409);
+  }
+  const source = await openReadChunk(scope, root, {case_id:dossier.case_id,path:item.path,sha256:item.sha256,chunks:[chunk]}, chunk, item.version);
+  return {...source, quote:item.quote};
+}
+
+async function openReadChunk(scope, materialWorkspace, receipt, chunk, version) {
   if (receipt.case_id && receipt.case_id !== scope.binding.project) throw comparisonError('该引文属于其他案件。', 403);
   const root = await realpath(materialWorkspace || scope.root);
   let file;
@@ -67,13 +119,13 @@ export async function locateMessageSource(ctx, scope, materialWorkspace, {messag
   }
   const hash = await fileHash(file.path);
   const policy = await contractMaterialPolicy(root, scope.binding);
-  if (!policy.allows(file.path, hash)) throw comparisonError('当前案件无法访问这个材料版本。', 403);
+  if (!policy.allows(file.path, hash, version)) throw comparisonError('当前案件无法访问这个材料版本。', 403);
   if (hash !== receipt.sha256) throw comparisonError('原件已变化，旧引文无法定位到当前版本。', 409);
   const context = receipt.chunks.filter(row => Math.abs(row.ordinal - chunk.ordinal) <= 1)
     .map(row => ({text:row.text, paragraph:row.ordinal + 1, selected:row.ordinal === chunk.ordinal}));
   return {
     absolutePath:file.path, text:chunk.text, context,
-    reference:{path:file.key, sha256:hash, paragraph:chunk.ordinal + 1, location, page:chunk.page || null},
+    reference:{path:file.key, sha256:hash, paragraph:chunk.ordinal + 1, location:chunk.location, page:chunk.page || null},
     warnings:receipt.warnings || []
   };
 }

@@ -1,4 +1,36 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import vm from 'node:vm';
+test('completed dossier result lists each judgment and only material rows can request their saved original', async()=>{
+  const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const window={dispatchEvent(){}},document={createElement:()=>({remove(){}}),head:{append(){}},documentElement:{dataset:{qxSessionId:'here'}}};
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children}),
+    useState:initial=>[initial,()=>{}],useRef:()=>({current:null}),useEffect(){},useLayoutEffect(){}};
+  let Card,opened,request;
+  const ctx={slots:{inject:(_slot,fn)=>fn(),register:(spec,View)=>{
+    if(spec.key==='mcp__qx_legal__generate_judge_dossier')Card=View;
+    return ()=>{};
+  }}};
+  vm.runInNewContext(code,{window,document,AbortController,AbortSignal,Event,fetch:async(url,options)=>{
+    request={url,body:JSON.parse(options.body)};
+    return {ok:true,json:async()=>({absolutePath:'real-file',quote:'原文',reference:{paragraph:1}})};
+  }});
+  const dispose=window.qxInstallContractComparison(ctx,React);
+  window.qxContractPreview=(_ctx,session,source)=>{opened=[session,source.absolutePath];};
+  const source_ledger=[{status:'material',judgment:'核对签收',path:'docs/synthetic.pdf',quote:'原文',version:2},
+    {status:'oral',judgment:'口述到场',reason:'仅有陈述'},{status:'pending',judgment:'确认日期',reason:'缺少日期材料'}];
+  const block={content:[{type:'text',text:JSON.stringify({status:'draft',source_ledger})}]};
+  const card=Card({sessionId:'here',callId:'dossier-call',phase:'result',block});
+  const nodes=[];
+  function walk(tree){if(Array.isArray(tree)){tree.forEach(walk);return;}if(!tree||typeof tree!=='object')return;nodes.push(tree);walk(tree.children);}
+  walk(card);
+  assert.deepEqual(nodes.filter(n=>n.type==='strong').map(n=>n.children[0]),['已读材料','当事人口述','待核']);
+  const buttons=nodes.filter(n=>n.type==='button');
+  assert.equal(buttons.length,1);
+  await buttons[0].props.onClick({currentTarget:{}});
+  assert.deepEqual(request,{url:'/api/qx-compare/dossier-source',body:{sessionId:'here',callId:'dossier-call',row:0}});
+  assert.deepEqual(opened,['here','real-file']);
+  assert.equal(Card({sessionId:'here',callId:'failed',phase:'result',block:{...block,isError:true}}).type,'span');
+  dispose();
+});
 test('source navigation keeps the full original path and text line and never opens another session',async()=>{
   let source;try{source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');}catch{}
   assert.ok(source,'comparison client is missing');

@@ -51,7 +51,7 @@ test('switching originals clears the prior comparison partner and prefills only 
    useState:initial=>[phase==='outer'&&initial===null?{scopeKey:'same-scope'}:initial,()=>{}],
    useEffect(){},useRef:()=>({current:0}),
    useSyncExternalStore:(_subscribe,get)=>{current=get();return current;}};
- const ctx={slots:{inject:(_n,fn)=>fn(),register:(_spec,component)=>{entry=component;return()=>{}}}};
+ const ctx={slots:{inject:(_n,fn)=>fn(),register:(spec,component)=>{if(spec.name==='sidebar.right.tab.document.actions')entry=component;return()=>{}}}};
  vm.runInNewContext(source,{window,document,AbortController,AbortSignal,Event,fetch:async()=>{calls++;return {ok:true,json:async()=>({status:'complete',warnings:[],before:{},after:{},changes:[]})}}});
  const dispose=window.qxInstallContractComparison(ctx,React);
  function render(path){
@@ -74,7 +74,7 @@ test('late locate cannot replace a preview selected on the other comparison surf
  const React={createElement:(type,props,...children)=>({type,props:props||{},children}),
    useState:initial=>[phase==='outer'&&initial===null?{scopeKey:'same-scope'}:initial,()=>{}],
    useEffect(){},useRef:()=>({current:0}),useSyncExternalStore:(_subscribe,get)=>get()};
- const ctx={slots:{inject:(_n,fn)=>fn(),register:(_spec,component)=>{entry=component;return()=>{}}}};
+ const ctx={slots:{inject:(_n,fn)=>fn(),register:(spec,component)=>{if(spec.name==='sidebar.right.tab.document.actions')entry=component;return()=>{}}}};
  const fetch=async url=>({ok:true,json:()=>url.endsWith('/locate')?new Promise(resolve=>finishLocate=resolve):result});
  vm.runInNewContext(source,{window,document,AbortController,AbortSignal,Event,fetch,setTimeout});
  const dispose=window.qxInstallContractComparison(ctx,React);window.qxContractPreview=()=>opened++;
@@ -112,7 +112,7 @@ test('one other-file selection compares automatically in the existing preview, r
  const window={dispatchEvent(){}},document={createElement:()=>({remove(){}}),head:{append(){}}};let phase='outer',entry,calls=0;
  const result={status:'complete',equal:true,warnings:[],before:{path:'a.txt'},after:{path:'b.txt'},changes:[],rows:[]};
  const React={createElement:(type,props,...children)=>({type,props:props||{},children}),useState:initial=>[phase==='outer'&&initial===null?{scopeKey:'scope',initialPath:'a.txt'}:initial,()=>{}],useEffect(){},useRef:()=>({current:0}),useSyncExternalStore:(_subscribe,get)=>get()};
- const ctx={slots:{inject:(_n,fn)=>fn(),register:(_spec,component)=>{entry=component;return()=>{}}}};
+ const ctx={slots:{inject:(_n,fn)=>fn(),register:(spec,component)=>{if(spec.name==='sidebar.right.tab.document.actions')entry=component;return()=>{}}}};
  vm.runInNewContext(source,{window,document,AbortController,AbortSignal,Event,fetch:async()=>{calls++;return {ok:true,json:async()=>result}},setTimeout:()=>0});
  const dispose=window.qxInstallContractComparison(ctx,React);
  function render(){phase='outer';const outer=entry({ownerSessionId:'s',absolutePath:'a.txt'}),body=outer.type(outer.props);phase='inner';return body.type(body.props);}

@@ -1,6 +1,6 @@
 {
   "version": "skill-quality-v6",
-  "fileRevision": 2,
+  "fileRevision": 3,
   "sourceBaseline": "Recorded 0.2.9 and 0.2.10 defaults; bounded remedy drafts, cross-source candidates and source-context preservation; future upgrade only",
   "resources": [
     {
@@ -28,6 +28,20 @@
   ],
   "policy": "Replace only known shipped defaults; preserve user edits and exact backups.",
   "files": [
+    {
+      "path": ".dsh/skills/judge-background-dossier/SKILL.md",
+      "previousSha256": [
+        "28672913842c1fa8bc8aa91e107ed32a7eeaad3743e8c326f774557d58fb21b1"
+      ],
+      "sha256": "faecd39bf1ac31f3c4e768ea957287697a539a7b4e7481a7747d16877bab52c3"
+    },
+    {
+      "path": ".dsh/skills/judge-background-dossier/references/format.md",
+      "previousSha256": [
+        "d5bcb21a73677bfa45d64e755310b0a1f54c3ce3b1bceee1178f9c4574952553"
+      ],
+      "sha256": "5f959f70d8081e4634b2be26be876aec06ece31e890922f86e4be24c7c6fae8f"
+    },
     {
       "path": ".dsh/skills/bb-browser/SKILL.md",
       "previousSha256": [

@@ -723,6 +723,14 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
       return()=>{window.qxPrivacy?.dispose();script.remove();};
     },'qunxing: optional upload privacy');
     ctx.effect(()=>{
+      let dispose,stopped=false;
+      const script=document.createElement('script');script.src='/api/qx-privacy/realname-client.js';
+      script.onload=()=>{if(!stopped)dispose=window.qxInstallRealnameExport(ctx,React);};
+      script.onerror=()=>console.warn('实名副本功能暂未加载，请刷新工作台后重试。');
+      document.head.append(script);
+      return()=>{stopped=true;dispose?.();script.remove();};
+    },'qunxing: real-name Word export');
+    ctx.effect(()=>{
       let dispose,stopped=false;const script=document.createElement('script');script.src='/api/qx-content-watch/client.js';
       script.onload=()=>{if(!stopped&&typeof window.qxInstallContentWatch==='function')dispose=window.qxInstallContentWatch(ctx,React);};
       script.onerror=()=>console.warn('拓客内容暂未加载，请刷新工作台后重试。');

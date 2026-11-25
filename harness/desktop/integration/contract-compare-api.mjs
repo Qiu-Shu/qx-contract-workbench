@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {readFile,realpath} from 'node:fs/promises';
 import {compareContracts,resolveContractReference,prepareContractAnalysis,confinedPath,comparisonError,indexedContractPaths,contractMaterialPolicy} from './contract-compare.mjs';
-import {locateMessageSource} from './contract-source.mjs';
+import {locateDossierSource,locateMessageSource} from './contract-source.mjs';
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 export function installContractComparison(ctx, {materialWorkspace} = {}){
   async function scope(sessionId){
@@ -34,6 +34,7 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
     else if(action==='analysis-draft')result=await prepareContractAnalysis(current,args);
     else if(action==='locate')result=await resolveContractReference(current,args.reference);
     else if(action==='message-source')result=await locateMessageSource(ctx,current,materialWorkspace,args);
+    else if(action==='dossier-source')result=await locateDossierSource(ctx,current,materialWorkspace,args);
     else{
       const directory=await confinedPath(current.root,args.path||'',{directory:true});
       result=await ctx.workspaceFiles.list(current.fileScope,directory.path);
@@ -51,7 +52,7 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
     if((await scope(args.sessionId)).scopeKey!==current.scopeKey)throw Object.assign(comparisonError('工作区、案件或材料归属已变化，请重新选择合同',409),{code:'SCOPE_CHANGED'});
     return result;
   }
-  for(const action of ['context','list','compare','locate','analysis-draft','message-source'])ctx.connection.fetch.register({path:'/api/qx-compare/'+action,methods:['POST'],requestBody:'buffered',fetch:async request=>{
+  for(const action of ['context','list','compare','locate','analysis-draft','message-source','dossier-source'])ctx.connection.fetch.register({path:'/api/qx-compare/'+action,methods:['POST'],requestBody:'buffered',fetch:async request=>{
     try{
       const expected=new URL(request.url);if(request.headers.get('host'))expected.host=request.headers.get('host');
       if(request.headers.get('x-qx-compare')!=='1'||request.headers.get('origin')&&request.headers.get('origin')!==expected.origin)throw comparisonError('请从当前工作台操作',403);

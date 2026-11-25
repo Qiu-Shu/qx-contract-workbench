@@ -1,5 +1,6 @@
 """MCP stdio bridge; use the existing project Python runtime."""
 import argparse
+import hashlib
 from pathlib import Path
 import json
 import os
@@ -114,7 +115,8 @@ def write_word_draft(filename:str,title:str,content:str)->dict:
         if temporary is not None and temporary.exists():
             store.safe(temporary).unlink()
     return {'path':str(target),'relative_path':target.relative_to(store.root).as_posix(),
-            'bytes':target.stat().st_size,'status':'draft','notice':'已生成Word草稿，请核对事实、引文与金额。'}
+            'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),
+            'status':'draft','notice':'已生成Word草稿，请核对事实、引文与金额。'}
 
 
 @mcp.tool()

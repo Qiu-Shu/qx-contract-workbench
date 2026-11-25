@@ -48,6 +48,9 @@ class CaseStore(MaterialStore):
                 CREATE TABLE IF NOT EXISTS legal_material_chunks(
                     link_id TEXT NOT NULL,ordinal INTEGER NOT NULL,page INTEGER,
                     location TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(link_id,ordinal));
+                CREATE TABLE IF NOT EXISTS legal_read_receipts(
+                    link_id TEXT NOT NULL,ordinal INTEGER NOT NULL,read_id TEXT NOT NULL UNIQUE,
+                    PRIMARY KEY(link_id,ordinal));
             ''')
 
     @staticmethod
@@ -349,7 +352,7 @@ class CaseStore(MaterialStore):
                 raise ValueError('本案件不存在这条笔记。')
             return self._note(row, start, limit)
 
-    def read_material(self, case_id, path, start=0, limit=6, page=None, version=None):
+    def read_material(self, case_id, path, start=0, limit=6, page=None, version=None, *, issue_receipts=False):
         start, limit = window(start, limit, 12)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -376,7 +379,22 @@ class CaseStore(MaterialStore):
         if result['sha256'] != link['sha256'] or status['changed'] or status['missing']:
             return {'case_id': case_id, 'path': link['path'], 'chunks': [], 'next_start': None,
                     'warnings': status['warnings'] or ['读取期间材料版本变化，请重新关联和读取。'], 'material': status}
-        return {'case_id': case_id, 'material_version': link['version'], **result}
+        result.update(case_id=case_id, material_version=link['version'])
+        if not issue_receipts or not result['chunks']:
+            return result
+        # Internal analyses may inspect extra paragraphs. Only the interactive
+        # reader requests handles for the exact snapshot text returned to it.
+        with self.db() as db:
+            for chunk in result['chunks']:
+                receipt = db.execute('INSERT INTO legal_read_receipts SELECT link_id,ordinal,? '
+                           'FROM legal_material_chunks WHERE link_id=? AND ordinal=? AND location=? '
+                           'AND page IS ? AND text=? ON CONFLICT(link_id,ordinal) DO UPDATE '
+                           'SET read_id=legal_read_receipts.read_id RETURNING read_id',
+                           (str(uuid4()), link['link_id'], chunk['ordinal'], chunk['location'],
+                            chunk['page'], chunk['text'])).fetchone()
+                if receipt:
+                    chunk['read_id'] = receipt['read_id']
+        return result
 
     def search(self, case_id, query, offset=0, limit=10):
         if not query.strip():

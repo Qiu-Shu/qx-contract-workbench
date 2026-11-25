@@ -186,7 +186,7 @@ window.qxInstallBusiness=function(ctx,React){
   function ContractComparison(props){
     const [ready,setReady]=React.useState(Boolean(window.qxComparisonPanel));
     React.useEffect(()=>{const update=()=>setReady(Boolean(window.qxComparisonPanel));window.addEventListener('qx-comparison-ready',update);update();return()=>window.removeEventListener('qx-comparison-ready',update)},[]);
-    const View=props.messageSeq===undefined?window.qxComparisonPanel:window.qxContractSourceReply;
+    const View=props.dossier?window.qxDossierCard:props.messageSeq===undefined?window.qxComparisonPanel:window.qxContractSourceReply;
     return ready&&View?h(View,props):props.children||null;
   }
   function FlowDock({session,input,inputActions}){
@@ -250,6 +250,27 @@ window.qxInstallBusiness=function(ctx,React){
       notice&&h('p',{role:'status',className:'qx-business-error'},notice));
   }
   function Reply(props){
+    const turn=props.node?.location?.turn, data=props.node?.data;
+    const closing=turn?.data?.get('turn-tail')?.closing?.finalNode;
+    const original=h(ReplyContent,props);
+    if(props.groupPart==='reasoning'||turn?.status!=='closed'||!closing||closing.seq!==data?.finalNode?.seq)return original;
+    const callIds=turn.steps.flatMap(step=>(step.data.get('assistant-step')?.blocks||[])
+      .filter(block=>block.kind==='tool-call'&&block.name==='mcp__qx_legal__generate_judge_dossier')
+      .map(block=>block.callId));
+    return callIds.length?h(React.Fragment,null,original,h(DossierResults,{...props,callIds,turnNumber:turn.turn})):original;
+  }
+  function DossierResults({useChat,useSession,callIds,turnNumber}){
+    const id=useSession(session=>session.sessionId||session.id),nodes=useChat(snapshot=>snapshot.nodes);
+    const rows=[];
+    for(const node of nodes.values()){
+      const result=node.kind==='tool-call'&&node.location?.turn?.turn===turnNumber&&node.data.root;
+      if(result?.kind==='tool-result'&&result.name==='mcp__qx_legal__generate_judge_dossier'&&!result.isError&&callIds.includes(result.callId)){
+        rows.push(h(ContractComparison,{key:result.callId,dossier:true,sessionId:id,callId:result.callId,block:result,phase:'result',reply:true}));
+      }
+    }
+    return rows;
+  }
+  function ReplyContent(props){
     const id=props.useSession(session=>session.sessionId||session.id),data=useBusiness(),[notice,setNotice]=React.useState('');
     const blocks=props.node?.data?.blocks||[],text=blocks.filter(block=>block.kind==='text').map(block=>block.text).join('');
     const final=props.node?.data?.finalNode;

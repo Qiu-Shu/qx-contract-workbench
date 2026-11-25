@@ -4,11 +4,13 @@ import {attachmentPreviewPath,installContractComparison} from './attachment-prev
 import {installWorkflows} from './business-workflows.mjs';
 import {installKnowledge} from './knowledge-api.mjs';
 import {createKnowledgeModel} from './knowledge-model.mjs';
+import {realnameScope} from './realname-scope.mjs';
 export const name='qunxing-desktop-session';
 export const inject=['connection','attachments','sessions','systemPrompt','sessionQuery','tools','llm','workspaceFiles','workingDirectory'];
 export function apply(ctx, config = {}){
   const materialWorkspace = config.workspace || (process.env.QX_INSTALL_DATA && join(process.env.QX_INSTALL_DATA,'workspace'));
   installContractComparison(ctx, {materialWorkspace});
+  ctx.on('qx/privacy/realname-scope',args=>realnameScope(ctx,materialWorkspace||args.workspace,args));
   const workflows=installWorkflows(ctx);
   installKnowledge(ctx,{model:createKnowledgeModel(ctx),inheritFrom:session=>{
     const flow=workflows.get(session);return flow?.handoffConfirmedAt?flow.sourceSessionId:null;

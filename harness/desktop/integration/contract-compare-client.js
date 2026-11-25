@@ -120,20 +120,68 @@ window.qxInstallContractComparison=function(ctx,React){
     return h('div',{className:'qx-compare-picker'},h('label',null,label,h('select',{'aria-label':label,disabled:disabled||!files,value:'',onChange:event=>{const entry=files.entries[Number(event.target.value)];if(!entry)return;const path=entry.path||[folder,entry.name].filter(Boolean).join('/');entry.type==='directory'?setFolder(path):onChange(path);}},h('option',{value:''},files?'选择文件或进入文件夹':'正在读取文件…'),files?.entries.map((entry,i)=>h('option',{key:entry.path||entry.name,value:i},(entry.type==='directory'?'文件夹：':entry.indexed?'已解析：':'')+entry.name+(entry.indexed?' · '+entry.path.split('/').slice(-2,-1)[0]:''))))),folder&&h('button',{type:'button',disabled,onClick:()=>setFolder(folder.split('/').slice(0,-1).join('/'))},'返回上层'),h('p',null,value||'尚未选择'),error&&h('p',{role:'alert'},error),files?.truncated&&h('p',null,'文件较多，请从具体子文件夹选择。'));
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
-  function SourceExcerpt({source, sectionRef, onReturn}) {
+  function SourceExcerpt({source, sectionRef, onReturn, returnLabel='返回回答中的引文'}) {
     const evidence=h(React.Fragment,null,!onReturn&&h('p',null,source.reference.path),
       source.context.map(row=>h(row.selected?'mark':'p',{key:row.paragraph},row.text)),
       h('p',{className:'qx-compare-muted'},'原件 SHA-256：'+source.reference.sha256),
-      !source.reference.page&&!source.reference.line&&h('p',null,'来源段落：'+source.reference.location+'。Word 页码随排版变化，请在右侧原件中核对。'));
+      !source.reference.page&&!source.reference.line&&h('p',null,'来源位置：'+source.reference.location+
+        (source.reference.location?.startsWith('word/document.xml:')?'。Word 页码随排版变化，请在右侧原件中核对。':'')));
     const wordParagraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(source.reference.location || '');
     const title=h('h3',null,'原文回看 · '+(wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference)));
     return h('section',{className:'qx-compare-source',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置'},
-      onReturn?h('div',{className:'qx-source-header'},title,h('button',{type:'button',onClick:onReturn},'返回回答中的引文')):title,
-      onReturn?h(React.Fragment,null,h('p',{className:'qx-source-file',title:source.reference.path},source.reference.path.split(/[\\/]/).pop()),h('mark',null,source.text),
+      onReturn?h('div',{className:'qx-source-header'},title,h('button',{type:'button',onClick:onReturn},returnLabel)):title,
+      onReturn?h(React.Fragment,null,h('p',{className:'qx-source-file',title:source.reference.path},source.reference.path.split(/[\\/]/).pop()),h('mark',null,source.quote||source.text),
         h('details',null,h('summary',null,'查看上下文与文件信息'),h('p',null,source.reference.path),evidence)):evidence);
   }
 
   let lastSourceRequest = 0;
+  function DossierCard({sessionId,callId,block,phase,inspect,reply=false}) {
+    const [busy,setBusy]=React.useState(null),[source,setSource]=React.useState(null),[error,setError]=React.useState('');
+    const section=React.useRef(null),trigger=React.useRef(null),ticket=React.useRef(0);
+    React.useEffect(()=>{
+      function clear(){
+        if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();
+        ticket.current=0;setBusy(null);setSource(null);setError('');
+      }
+      window.addEventListener('qx-knowledge-binding-changed',clear);
+      return ()=>{window.removeEventListener('qx-knowledge-binding-changed',clear);if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;};
+    },[sessionId,callId]);
+    React.useLayoutEffect(()=>{if(source||error)section.current?.focus();},[source,error]);
+    let receipt;
+    if(phase==='result'&&!block.isError){
+      try {
+        receipt=JSON.parse(block.content.filter(part=>part.type==='text').map(part=>part.text).join('\n'));
+      } catch { /* Older receipts have no ledger. */ }
+    }
+    if(!Array.isArray(receipt?.source_ledger)||!receipt.source_ledger.length||receipt.status!=='draft'){
+      if(reply)return null;
+      const label=phase!=='result'?'正在生成开庭提纲…':block.isError?'开庭提纲生成失败':'已生成开庭提纲';
+      return inspect?h('button',{type:'button',onClick:inspect},label):h('span',null,label);
+    }
+    async function open(event,row) {
+      const stamp=++lastSourceRequest;ticket.current=stamp;trigger.current=event.currentTarget;
+      setBusy(row);setSource(null);setError('');window.qxContractPreview.cancel?.();
+      const active=()=>ticket.current===stamp&&stamp===lastSourceRequest&&document.documentElement.dataset.qxSessionId===sessionId;
+      try{
+        const value=await api('dossier-source',{sessionId,callId,row});
+        if(active()){window.qxContractPreview(ctx,sessionId,value);setSource(value);}
+      }catch(e){if(active())setError(e.message);}
+      finally{if(ticket.current===stamp)setBusy(null);}
+    }
+    function back(){setSource(null);setError('');trigger.current?.focus();}
+    return h('section',{className:'qx-dossier-ledger qx-contract-reply','aria-label':'开庭提纲判断依据'},
+      h('h3',null,'开庭提纲 · 判断依据'),
+      h('ol',null,receipt.source_ledger.map((item,row)=>{
+        const material=item.status==='material',state=material?'已读材料':item.status==='oral'?'当事人口述':'待核';
+        return h('li',{key:row},h('p',null,h('strong',{className:material?'':'qx-dossier-unverified'},state),'　',item.judgment),
+          material?h(React.Fragment,null,h('p',{className:'qx-dossier-quote'},'“'+item.quote+'”'),
+            h('div',{className:'qx-reply-sources'},h('span',null,item.path.split(/[\\/]/).pop()+' · 版本 '+item.version),
+              h('button',{type:'button',onClick:event=>open(event,row),'aria-label':'查看第 '+(row+1)+' 项原文','aria-busy':busy===row},busy===row?'正在核对…':'查看原文'))):
+            item.reason&&h('p',{className:'qx-dossier-note'},item.reason));
+      })),
+      source&&h(SourceExcerpt,{source,sectionRef:section,onReturn:back,returnLabel:'返回判断依据'}),
+      error&&h('p',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},'返回判断依据')));
+  }
   function MessageSourceReply({sessionId, messageSeq, text, children}) {
     const body=React.useRef(null), section=React.useRef(null), trigger=React.useRef(null), ticket=React.useRef(0);
     const [source,setSource]=React.useState(null),[error,setError]=React.useState('');
@@ -304,10 +352,20 @@ window.qxInstallContractComparison=function(ctx,React){
     name:'sidebar.right.tab.document.actions',id:'qx-contract-compare',order:20,
     inject:sessionId=>({ownerSessionId:sessionId})
   },PreviewEntry));
+  const disposeDossier=ctx.slots.inject('tool.call.toolview',()=>ctx.slots.register({
+    name:'tool.call.toolview',key:'mcp__qx_legal__generate_judge_dossier',inject:sessionId=>({sessionId})
+  },DossierCard));
   window.qxContractSourceReply=MessageSourceReply;
+  window.qxDossierCard=DossierCard;
   window.qxComparisonPanel=Panel;window.dispatchEvent(new Event('qx-comparison-ready'));
 
   const style=document.createElement('style');style.textContent=`
+  .qx-dossier-ledger{color:var(--dsw-alias-label-primary,#29251f);font:14px/1.65 system-ui,sans-serif;overflow-wrap:anywhere;min-width:0}
+  .qx-dossier-ledger h3{font-size:1em;margin:8px 0}.qx-dossier-ledger ol{list-style:none;padding:0;margin:0}
+  .qx-dossier-ledger li{padding:8px 0;border-top:1px solid var(--dsw-alias-border-default,#d8d2c8)}
+  .qx-dossier-ledger p{margin:2px 0}.qx-dossier-ledger .qx-reply-sources{margin:4px 0;justify-content:space-between}
+  .qx-dossier-quote,.qx-dossier-note,.qx-dossier-ledger .qx-reply-sources>span{font-size:13px;color:var(--dsw-alias-label-secondary,#60594d)}
+  .qx-dossier-unverified{color:var(--dsw-alias-label-primary,#544129);text-decoration:underline dotted;text-underline-offset:3px}
   [data-document-preview] div:has(> [data-slot="sidebar.right.tab.document.actions"] .qx-compare-preview.qx-compare-open){flex-wrap:wrap;height:auto;min-height:38px;align-items:flex-start}
   .qx-compare-preview.qx-compare-open{flex-basis:100%;width:100%}.qx-compare-preview>button{white-space:nowrap}.qx-compare-preview:not(.qx-compare-open){flex:none;margin-bottom:0}
   .qx-compare{margin:0 0 8px;font:13px/1.7 var(--dsw-font,'Microsoft YaHei',system-ui,sans-serif);color:var(--dsw-alias-label-primary,#29251f)}.qx-compare *{box-sizing:border-box}
@@ -342,5 +400,5 @@ window.qxInstallContractComparison=function(ctx,React){
   @media(max-width:620px){.qx-compare-pickers,.qx-compare-versions{grid-template-columns:1fr;gap:8px}.qx-compare-cell+.qx-compare-cell{border-left:0;border-top:1px dashed #ded9cf}.qx-compare-cell::before{content:attr(data-side);display:block;font-size:12px;color:#665e51}.qx-compare-cell,.qx-compare-document-heads>div{padding:10px}}
 
   `;document.head.append(style);
-  return()=>{controller.abort();state.dispose();if(window.qxComparisonPanel===Panel)delete window.qxComparisonPanel;if(window.qxContractSourceReply===MessageSourceReply)delete window.qxContractSourceReply;window.qxContractPreview.cancel?.();dispose();style.remove();};
+  return()=>{controller.abort();state.dispose();if(window.qxComparisonPanel===Panel)delete window.qxComparisonPanel;if(window.qxDossierCard===DossierCard)delete window.qxDossierCard;if(window.qxContractSourceReply===MessageSourceReply)delete window.qxContractSourceReply;window.qxContractPreview.cancel?.();disposeDossier();dispose();style.remove();};
 };

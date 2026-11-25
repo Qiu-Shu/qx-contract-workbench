@@ -3,6 +3,7 @@
   "transport": "real MCP stdio",
   "model_requests": 0,
   "tools": [
+    "calculate_calendar_date",
     "get_workflow",
     "list_cases",
     "create_case",
@@ -13,13 +14,23 @@
     "read_case_note",
     "read_case_material",
     "search_case_materials",
+    "generate_judge_dossier",
     "export_case",
     "start_hearing",
     "get_hearing",
     "list_hearings",
     "read_hearing_turn",
     "record_hearing_turn",
-    "get_hearing_role_context"
+    "get_hearing_role_context",
+    "ground_case_extractions",
+    "save_evidence_analysis",
+    "generate_litigation_document",
+    "save_employment_review",
+    "calculate_employment_amount",
+    "build_source_bound_litigation",
+    "assess_employment_terms",
+    "assess_employment_termination",
+    "save_source_bound_register"
   ],
   "checks": [
     "four sourced natural-language methods through MCP",
