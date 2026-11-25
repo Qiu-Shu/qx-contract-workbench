@@ -156,9 +156,25 @@ class CaseStore(MaterialStore):
         with self.db() as db:
             return self._materials(db, case_id, include_history)
 
-    def _citations(self, db, case_id, citations):
+    def _citation_link(self, db, case_id, citation):
+        latest = self._linked(db, case_id, citation['path'])
+        pins = {key: citation[key] for key in ('version', 'link_id', 'sha256') if key in citation}
+        if any(type(value) is not type(latest[key]) for key, value in pins.items()):
+            return None
+        if all(value == latest[key] for key, value in pins.items()):
+            return latest
+        if 'version' in pins and not 1 <= pins['version'] < 2**63:
+            return None
+        # Only the three identity columns above may enter the query.
+        conditions = ' AND '.join(key + '=?' for key in pins)
+        return db.execute('SELECT * FROM legal_material_links WHERE case_id=? AND path=? AND '
+                          + conditions + ' ORDER BY version DESC LIMIT 1',
+                          (case_id, latest['path'], *pins.values())).fetchone()
+
+    def _citations(self, db, case_id, citations, *, archive=False):
         self._case(db, case_id)
         results, warnings = [], []
+        archived_links = set()
         if citations is not None and not isinstance(citations, (list, tuple)):
             citations = [citations]
         for index, citation in enumerate(citations or [], 1):
@@ -171,37 +187,49 @@ class CaseStore(MaterialStore):
             if not isinstance(item.get('path'), str) or not item['path'].strip():
                 item['status'] = 'unverified';results.append(item)
                 warnings.append(f'引文{index}缺少材料路径，已保留待核。');continue
-            link = self._linked(db, case_id, item['path'])
-            expected = item.get('sha256', link['sha256'])
-            if isinstance(expected, str) and expected != link['sha256']:
-                historical = db.execute('SELECT * FROM legal_material_links WHERE case_id=? AND path=? AND sha256=? ORDER BY version DESC LIMIT 1',
-                                        (case_id, link['path'], expected)).fetchone()
-                if historical is not None:
-                    link = dict(historical)
+            link = self._citation_link(db, case_id, item)
+            if link is None:
+                item['status'] = 'unverified'
+                results.append(item)
+                warnings.append(f'引文{index}：指定来源标识与已关联材料版本不符，正文已保留待核。')
+                continue
             current = self._material_status(link)
-            item.update(path=link['path'], link_id=link['link_id'], version=link['version'])
-            item['sha256'] = expected
-            if expected != link['sha256'] or current['changed'] or current['missing']:
+            item.update(path=link['path'], link_id=link['link_id'], version=link['version'], sha256=link['sha256'])
+            if current['changed'] or current['missing']:
                 issues.append('来源版本已变化或不可读取')
             material = db.execute('SELECT * FROM materials WHERE path=?', (link['path'],)).fetchone()
             if not material or material['sha256'] != link['sha256'] or material['status'] not in ('ready', 'partial'):
                 issues.append('该版本尚未解析')
             quote = item.get('quote', item.get('exact_quote'))
-            rows = db.execute('SELECT ordinal,text FROM chunks WHERE path=? ORDER BY ordinal', (link['path'],))
-            matched = False
+            ordinal = item.get('chunk')
+            if issues or not isinstance(quote, str) or not quote:
+                rows = ()
+            elif ordinal is None:
+                rows = db.execute('SELECT ordinal,text FROM chunks WHERE path=? AND instr(text,?)>0',
+                                  (link['path'], quote))
+            elif type(ordinal) is int and 0 <= ordinal < 2**63:
+                rows = db.execute('SELECT ordinal,text FROM chunks WHERE path=? AND ordinal=? AND instr(text,?)>0',
+                                  (link['path'], ordinal, quote))
+            else:
+                rows = ()
+            matches = []
             for chunk in rows:
-                if item.get('chunk') is not None and item['chunk'] != chunk['ordinal']:
-                    continue
                 text = chunk['text']
-                if isinstance(quote, str) and quote:
-                    if 'start' in item or 'end' in item:
-                        start, end = item.get('start'), item.get('end')
-                        matched = type(start) is int and type(end) is int and 0 <= start < end <= len(text) and text[start:end] == quote
-                    else:
-                        matched = quote in text
-                if matched:
-                    item['chunk'] = chunk['ordinal'];break
-            if not matched:
+                if 'start' in item or 'end' in item:
+                    start, end = item.get('start'), item.get('end')
+                    if not (type(start) is int and type(end) is int and 0 <= start < end <= len(text) and text[start:end] == quote):
+                        continue
+                matches.append(chunk['ordinal'])
+                if len(matches) == 2:
+                    break
+            if len(matches) == 1:
+                item['chunk'] = matches[0]
+                if archive and link['link_id'] not in archived_links:
+                    self._capture_material(db, link)
+                    archived_links.add(link['link_id'])
+            elif matches:
+                issues.append('逐字引文出现在多个片段，请指定片段号')
+            elif not issues:
                 issues.append('逐字引文或片段位置未匹配')
             item['status'] = 'unverified' if issues else 'matched'
             results.append(item)
@@ -210,6 +238,7 @@ class CaseStore(MaterialStore):
 
     def validate_citations(self, case_id, citations):
         with self.db() as db:
+            db.execute('BEGIN')
             values, warnings = self._citations(db, case_id, citations)
             return {'citations': values, 'warnings': warnings}
 
@@ -256,7 +285,7 @@ class CaseStore(MaterialStore):
                         'reason': 'correction_kind_mismatch' if old['kind'] != kind else 'correction_conflict',
                         'message': '更正须沿用原类别，客户回复和内部底稿分别新增。' if old['kind'] != kind else '原记录已有更正，请回读当前记录后再续接更正。',
                         'unsaved_note': {**json.loads(request), 'request_id': request_id}}
-        values, warnings = self._citations(db, case_id, citations)
+        values, warnings = self._citations(db, case_id, citations, archive=True)
         identifier = str(uuid4())
         db.execute('INSERT INTO legal_notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                    (identifier, case_id, kind, content, source, supersedes, encoded(values), encoded(warnings),

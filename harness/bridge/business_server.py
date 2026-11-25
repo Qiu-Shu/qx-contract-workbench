@@ -91,7 +91,8 @@ def record_case_note(case_id: str, kind: str, content: str, source: str = '',
     """追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。
 
     content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。
-    citations每项path、quote，可选sha256、chunk；程序核对原文，不要让模型计算字符偏移。
+    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。
+    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。
     未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。
     """
     return cases.add_note(case_id, kind, content, source, supersedes, citations, request_id)
