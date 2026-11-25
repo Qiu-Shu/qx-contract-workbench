@@ -88,7 +88,25 @@ function qxReplyCitations(root) {
     const paragraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(location);
     const page=/^page:(\d+):/.exec(location);
     const label=paragraph?'核对第 '+paragraph[1]+' 段原文':page?'核对第 '+page[1]+' 页原文':'核对原文片段';
-    citations.push({el,location,label});
+    const cell=el.closest?.('td,th'), row=el.closest?.('tr');
+    // A locator-only table cell often points to the quote in its neighbour.
+    const block=cell && cell.textContent.trim()!==location ? cell : row || el.closest?.('p,li,blockquote');
+    citations.push({el,location,label,block});
+  }
+  const previous=new Map();
+  for(const item of citations){
+    const {block,el,location}=item;
+    let context=block?.textContent || location;
+    if(block && context.indexOf(location)!==context.lastIndexOf(location)){
+      // Markdown soft line breaks can put two quoted clauses in a single paragraph.
+      const range=el.ownerDocument.createRange();
+      range.selectNodeContents(block);
+      if(previous.has(block))range.setStartAfter(previous.get(block));
+      range.setEndAfter(el);
+      context=range.toString();
+    }
+    if(block)previous.set(block,el);
+    item.citationContext=context.length<=4096?context:location;
   }
   return citations;
 }
@@ -103,14 +121,15 @@ window.qxInstallContractComparison=function(ctx,React){
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
   function SourceExcerpt({source, sectionRef, onReturn}) {
-    const evidence=h(React.Fragment,null,h('p',null,source.reference.path),
+    const evidence=h(React.Fragment,null,!onReturn&&h('p',null,source.reference.path),
       source.context.map(row=>h(row.selected?'mark':'p',{key:row.paragraph},row.text)),
       h('p',{className:'qx-compare-muted'},'原件 SHA-256：'+source.reference.sha256),
       !source.reference.page&&!source.reference.line&&h('p',null,'来源段落：'+source.reference.location+'。Word 页码随排版变化，请在右侧原件中核对。'));
     const title=h('h3',null,'原文回看 · '+location(source.reference));
     return h('section',{className:'qx-compare-source',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置'},
       onReturn?h('div',{className:'qx-source-header'},title,h('button',{type:'button',onClick:onReturn},'返回回答中的引文')):title,
-      onReturn?h(React.Fragment,null,h('mark',null,source.text),h('details',null,h('summary',null,'查看上下文与文件信息'),evidence)):evidence);
+      onReturn?h(React.Fragment,null,h('p',{className:'qx-source-file',title:source.reference.path},source.reference.path.split(/[\\/]/).pop()),h('mark',null,source.text),
+        h('details',null,h('summary',null,'查看上下文与文件信息'),h('p',null,source.reference.path),evidence)):evidence);
   }
 
   let lastSourceRequest = 0;
@@ -123,14 +142,24 @@ window.qxInstallContractComparison=function(ctx,React){
       const root=body.current, marked=new Set();
       function mark() {
         const unique=new Map();
-        for(const {el,location,label} of qxReplyCitations(root)){
+        for(const {el,location,label,citationContext} of qxReplyCitations(root)){
           el.dataset.qxSourceLabel=label;
           el.setAttribute('role','button');el.tabIndex=0;el.setAttribute('aria-label',label);
           marked.add(el);
-          unique.set(location,label);
+          const key=JSON.stringify([location,citationContext]);
+          unique.set(key,{key,location,label,citationContext});
         }
-        const next=Array.from(unique,([location,label])=>({location,label}));
-        setLinks(previous=>previous.length===next.length && previous.every((link,i)=>link.location===next[i].location)?previous:next);
+        const next=Array.from(unique.values());
+        const labels=new Set(), repeated=new Set();
+        for(const link of next){
+          if(labels.has(link.label))repeated.add(link.label);
+          labels.add(link.label);
+        }
+        for(const link of next){
+          const excerpt=link.citationContext.replace(link.location,'').trim();
+          if(repeated.has(link.label)&&excerpt)link.label+=' · '+excerpt.slice(0,50);
+        }
+        setLinks(previous=>previous.length===next.length && previous.every((link,i)=>link.key===next[i].key)?previous:next);
       }
       mark();
       const observer=new MutationObserver(mark);observer.observe(root,{childList:true,subtree:true,characterData:true});
@@ -147,17 +176,18 @@ window.qxInstallContractComparison=function(ctx,React){
       const el=event.target.closest?.('code[data-qx-source-label]');
       if(!el||!body.current?.contains(el))return;
       event.preventDefault();event.stopPropagation();
-      open(el,el.textContent);
+      const citation=qxReplyCitations(body.current).find(item=>item.el===el);
+      if(citation)open(el,citation);
     }
-    async function open(el,location) {
+    async function open(el,{location,citationContext}) {
       const current=++lastSourceRequest;
       trigger.current=el;ticket.current=current;setSource(null);setError('');
       window.qxContractPreview.cancel?.();
       const active=()=>ticket.current===current&&lastSourceRequest===current&&document.documentElement.dataset.qxSessionId===sessionId;
       try{
-        const value=await api('message-source',{sessionId,messageSeq,location});
+        const value=await api('message-source',{sessionId,messageSeq,location,citationContext});
         if(!active())return;
-        setSource(value);
+        setSource({...value,citationKey:JSON.stringify([location,citationContext])});
         window.qxContractPreview(ctx,sessionId,value);
       }catch(e){if(active())setError(e.message);}
     }
@@ -169,7 +199,8 @@ window.qxInstallContractComparison=function(ctx,React){
       h('div',{ref:body,onClick:openInline,onKeyDown:openInline},children),
       links.length>0&&h('nav',{className:'qx-reply-sources','aria-label':'本条回答的原文'},
         h('strong',null,'核对原文'),
-        links.map(link=>h('button',{key:link.location,type:'button',onClick:event=>open(event.currentTarget,link.location)},link.label))),
+        links.map(link=>h('button',{key:link.key,type:'button',title:link.citationContext.replace(link.location,'').trim()||link.label,
+          'aria-pressed':source?.citationKey===link.key,onClick:event=>open(event.currentTarget,link)},link.label))),
       source&&h(SourceExcerpt,{source,sectionRef:section,onReturn:back}),
       error&&h('div',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},'返回引文')));
   }
@@ -283,7 +314,13 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-compare button{cursor:pointer}.qx-compare button:hover:enabled{background:var(--surface-hover,#ece9e3)}.qx-compare button:disabled{opacity:.55;cursor:default}.qx-compare :focus-visible{outline:2px solid #967943;outline-offset:2px}
   .qx-compare .qx-compare-filters button[aria-pressed=true],.qx-compare .qx-compare-primary{background:#eee4d2;color:#4e371d;border-color:#a58a5c}
   .qx-reply-sources{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 4px}
-  .qx-reply-sources strong{font-size:13px}.qx-reply-sources button{font:inherit;font-size:13px;line-height:1.4;min-height:30px;padding:4px 9px;cursor:pointer;border-radius:6px;border:1px solid var(--border-color,#b7aa94);color:inherit;background:var(--dsw-alias-bg-base,#fff);scroll-margin-block-start:16px}.qx-reply-sources button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+  .qx-reply-sources strong{font-size:13px;color:var(--dsw-alias-label-secondary,#665e51)}
+  .qx-reply-sources button,.qx-source-header button{font:inherit;font-size:13px;line-height:1.45;min-height:36px;max-width:100%;padding:6px 11px;cursor:pointer;border-radius:6px;overflow-wrap:anywhere;border:1px solid var(--border-color,#c7bca9);color:inherit;background:var(--dsw-alias-bg-base,#fff);scroll-margin-block:16px}
+  .qx-reply-sources button:hover,.qx-source-header button:hover{background:var(--surface-hover,#ece9e3)}
+  .qx-reply-sources button[aria-pressed=true]{background:#57482f;color:white;border-color:#57482f;font-weight:600}
+  .qx-reply-sources button:focus-visible,.qx-source-header button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+  .qx-contract-reply .qx-source-file{margin:4px 0 8px;color:var(--dsw-alias-label-secondary,#665e51);font:500 13px/1.5 system-ui,sans-serif}
+  @media(pointer:coarse){.qx-reply-sources button,.qx-source-header button{min-height:44px}}
   .qx-contract-reply .qx-source-header{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.qx-contract-reply .qx-source-header h3{margin:0}.qx-contract-reply .qx-compare-source details{margin-top:6px;overflow-wrap:anywhere}.qx-contract-reply .qx-compare-source summary{cursor:pointer}
   ::highlight(qx-contract-quote){background-color:rgba(255,193,35,.55)}
   .qx-contract-reply code[data-qx-source-label]{display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0;cursor:pointer;color:var(--dsw-alias-label-primary,#3c515d);background:none;padding:0}.qx-contract-reply code[data-qx-source-label]::after{content:attr(data-qx-source-label);font:500 13px/1.6 system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}.qx-contract-reply code[role=button]:focus-visible{outline:2px solid currentColor;outline-offset:2px}.qx-contract-reply .qx-compare-source>p{overflow-wrap:anywhere}

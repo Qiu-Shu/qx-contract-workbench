@@ -7,7 +7,7 @@ import {eventText} from './knowledge-runtime.mjs';
 const readers = new Set(['mcp__qx_materials__read_material', 'mcp__qx_legal__read_case_material']);
 
 // A follow-up may refer to an earlier read. Reuse it only when the reply quotes the exact source beside its locator.
-function readReceipt(events, messageSeq, location) {
+function readReceipt(events, messageSeq, location, citationContext) {
   const answer = events.find(event => event.seq === messageSeq && event.type === 'assistant/message');
   const lines = answer ? eventText(answer).split('\n').filter(line => line.includes(location)) : [];
   if (!lines.length) throw comparisonError('这处标注不属于当前回答。', 409);
@@ -33,17 +33,22 @@ function readReceipt(events, messageSeq, location) {
       }
     }
   }
-  const matches = quoted.size ? quoted : sameTurn;
-  if (!matches.size) throw comparisonError('这条回复没有与此标注相符的材料读取记录。请核对引文和原件。', 409);
-  if (matches.size > 1) throw comparisonError('有多份材料或版本使用同一位置，无法确定这处引文的原件。', 409);
-  return matches.values().next().value;
+  // Only narrow candidates already corroborated by both the saved answer and a tool receipt.
+  let matches = Array.from((quoted.size ? quoted : sameTurn).values());
+  if (citationContext !== undefined && quoted.size) {
+    matches = matches.filter(({chunk}) => citationContext.includes(chunk.text.trim()));
+  }
+  if (!matches.length) throw comparisonError('这条回复没有与此标注相符的材料读取记录。请核对引文和原件。', 409);
+  if (matches.length > 1) throw comparisonError('有多份材料或版本使用同一位置，无法确定这处引文的原件。', 409);
+  return matches[0];
 }
 
-export async function locateMessageSource(ctx, scope, materialWorkspace, {messageSeq, location}) {
+export async function locateMessageSource(ctx, scope, materialWorkspace, {messageSeq, location, citationContext}) {
   if (!Number.isSafeInteger(messageSeq) || messageSeq < 0 || typeof location !== 'string' ||
-      !location || location.length > 6000) throw comparisonError('原文标注无效。');
+      !location || location.length > 6000 || (citationContext !== undefined &&
+      (typeof citationContext !== 'string' || citationContext.length > 16000))) throw comparisonError('原文标注无效。');
   const {events} = await ctx.sessionQuery.readSurface(scope.sessionId);
-  const {receipt, chunk} = readReceipt(events, messageSeq, location);
+  const {receipt, chunk} = readReceipt(events, messageSeq, location, citationContext);
   if (receipt.case_id && receipt.case_id !== scope.binding.project) throw comparisonError('该引文属于其他案件。', 403);
   const root = await realpath(materialWorkspace || scope.root);
   let file;

@@ -41,9 +41,9 @@ test('a saved chat citation opens only its read receipt, current bytes and autho
   }, {materialWorkspace:workspace});
   const endpoint = routes.get('/api/qx-compare/message-source');
   assert.ok(endpoint, 'missing citation lookup for existing contract replies');
-  const open = (n, sessionId='here') => endpoint.fetch(new Request('http://localhost/api/qx-compare/message-source',{
+  const open = (n, sessionId='here', citationContext) => endpoint.fetch(new Request('http://localhost/api/qx-compare/message-source',{
     method:'POST',headers:{'content-type':'application/json','x-qx-compare':'1'},
-    body:JSON.stringify({sessionId,messageSeq:12,location:location(n)})
+    body:JSON.stringify({sessionId,messageSeq:12,location:location(n),citationContext})
   }));
   for (const n of [7,8]) {
     const response = await open(n);
@@ -67,6 +67,23 @@ test('a saved chat citation opens only its read receipt, current bytes and autho
   assert.equal((await open(7)).status,200,'repeated read of the same source');
   events=[...calls,...readPair('second',{...receipt,path:'其他订单.docx'},6),message];
   assert.equal((await open(7)).status,409,'indistinguishable locations in different originals');
+  const secondFile = join(workspace, '补充协议.docx');
+  await copyFile(file, secondFile);
+  const amended = {...receipt, path:'补充协议.docx', chunks:[{...chunks[0], text:'付款比例：40%。'}]};
+  const lines = [chunks[0].text, amended.chunks[0].text].map(text => text + ' ' + location(7));
+  events = [...calls, ...readPair('amendment', amended, 6), {...message, data:{...message.data,
+    message:{content:[{type:'text', text:lines.join('\n')}]}}}];
+  paths = [file, secondFile];
+  for (const [index, expected] of [file, secondFile].entries()) {
+    const selected = await open(7, 'here', lines[index]);
+    assert.equal(selected.status, 200, 'the clicked passage identifies the document');
+    assert.equal((await selected.json()).absolutePath, expected);
+  }
+  assert.equal((await open(7, 'here', '无关文字')).status, 409);
+  const partial = '补充协议另有约定 ' + location(7);
+  events = [...readPair('original', receipt, 3, reader, 0), ...readPair('amendment', amended, 6, reader, 0),
+    {...message, data:{...message.data, message:{content:[{type:'text', text:lines[0]+'\n'+partial}]}}}];
+  assert.equal((await open(7, 'here', partial)).status, 409, 'a partial citation cannot borrow a full quotation from a sibling line');
   events=[...calls,message];paths=[];
   assert.equal((await open(7)).status,403,'an upload outside the chat workspace must still be associated');
   paths=[file];await writeFile(file,'变更后的文件');

@@ -66,4 +66,13 @@ test('reply source labels use rendered inline locators and exclude fenced sample
   const result=ctx.qxReplyCitations({querySelectorAll:()=>nodes});
   assert.deepEqual(Array.from(result,item=>[item.location,item.label]),[[paragraph,'核对第 7 段原文'],[page,'核对第 2 页原文']]);
   assert.equal(result[0].el,nodes[0]);
+  const contexts=['主合同：签署后支付60%。','补充协议：签署后支付50%。'];
+  const repeated=contexts.map(line=>({...span(paragraph),closest:tag=>tag==='tr'?{textContent:line+paragraph}:null}));
+  const selected=ctx.qxReplyCitations({querySelectorAll:()=>repeated});
+  assert.deepEqual(Array.from(selected,c=>c.citationContext),contexts.map(line=>line+paragraph));
+  const row={textContent:contexts.join(paragraph)+paragraph};
+  const cells=contexts.map(text=>({textContent:text+paragraph}));
+  const table=cells.map(cell=>({...span(paragraph),closest:tag=>tag==='td,th'?cell:row}));
+  assert.deepEqual(Array.from(ctx.qxReplyCitations({querySelectorAll:()=>table}),c=>c.citationContext),
+    cells.map(cell=>cell.textContent),'side-by-side quotes retain separate sources');
 });
