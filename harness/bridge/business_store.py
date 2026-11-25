@@ -93,6 +93,9 @@ class CaseStore(MaterialStore):
             db.execute('BEGIN IMMEDIATE')
             self._case(db, case_id)
             for material in registered:
+                _, _, current = self.store.current(material['path'], db)
+                if current['sha256'] != material['sha256']:
+                    raise ValueError('关联期间材料版本已更新，请重新关联。')
                 old = db.execute('SELECT * FROM legal_material_links WHERE case_id=? AND path=? ORDER BY version DESC LIMIT 1',
                                  (case_id, material['path'])).fetchone()
                 if old and old['sha256'] == material['sha256']:
@@ -105,19 +108,6 @@ class CaseStore(MaterialStore):
                 self._capture_material(db, row)
                 linked.append(row)
         return {'case_id': case_id, 'materials': linked}
-
-    def _capture_material(self, db, link):
-        material = db.execute('SELECT * FROM materials WHERE path=? AND sha256=?',
-                              (link['path'], link['sha256'])).fetchone()
-        if material is None or material['status'] not in ('ready', 'partial'):
-            return
-        db.execute('INSERT OR IGNORE INTO legal_material_snapshots VALUES(?,?,?)',
-                   (link['link_id'], material['status'], material['warnings']))
-        # Parsing may add pages later; already archived text is never replaced.
-        db.execute('INSERT OR IGNORE INTO legal_material_chunks SELECT ?,ordinal,page,location,text FROM chunks WHERE path=?',
-                   (link['link_id'], link['path']))
-        if material['status'] == 'ready':
-            db.execute("UPDATE legal_material_snapshots SET status='ready' WHERE link_id=?", (link['link_id'],))
 
     def _linked(self, db, case_id, path, version=None):
         self._case(db, case_id)
@@ -156,8 +146,8 @@ class CaseStore(MaterialStore):
         with self.db() as db:
             return self._materials(db, case_id, include_history)
 
-    def _citation_link(self, db, case_id, citation):
-        latest = self._linked(db, case_id, citation['path'])
+    @staticmethod
+    def _citation_link(db, latest, citation):
         pins = {key: citation[key] for key in ('version', 'link_id', 'sha256') if key in citation}
         if any(type(value) is not type(latest[key]) for key, value in pins.items()):
             return None
@@ -169,7 +159,7 @@ class CaseStore(MaterialStore):
         conditions = ' AND '.join(key + '=?' for key in pins)
         return db.execute('SELECT * FROM legal_material_links WHERE case_id=? AND path=? AND '
                           + conditions + ' ORDER BY version DESC LIMIT 1',
-                          (case_id, latest['path'], *pins.values())).fetchone()
+                          (latest['case_id'], latest['path'], *pins.values())).fetchone()
 
     def _citations(self, db, case_id, citations, *, archive=False):
         self._case(db, case_id)
@@ -190,7 +180,8 @@ class CaseStore(MaterialStore):
             if not isinstance(item.get('path'), str) or not item['path'].strip():
                 item['status'] = 'unverified';results.append(item)
                 warnings.append(f'引文{index}缺少材料路径，已保留待核。');continue
-            link = self._citation_link(db, case_id, item)
+            latest = self._linked(db, case_id, item['path'])
+            link = self._citation_link(db, latest, item)
             if link is None:
                 item['status'] = 'unverified'
                 results.append(item)
@@ -198,7 +189,7 @@ class CaseStore(MaterialStore):
                 continue
             current = self._material_status(link)
             item.update(path=link['path'], link_id=link['link_id'], version=link['version'], sha256=link['sha256'])
-            if current['changed'] or current['missing']:
+            if link['link_id'] != latest['link_id'] or current['changed'] or current['missing']:
                 issues.append('来源版本已变化或不可读取')
             material = db.execute('SELECT * FROM materials WHERE path=?', (link['path'],)).fetchone()
             if not material or material['sha256'] != link['sha256'] or material['status'] not in ('ready', 'partial'):
@@ -231,10 +222,18 @@ class CaseStore(MaterialStore):
                     break
             if len(matches) == 1:
                 match = matches[0]
-                item.update(chunk=match['ordinal'], location=match['location'], page=match['page'])
                 if archive and link['link_id'] not in archived_links:
                     self._capture_material(db, link)
                     archived_links.add(link['link_id'])
+                snapshot = db.execute('''SELECT s.status,c.ordinal,c.location,c.page,c.text FROM legal_material_snapshots s
+                                         LEFT JOIN legal_material_chunks c ON c.link_id=s.link_id AND c.ordinal=?
+                                         WHERE s.link_id=?''', (match['ordinal'], link['link_id'])).fetchone()
+                # A reparse can expose different text at the same ordinal (for example, Word revisions).
+                if (snapshot and (snapshot['ordinal'] is not None or snapshot['status'] == 'ready')
+                        and any(snapshot[key] != match[key] for key in ('ordinal', 'location', 'page', 'text'))):
+                    issues.append('当前解析文字与该版本保存的原文片段不一致，请核对修订视图和已归档原文')
+                else:
+                    item.update(chunk=match['ordinal'], location=match['location'], page=match['page'])
             elif matches:
                 issues.append('逐字引文出现在多个片段，请指定片段号')
             elif not issues:
@@ -361,8 +360,10 @@ class CaseStore(MaterialStore):
         start, limit = window(start, limit, 12)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            link = self._linked(db, case_id, path, version)
-            self._capture_material(db, link)
+            latest = self._linked(db, case_id, path)
+            link = latest if version is None or version == latest['version'] else self._linked(db, case_id, path, version)
+            if link['link_id'] == latest['link_id']:
+                self._capture_material(db, link)
             snapshot = db.execute('SELECT * FROM legal_material_snapshots WHERE link_id=?', (link['link_id'],)).fetchone()
             condition = 'link_id=?' + (' AND page=?' if page is not None else '')
             args = (link['link_id'],) if page is None else (link['link_id'], page)
@@ -371,12 +372,16 @@ class CaseStore(MaterialStore):
                               ' ORDER BY ordinal LIMIT ? OFFSET ?', (*args, limit, start)).fetchall()
         status = self._material_status(link)
         if version is not None and snapshot is not None:
+            warnings = json.loads(snapshot['warnings'])
+            if snapshot['status'] == 'ready':
+                # Older snapshots retained the first batch's failed-page warnings after recovery.
+                warnings = [message for message in warnings if not message.startswith('未完成页 ')]
             return {'case_id': case_id, 'path': link['path'], 'sha256': link['sha256'],
                     'material_version': link['version'], 'historical_snapshot': True,
                     'status': snapshot['status'], 'total_chunks': total, 'chunks': [dict(row) for row in rows],
                     'next_start': start+len(rows) if start+len(rows) < total else None,
-                    'warnings': [*json.loads(snapshot['warnings']), '返回登记版本的解析文字快照，不代表原始二进制文件仍存在。'], 'material': status}
-        if status['changed'] or status['missing']:
+                    'warnings': [*warnings, '返回登记版本的解析文字快照，不代表原始二进制文件仍存在。'], 'material': status}
+        if link['link_id'] != latest['link_id'] or status['changed'] or status['missing']:
             return {'case_id': case_id, 'path': link['path'], 'chunks': [], 'next_start': None,
                     'warnings': status['warnings'] + (['该版本没有已保存的解析文字快照。'] if version is not None else []), 'material': status}
         result = self.store.read(link['path'], start, limit, page)

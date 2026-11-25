@@ -101,23 +101,54 @@ class MaterialStore:
     def key(self, path):
         return self.safe(path).relative_to(self.root).as_posix()
 
+    @staticmethod
+    def _capture_material(db, link):
+        material = db.execute('SELECT status,warnings FROM materials WHERE path=? AND sha256=?',
+                              (link['path'], link['sha256'])).fetchone()
+        if material is None or material['status'] not in ('ready', 'partial'):
+            return
+        complete = db.execute("SELECT 1 FROM legal_material_snapshots WHERE link_id=? AND status='ready'",
+                              (link['link_id'],)).fetchone()
+        if complete:
+            return
+        db.execute('''INSERT INTO legal_material_snapshots(link_id,status,warnings) VALUES(?,?,?)
+                      ON CONFLICT(link_id) DO UPDATE SET status=excluded.status,warnings=excluded.warnings''',
+                   (link['link_id'], material['status'], material['warnings']))
+        # Parsing may add pages later; already archived text is never replaced.
+        db.execute('INSERT OR IGNORE INTO legal_material_chunks SELECT ?,ordinal,page,location,text FROM chunks WHERE path=?',
+                   (link['link_id'], link['path']))
+
     def register(self, path, *, if_missing=False):
         source = self.safe(path)
         if material_extension(source) not in SUPPORTED:
             raise ValueError('暂不支持此格式；支持常见文档、表格、幻灯片和图片，不处理音视频。')
         before = source.stat()
         with source.open('rb') as stream: digest = hashlib.file_digest(stream,'sha256').hexdigest()
-        after = source.stat()
-        if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):
-            raise ValueError('文件正在变化，请待保存完成后再导入。')
         key = source.relative_to(self.root).as_posix()
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
+            after = source.stat()
+            if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):
+                raise ValueError('文件正在变化，请待保存完成后再导入。')
             old = db.execute('SELECT * FROM materials WHERE path=?',(key,)).fetchone()
+            if old and old['sha256'] != digest and (old['size'], old['mtime']) == (after.st_size, after.st_mtime_ns):
+                # A synced copy can preserve length and time. Resolve the two hashes under the write lock.
+                with source.open('rb') as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+                        raise ValueError('文件正在变化，请待保存完成后再导入。')
             if if_missing and old is not None:
                 # A competing import must not turn automatic registration into re-import.
                 self.current(path, db)
             elif old is None or old['sha256'] != digest:
+                if old and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legal_material_snapshots'").fetchone():
+                    # The standalone material server shares this index with the case server.
+                    # Preserve the old text in the same transaction that discards its live chunks.
+                    links = db.execute('''SELECT a.* FROM legal_material_links a WHERE a.path=? AND a.sha256=?
+                                          AND NOT EXISTS (SELECT 1 FROM legal_material_links b
+                                                          WHERE b.case_id=a.case_id AND b.path=a.path AND b.version>a.version)''',
+                                       (key, old['sha256']))
+                    for link in links:
+                        self._capture_material(db, link)
                 db.execute('DELETE FROM chunks WHERE path=?',(key,))
                 db.execute('INSERT OR REPLACE INTO materials(path,size,mtime,sha256) VALUES(?,?,?,?)',
                            (key,after.st_size,after.st_mtime_ns,digest))

@@ -1,19 +1,22 @@
 """Parse in a separate process; PDF and plain text are indexed incrementally."""
 from pathlib import Path
-from io import BytesIO
+from contextlib import contextmanager
+from io import BytesIO, TextIOWrapper
 import codecs
 import ctypes
+import hashlib
 import json
 import os
 import re
 import sqlite3
 import sys
+from tempfile import SpooledTemporaryFile
 from uuid import UUID
 from zipfile import ZipFile
 
 LEGACY = Path(os.environ['QX_LEGACY_ROOT'])
 sys.path.insert(0,str(LEGACY/'src'))
-from store import MaterialStore, material_extension
+from store import MaterialStore, io_path, material_extension
 
 CHARS = 4000
 IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.webp','.gif','.bmp','.tif','.tiff'}
@@ -31,12 +34,36 @@ def available_memory():
 
 
 def text_encoding(path):
-    with path.open('rb') as stream:sample=stream.read(65536)
+    with path.open('rb') as stream:
+        return sample_encoding(stream.read(65536))
+
+
+def sample_encoding(sample):
     if sample.startswith((codecs.BOM_UTF16_LE,codecs.BOM_UTF16_BE)):return 'utf-16'
     for encoding in ('utf-8-sig','gb18030'):
         try:codecs.getincrementaldecoder(encoding)().decode(sample,final=False);return encoding
         except UnicodeDecodeError:continue
     raise ValueError('文本编码无法识别，请另存为 UTF-8 后重试。')
+
+
+def check_digest(actual, expected):
+    if actual != expected:
+        raise ValueError('材料内容与登记版本不符，请重新导入后解析。')
+
+
+@contextmanager
+def verified_stream(source, expected, directory):
+    # Random-access decoders must read the very bytes hashed, even if a sync
+    # client replaces the original with a file of identical size and timestamp.
+    with SpooledTemporaryFile(max_size=8*1024*1024, dir=io_path(directory)) as snapshot:
+        digest = hashlib.sha256()
+        with source.open('rb') as original:
+            while block := original.read(1024*1024):
+                digest.update(block)
+                snapshot.write(block)
+        check_digest(digest.hexdigest(), expected)
+        snapshot.seek(0)
+        yield snapshot
 
 
 def docx_style_fallback(raw, revision_mode):
@@ -121,7 +148,7 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                 db.execute('INSERT OR REPLACE INTO parsed_pages VALUES(?,?)',(key,number));existing.add(number)
         if extension=='.pdf':
             import pypdfium2 as pdfium
-            with pdfium.PdfDocument(str(source)) as document:
+            with verified_stream(source, record['sha256'], store.internal) as data, pdfium.PdfDocument(data) as document:
                 total_pages=len(document)
                 if start_page>total_pages:raise ValueError('起始页超过文件总页数。')
                 end=min(total_pages,start_page+page_count-1)
@@ -163,7 +190,7 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                 next_page=next((n for n in range(1,total_pages+1) if n not in existing),None)
         elif extension in IMAGE_EXTENSIONS:
             from PIL import Image,ImageOps
-            with Image.open(source) as image:
+            with verified_stream(source, record['sha256'], store.internal) as data, Image.open(data) as image:
                 total_pages=getattr(image,'n_frames',1)
                 if start_page>total_pages:raise ValueError('起始页超过图片帧数。')
                 for number in range(start_page,min(total_pages,start_page+page_count-1)+1):
@@ -180,10 +207,13 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
         else:
             db.execute('DELETE FROM chunks WHERE path=?',(key,))
             if extension in {'.txt','.md','.csv','.tsv','.json'}:
-                with source.open('r',encoding=text_encoding(source),newline='') as stream:
-                    offset=0
-                    while value:=stream.read(CHARS):
-                        add(value,f'text:{offset}');offset+=len(value)
+                with verified_stream(source, record['sha256'], store.internal) as data:
+                    encoding = sample_encoding(data.read(65536))
+                    data.seek(0)
+                    with TextIOWrapper(data, encoding=encoding, newline='') as stream:
+                        offset=0
+                        while value:=stream.read(CHARS):
+                            add(value,f'text:{offset}');offset+=len(value)
             else:
                 # Office packages and image decoders remain whole-file parsers. Admit by
                 # currently available RAM, not by a fixed conversation/file-count quota.
@@ -196,7 +226,9 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                 from cn_contract.documents.material_adapter import parse_material
                 settings=load_settings().model_copy(update={'upload_max_file_mib':max(1,(record['size']+1024**2-1)//1024**2),
                     'archive_uncompressed_max_mib':max(1,budget//1024**2),'parse_max_pages_per_file':1000000})
-                raw=source.read_bytes();identifier=UUID(record['sha256'][:32])
+                raw=source.read_bytes()
+                check_digest(hashlib.sha256(raw).hexdigest(), record['sha256'])
+                identifier=UUID(record['sha256'][:32])
                 if extension=='.xlsx':
                     from material_spreadsheets import xlsx_rows
                     spreadsheet_rows,issues=xlsx_rows(raw,settings)
@@ -234,8 +266,9 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
         if extension=='.pdf' or extension in IMAGE_EXTENSIONS:
             from material_scan_continuation import refresh_scan_headers
             refresh_scan_headers(db,key,existing)
-        # Never publish an index assembled across a concurrent source edit.
-        store.current(path,db)
+        # An explicit re-import can win the write lock after our first lookup.
+        _, _, latest = store.current(path, db)
+        check_digest(record['sha256'], latest['sha256'])
         count=db.execute('SELECT COUNT(*) FROM chunks WHERE path=?',(key,)).fetchone()[0]
         status='partial' if next_page else 'ready' if count else 'no_text'
         old_warnings=[w for w in json.loads(record['warnings']) if not w.startswith('未完成页 ')] if total_pages else []
