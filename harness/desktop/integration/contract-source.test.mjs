@@ -113,8 +113,44 @@ test('a saved chat citation opens only its read receipt, current bytes and autho
   const short = receipt.path + '：60% `' + location(7) + '`';
   events = [...calls, {...message, data:{...message.data, message:{content:[{type:'text', text:'> '+short}]}}}];
   assert.equal((await open(7, 'here', short)).status,200,'a unique same-turn locator still works with a short quote');
+  const shortAmendment = amended.path + '：40% `' + location(7) + '`';
+  const mixedReply = line => ({...message, data:{...message.data, message:{content:[
+    {type:'text', text: citeFile(receipt.path) + '\n' + line}
+  ]}}});
+  events = [...calls, ...readPair('amendment', amended, 6), mixedReply(shortAmendment)];
+  const mixed = await open(7, 'here', shortAmendment.replaceAll('`', ''));
+  assert.equal(mixed.status,200,'a full quote in a sibling document does not suppress a verifiable short quote');
+  assert.equal((await mixed.json()).absolutePath,secondFile);
+  for (const [saved, displayed] of [['“40%”','“40%”'], ['**40%**','40%']]) {
+    events = [...calls, ...readPair('amendment', amended, 6), mixedReply(shortAmendment.replace('40%', saved))];
+    assert.equal((await open(7, 'here', shortAmendment.replace('40%', displayed))).status,200,'a marked short quotation still identifies its source');
+  }
+  const wrongRate = shortAmendment.replace('40%', '70%');
+  events = [...readPair('amendment', amended, 6), mixedReply(wrongRate)];
+  assert.equal((await open(7, 'here', wrongRate)).status,409,'a named short quote must occur in the actual document');
+  for (const [value, excerpt, expected] of [
+    ['140%', '40%', 409], ['负40%', '40%', 409], ['− 40%', '40%', 409],
+    ['40‰', '40', 409], ['40 ‱', '40', 409], ['0.40%', '40%', 409],
+    ['负40%', '负40%', 200], ['− 40%', '− 40%', 200], ['40‰', '40‰', 200],
+    ['140%或40%', '40%', 200],
+  ]) {
+    const source = {...amended, chunks:[{...chunks[0], text:'调整为' + value + '。'}]};
+    const line = shortAmendment.replace('40%', excerpt);
+    events = [...readPair('amendment', source, 6), mixedReply(line)];
+    assert.equal((await open(7, 'here', line)).status, expected, value + ' quoted as ' + excerpt);
+  }
+  events = [...calls, ...readPair('amendment', amended, 6, reader, 0), mixedReply(shortAmendment)];
+  assert.equal((await open(7, 'here', shortAmendment)).status,409,'short excerpts do not borrow an earlier turn receipt');
   events = [...calls, ...readPair('other-folder', {...receipt, path:'附件/'+receipt.path}, 6), replyFor([receipt.path])];
   assert.equal((await open(7, 'here', citeFile(receipt.path))).status,409,'same filename in different folders');
+  const nestedPath = '附件/' + receipt.path, nestedFile = join(workspace, nestedPath);
+  await mkdir(join(workspace, '附件'));
+  await copyFile(file, nestedFile);
+  paths.push(nestedFile);
+  events = [...calls, ...readPair('other-folder', {...receipt, path:nestedPath}, 6), replyFor([nestedPath])];
+  const nested = await open(7, 'here', citeFile(nestedPath));
+  assert.equal(nested.status,200,'an exact relative path resolves files with the same name');
+  assert.equal((await nested.json()).absolutePath,nestedFile);
   events = [...calls, ...readPair('old-version', {...receipt, sha256:'f'.repeat(64)}, 6), replyFor([receipt.path])];
   assert.equal((await open(7, 'here', citeFile(receipt.path))).status,409,'same file in two versions');
   events=[...calls,message];paths=[];

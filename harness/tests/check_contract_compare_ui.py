@@ -4,6 +4,35 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parent
 
+def write_financial_filters_fixture(workspace):
+    for name,ratio,amount,equivalent in [('数值原稿.txt','60%','100元','1%'),('数值修改稿.txt','50%','−100元','10‰')]:
+        (workspace/name).write_text(
+            f'第一条 签署\n签署付{ratio}。\n第二条 结算\n本次结算调整为{amount}。\n第三条 计取\n按{equivalent}计取。',encoding='utf-8')
+
+def check_financial_filters(page,folder,select_file):
+    select_file('原版本','数值原稿.txt')
+    select_file('新版本','数值修改稿.txt')
+    panel=page.get_by_role('region',name='合同对比',exact=True)
+    rows=panel.locator('.qx-compare-results article')
+    expect(rows).to_have_count(3)
+    expect(rows.nth(2)).to_contain_text('按10‰计取。')
+    expect(rows.nth(2).locator('.qx-compare-facets')).to_have_count(0)
+    button=panel.get_by_role('button',name='金额／比例 2',exact=True)
+    expect(button).to_have_attribute('aria-pressed','false')
+    button.click()
+    expect(button).to_have_attribute('aria-pressed','true')
+    expect(rows).to_have_count(2)
+    for row,before,after,facet in [(rows.nth(0),'签署付60%。','签署付50%。','比例'),(rows.nth(1),'本次结算调整为100元。','本次结算调整为−100元。','金额')]:
+        expect(row.locator('[data-side="原稿"] .qx-compare-text')).to_have_text(before)
+        expect(row.locator('[data-side="修改稿"] .qx-compare-text')).to_have_text(after)
+        expect(row.locator('.qx-compare-facets')).to_have_text(facet)
+    expect(panel.locator('input:visible, textarea:visible, [contenteditable=true]:visible')).to_have_count(0)
+    rows.nth(1).scroll_into_view_if_needed()
+    page.screenshot(path=str(folder/'financial-filters.png'))
+    panel.get_by_role('button',name='全部 3',exact=True).click()
+    expect(rows).to_have_count(3)
+    return {'totalChanges':3,'valueChanges':2,'filterClicks':1,'visibleTextInputs':0}
+
 def settle_sidebar(page):
     page.evaluate('''async()=>{let last='',stable=0;for(let i=0;i<120&&stable<12;i++){
       await new Promise(requestAnimationFrame);const el=document.querySelector('.hHd-Xa_root');
@@ -21,6 +50,7 @@ host=subprocess.Popen(['node',str(ROOT/'contract-compare-smoke.cjs')],stdout=sub
 report={};browser=None
 try:
     runtime=json.loads(host.stdout.readline());folder=Path(runtime['data']);workspace=Path(runtime['workspace'])
+    write_financial_filters_fixture(workspace)
     code=Path(os.environ['QX_TEST_APP']) if runtime['packaged'] else ROOT.parent
     os.environ['QX_LEGACY_ROOT']=str(code/'legacy');sys.path.insert(0,str(code/'bridge'))
     report['packagedIntegrationAndParser']=runtime['packaged']
@@ -53,6 +83,14 @@ try:
         start=page.get_by_role('button',name='开始使用',exact=True)
         try:start.click(timeout=15000)
         except Exception:pass
+        if '--financial-filters' in sys.argv:
+            page.get_by_role('button',name='新建合同审查对话',exact=True).click(timeout=60000)
+            page.get_by_role('button',name='合同对比',exact=True).click(timeout=60000)
+            report['financialFilters']=check_financial_filters(page,folder,select_file)
+            report['pageErrors']=errors;assert not errors,errors
+            (folder/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+            print(json.dumps({'report':report,'directory':str(folder)},ensure_ascii=False))
+            sys.exit(0)
         # General/reception entry must not contain a persistent comparison control.
         page.get_by_role('button',name='新建客户接待对话',exact=True).click(timeout=60000)
         expect(page.get_by_role('region',name='客户接待业务引导')).to_be_visible()
@@ -236,7 +274,7 @@ try:
         expect(page.get_by_role('button',name='新增 1',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='删除 1',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='修改 3',exact=True)).to_be_visible()
-        for label,count,excerpt in [('金额 1',1,'20,000元'),('日期／期限 2',2,'15日'),('违约责任文字 1',1,'每日2%')]:
+        for label,count,excerpt in [('金额／比例 2',2,'20,000元'),('日期／期限 2',2,'15日'),('违约责任文字 1',1,'每日2%')]:
             page.get_by_role('button',name=label,exact=True).click()
             expect(page.locator('.qx-compare-results article')).to_have_count(count)
             expect(page.locator('.qx-compare-results')).to_contain_text(excerpt)
@@ -253,6 +291,7 @@ try:
         expect(page.get_by_role('button',name='AI分析修改影响',exact=True)).to_be_visible()
         page.screenshot(path=str(folder/'text-and-ai-entry.png'))
         report['fiveChangesFiltersAlignedRowsAndInlineAIEntry']=True
+        report['financialFilters']=check_financial_filters(page,folder,select_file)
         select_file('原版本','原合同.txt');select_file('新版本','新合同.txt');expect(page.locator('.qx-compare-results article')).to_have_count(1)
         (workspace/'原合同.txt').write_text('第一条 外部修改。',encoding='utf-8')
         page.get_by_role('button',name='回看原版本 第2行',exact=True).click()

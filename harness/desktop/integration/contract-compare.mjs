@@ -103,29 +103,52 @@ async function snapshot(scope,input){
 }
 function side(document,row){if(!row)return null;return {text:row.text,reference:{scope:document.scope,path:document.path,sha256:document.sha256,paragraph:row.paragraph,chunk:row.chunk,location:row.location,page:row.page,line:row.line,offset:row.offset,quoteSha256:digest(row.text)}};}
 const metadata=({paragraphs,absolutePath,...document})=>document;
+// A signed decimal coefficient and a power of ten preserve precision at any supported length.
+function decimalKey(number,scale=0){
+  const [whole,fraction='']=number.replace(/^[+-]/,'').split('.');
+  const digits=(whole+fraction).replace(/^0+/,'');
+  if(!digits)return '0';
+  let end=digits.length;
+  while(digits[end-1]==='0')end--;
+  const coefficient=digits.slice(0,end);
+  const exponent=scale-fraction.length+digits.length-coefficient.length;
+  return (number.startsWith('-')?'-':'')+coefficient+':'+exponent;
+}
+const moneySign=String.raw`(?:[-+−－＋负]\s*)?`;
+const moneyCurrency=String.raw`(?:人民币|RMB|CNY|USD|￥|¥|\$)\s*`;
+const signedCurrency=`(?:${moneySign}${moneyCurrency}|${moneyCurrency}${moneySign})`;
+const moneyDigits='\\d零〇一二三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟两';
+const moneyPattern=new RegExp(
+  `(?<![${moneyDigits},.，．])(?:${signedCurrency}|${moneySign})[${moneyDigits}][${moneyDigits},.，．]{0,80}\\s*(?:万元|亿元|元|圆|美元|欧元|CNY|USD)`+
+  `|${signedCurrency}\\d[\\d,.]{0,80}(?![\\d,.])`, 'gi');
 function amountValue(token){
-  const compact=token.replace(/\s/g,'').replace(/，/g,',').replace(/．/g,'.');
-  const match=compact.match(/^(人民币|RMB|CNY|USD|￥|¥|\$)?(\d+(?:\.\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)(万元|亿元|元|圆|美元|欧元|CNY|USD)?$/i);
+  const compact=token.replace(/\s/g,'').replace(/，/g,',').replace(/．/g,'.')
+    .replace(/[负−－]/g,'-').replace(/＋/g,'+')
+    .replace(/^(人民币|RMB|CNY|USD|￥|¥|\$)([+-])/i,'$2$1');
+  const match=compact.match(/^([+-]?)(?:人民币|RMB|CNY|USD|￥|¥|\$)?(\d+(?:\.\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)(万元|亿元|元|圆|美元|欧元|CNY|USD)?$/i);
   if(!match)return compact;
   const currency=/USD|\$|美元/i.test(compact)?'USD':/欧元/.test(compact)?'EUR':'CNY';
-  const [whole,fraction='']=match[2].replace(/,/g,'').split('.');
-  let digits=(whole+fraction).replace(/^0+/,'');if(!digits)return currency+':0';
-  let exponent=(match[3]==='万元'?4:match[3]==='亿元'?8:0)-fraction.length;
-  while(digits.endsWith('0')){digits=digits.slice(0,-1);exponent++;}
-  // Exact decimal coefficient/exponent strings: never round money through a floating-point value.
-  return currency+':'+digits+':'+exponent;
+  const scale=match[3]==='万元'?4:match[3]==='亿元'?8:0;
+  return currency+':'+decimalKey(match[1]+match[2].replace(/,/g,''),scale);
 }
 function dateValue(token){
   const compact=token.replace(/\s/g,''),date=compact.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/);
   return date?'date:'+date.slice(1).map(part=>part.replace(/^0+(?=\d)/,'')).join(':'):compact.replace(/^0+(?=\d)/,'');
+}
+function rateTokens(text){
+  const normalized=text.normalize('NFKC').replaceAll('−','-');
+  const tokens=normalized.matchAll(/(?<![\d.+-])(?:([+负-])\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*([%‰])/g);
+  return Array.from(tokens,([,sign,number,symbol])=>
+    decimalKey((sign==='负'?'-':sign||'')+number.replaceAll(',',''),symbol==='%'?-2:-3));
 }
 function textFacets(before='',after=''){
   // Text hints only: preserve units and spelling; do not infer payment duties or legal risk.
   const changed=(pattern,normalize)=>JSON.stringify((before.match(pattern)||[]).map(normalize))!==JSON.stringify((after.match(pattern)||[]).map(normalize));
   const facets=[];
   // Bound numeric candidates; unusually long expressions remain visible in the full text view.
-  if(changed(/(?<![\d零〇一二三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟两,.，．])(?:(?:人民币|RMB|CNY|USD|￥|¥|\$)\s*)?[\d零〇一二三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟两][\d零〇一二三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟两,.，．]{0,80}(?:\s*(?:万元|亿元|元|圆|美元|欧元|CNY|USD))|(?:人民币|RMB|CNY|USD|￥|¥|\$)\s*\d[\d,.]{0,80}(?![\d,.])/gi,amountValue))facets.push('amount');
+  if(changed(moneyPattern,amountValue))facets.push('amount');
   if(changed(/(?<!\d)\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}日?|(?<![\d零〇一二三四五六七八九十百两])[\d零〇一二三四五六七八九十百两]{1,80}(?:个)?\s*(?:工作日|自然日|小时|个月|年|月|日|天)/g,dateValue))facets.push('date');
+  if(JSON.stringify(rateTokens(before))!==JSON.stringify(rateTokens(after)))facets.push('ratio');
   if(/违约|赔偿|赔付|滞纳金|责任上限|免责/.test(before+'\n'+after))facets.push('liability');
   return facets;
 }

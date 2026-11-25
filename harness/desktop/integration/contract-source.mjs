@@ -7,10 +7,25 @@ import {eventText} from './knowledge-runtime.mjs';
 const readers = new Set(['mcp__qx_materials__read_material', 'mcp__qx_legal__read_case_material']);
 
 // The contract workflow writes one citation per list item: filename：quotation `locator`.
-function citationFileLabel(line) {
-  const label = line?.trim().replace(/^(?:>\s*)+/, '').replace(/^(?:[-+*]|\d+[.)])\s+/, '')
-    .match(/^(?:\*\*|`|《)?(.+?\.(?:docx|pdf))(?:\*\*|`|》)?\s*[:：]/iu)?.[1];
-  return label?.replaceAll('\\', '/');
+function namedCitation(line, location) {
+  const text = line?.trim().replace(/^(?:>\s*)+/, '').replace(/^(?:[-+*]|\d+[.)])\s+/, '');
+  const name = text?.match(/^(?:\*\*|`|《)?(.+?\.(?:docx|pdf))(?:\*\*|`|》)?\s*[:：]/iu);
+  if (!name) return null;
+  const excerpt = text.slice(name[0].length).split(location, 1)[0].trim().replace(/`$/, '').trim();
+  const plain = excerpt.replace(/^\*\*(.+)\*\*$/, '$1').replace(/^“(.+)”$/, '$1');
+  return {label:name[1].replaceAll('\\', '/'), excerpt, plain};
+}
+
+// A short excerpt may begin mid-sentence, but 40% is not an occurrence of a quoted rate in 140%.
+function containsExcerpt(text, excerpt) {
+  if (!excerpt) return false;
+  for (let start = text.indexOf(excerpt); start >= 0; start = text.indexOf(excerpt, start + 1)) {
+    const end = start + excerpt.length;
+    const cutsStart = /^\p{Nd}/u.test(excerpt) && /(?:\p{Nd}[.,，．]?|[正负+＋−－-]\s*)$/u.test(text.slice(0, start));
+    const cutsEnd = /\p{Nd}$/u.test(excerpt) && /^(?:[.,，．]?\p{Nd}|\s*[%％‰‱])/u.test(text.slice(end));
+    if (!cutsStart && !cutsEnd) return true;
+  }
+  return false;
 }
 
 // A follow-up may refer to an earlier read. Reuse it only when the reply quotes the exact source beside its locator.
@@ -41,12 +56,9 @@ function readReceipt(events, messageSeq, location, citationContext) {
     }
   }
   // Only narrow candidates already corroborated by both the saved answer and a tool receipt.
-  let matches = Array.from((quoted.size ? quoted : sameTurn).values());
-  if (citationContext !== undefined && quoted.size) {
-    matches = matches.filter(({chunk}) => citationContext.includes(chunk.text.trim()));
-  }
-  const label = citationFileLabel(citationContext);
-  if (label) {
+  let matches;
+  const clicked = namedCitation(citationContext, location);
+  if (clicked) {
     const namedLines = lines.flatMap(line => {
       const cells = line.split(/(?<!\\)\|/);
       return cells.flatMap((cell, index) => {
@@ -55,12 +67,24 @@ function readReceipt(events, messageSeq, location, citationContext) {
         const bare = cell.trim().replace(/^`(.*)`$/, '$1');
         return [bare === location && index > 0 ? cells[index - 1] : cell];
       });
-    }).filter(line => citationFileLabel(line) === label);
-    matches = matches.filter(({receipt, chunk}) => {
+    }).map(line => namedCitation(line, location)).filter(citation => citation?.label === clicked.label);
+    matches = [];
+    for (const [identity, candidate] of new Map([...sameTurn, ...quoted])) {
+      const {receipt, chunk} = candidate;
       const path = receipt.path.replaceAll('\\', '/');
-      const expected = label.includes('/') ? path : path.split('/').pop();
-      return label === expected && namedLines.some(line => !quoted.size || line.includes(chunk.text.trim()));
-    });
+      const expected = clicked.label.includes('/') ? path : path.split('/').pop();
+      if (expected !== clicked.label) continue;
+      const text = chunk.text.trim();
+      const fullQuote = containsExcerpt(clicked.excerpt, text) && namedLines.some(line => containsExcerpt(line.excerpt, text));
+      const shortQuote = sameTurn.has(identity) && containsExcerpt(text, clicked.plain)
+        && namedLines.some(line => line.plain === clicked.plain);
+      if (fullQuote || shortQuote) matches.push(candidate);
+    }
+  } else {
+    matches = Array.from((quoted.size ? quoted : sameTurn).values());
+    if (citationContext !== undefined && quoted.size) {
+      matches = matches.filter(({chunk}) => citationContext.includes(chunk.text.trim()));
+    }
   }
   if (!matches.length) throw comparisonError('这条回复没有与此标注相符的材料读取记录。请核对引文和原件。', 409);
   if (matches.length > 1) throw comparisonError('有多份材料或版本使用同一位置，无法确定这处引文的原件。', 409);

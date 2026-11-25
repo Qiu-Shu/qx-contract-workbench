@@ -41,8 +41,27 @@ test('fact filters identify changed amounts and dates, without treating unchange
   const after='价款人民币20,000.00元。\n截至2026年12月15日，应在15日内付款。\n违约金每日2%，上限10%。\n价款100元，转账支付。\n';
   await writeFile(join(root,'a.txt'),before);await writeFile(join(root,'b.txt'),after);
   const {changes}=await engine.compareContracts({root,sessionId:'s'},'a.txt','b.txt');
-  assert.deepEqual(changes.map(c=>c.facets),[['amount'],['date'],['liability'],[]]);
+  assert.deepEqual(changes.map(c=>c.facets),[['amount'],['date'],['ratio','liability'],[]]);
   assert.equal(changes.some(c=>'risk' in c||'legalImpact' in c),false);
+});
+
+test('rate changes remain discoverable when neither clause contains a currency amount',async t=>{
+  const root=await fixture(t);
+  for(const [before,after,changed] of [
+    ['签署付60%','签署付50%',true],
+    ['每日0.5%','每日0.5‰',true],
+    ['调减－２．５０％','调整为2.5%',true],
+    ['增幅负 2%','增幅2%',true],
+    ['按６０．００％支付','按60 %支付',false],
+    ['按1%计取','按10‰计取',false],
+    ['按0.000000000000000001%计取','按0.000000000000000002%计取',true],
+    ['首付款占合同总价60%。','首付款占该批货款60%。',false],
+  ]){
+    await writeFile(join(root,'a.txt'),before);await writeFile(join(root,'b.txt'),after);
+    const result=await engine.compareContracts({root,sessionId:'s'},'a.txt','b.txt');
+    assert.equal(result.equal,false);
+    assert.equal(result.changes[0].facets.includes('ratio'),changed,before+' → '+after);
+  }
 });
 
 test('equal readable documents still have full reading rows; unreadable input never masquerades as an empty document',async t=>{
@@ -150,4 +169,20 @@ test('concurrent parser commits cannot mix ready metadata with incomplete replac
     assert.equal(result.changes[0].before.text,'100元');assert.equal(result.changes[0].after.text,'200元');
     assert.equal(await readFile(join(root,'a.pdf'),'utf8'),'a.pdf');assert.equal(await readFile(join(root,'b.pdf'),'utf8'),'b.pdf');
   }finally{writer.close();}
+});
+
+test('amount filter keeps the sign of a settlement adjustment and ignores equivalent sign notation',async t=>{
+  const root=await fixture(t);
+  for(const [before,after,changed] of [
+    ['100元','-100元',true],['人民币-100元','人民币+100元',true],
+    ['−USD 19.50','USD 19.50',true],['负壹佰元','壹佰元',true],
+    ['-10000元','人民币－1万元',false],['USD −19.50','-$19.5',false],
+    ['＋100元','100.00元',false],['-0元','0元',false],
+  ]){
+    await writeFile(join(root,'a.txt'),'结算调整额：'+before);
+    await writeFile(join(root,'b.txt'),'结算调整额：'+after);
+    const result=await engine.compareContracts({root,sessionId:'s'},'a.txt','b.txt');
+    assert.equal(result.equal,false);
+    assert.equal(result.changes[0].facets.includes('amount'),changed,before+' → '+after);
+  }
 });

@@ -27,7 +27,7 @@ function observation(scenario) {
   const source_hashes = Object.fromEntries(Object.keys(scenario.materials).map(path => [path,'abc']));
   const materials = Object.keys(scenario.materials).map(path => ({path, version:1, sha256:'abc'}));
   return { scenario, completed: true, response, actual: {finalized: true, source_unchanged: true, source_hashes,
-    notes_complete: true, case: {case:{id:'case'}, materials, notes: [{id: 'note', kind: 'contract_review', content: response, citations}]}},
+    notes_complete: true, case: {case:{id:'case'}, materials, notes: [{id: 'note', kind: 'contract_review', verification:'matched', content: response, citations}]}},
     rounds: [{toolResults: [...reads, success('record_case_note', {id: 'note'})]}] };
 }
 
@@ -58,6 +58,35 @@ for (const scenario of cases) {
     ]) assert.equal(evaluate(change).functionalPassed, false, String(change));
   });
 }
+
+test('read coverage counts distinct paragraph positions, including repeated boilerplate', () => {
+  const scenario = structuredClone(cases[0]);
+  const [file, paragraphs] = Object.entries(scenario.materials)[0];
+  paragraphs[4] = paragraphs[3];
+  const obs = observation(scenario);
+  const page = obs.rounds[0].toolResults[0].result.result;
+  assert.equal(page.path, file);
+  assert.equal(assessFunctional(obs).functionalPassed, true);
+  page.chunks.splice(4, 1);
+  assert.equal(assessFunctional(obs).functionalChecks.allSourceParagraphsRead, false);
+});
+
+test('the workflow’s Markdown citation list stays clickable and counts as evidence', () => {
+  const obs = observation(cases[0]);
+  obs.response = obs.response.split('\n').map((line, i) => i < 2 ? line : '- ' + line).join('\n');
+  assert.equal(assessFunctional(obs).functionalPassed, true);
+  const lines = obs.response.split('\n');
+  obs.response = [...lines.slice(0,2), '- ~~~', ...lines.slice(2).map(line => '  ' + line), '  ~~~'].join('\n');
+  assert.equal(assessFunctional(obs).functionalChecks.bothSourcesInReply, false);
+});
+
+test('a review carrying an additional unverified citation cannot pass citation verification', () => {
+  const obs = observation(cases[0]);
+  const note = obs.actual.case.notes[0];
+  note.citations.push({...note.citations[0], status:'unverified', quote:'单方补入的约定'});
+  note.verification = 'unverified';
+  assert.equal(assessFunctional(obs).functionalChecks.matchedCitationsSaved, false);
+});
 
 test('all three scenarios share one five-yuan budget across retries', async t => {
   const paths = cases.map(row => paymentEvaluationPaths(__dirname, [row.id], {}));

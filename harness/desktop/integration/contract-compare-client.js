@@ -254,9 +254,11 @@ window.qxInstallContractComparison=function(ctx,React){
         if(current()){returnToConversation();setNotice('分析请求已交给原对话，文字对比结果已保留。');}
       }catch(e){if(current())setError(e.message)}finally{setPreparing(false)}
     }
-    const kindName={added:'新增',deleted:'删除',modified:'修改'},facetName={amount:'金额',date:'日期／期限',liability:'违约责任文字'};
+    const kindName={added:'新增',deleted:'删除',modified:'修改'},facetName={amount:'金额',ratio:'比例',date:'日期／期限',liability:'违约责任文字'};
+    const filterName={all:'全部',...kindName,amount:'金额／比例',date:facetName.date,liability:facetName.liability};
     const kind=change=>change.kind||(!change.before?'added':!change.after?'deleted':'modified');
-    const matches=(change,filter)=>filter==='all'||kind(change)===filter||change.facets?.includes(filter);
+    const matches=(change,filter)=>filter==='all'||kind(change)===filter||change.facets?.includes(filter)||
+      (filter==='amount'&&change.facets?.includes('ratio'));
     const changes=result?.changes||[],matching=changes.map((change,i)=>matches(change,value.filter)?i:-1).filter(i=>i>=0);
     const active=matching.includes(value.active)?value.active:matching[0],position=matching.indexOf(active);
     const name=path=>(path||'尚未选择').replace(/\\/g,'/').split('/').at(-1);
@@ -274,9 +276,9 @@ window.qxInstallContractComparison=function(ctx,React){
       h('p',{role:'status'},result.status==='unavailable'?'暂时没有足够的可读文字':result.status==='partial'?'仅部分文本结果 · 已发现 '+changes.length+' 处变化':result.equal?'已比较文字相同':'已发现 '+changes.length+' 处文字变化'),
       result.warnings.length>0&&h('details',{open:result.status!=='complete'},h('summary',null,'对比范围与待核对内容'),h('ul',null,result.warnings.map((warning,i)=>h('li',{key:i},warning)))),
       result.status!=='unavailable'&&h('div',null,
-        h('div',{className:'qx-compare-toolbar'},h('div',{className:'qx-compare-filters','aria-label':'变更分类'},[['all','全部'],...Object.entries(kindName),...Object.entries(facetName)].map(([id,label])=>h('button',{type:'button',key:id,'aria-pressed':value.filter===id,onClick:()=>filter(id)},label+' '+changes.filter(change=>matches(change,id)).length))),
+        h('div',{className:'qx-compare-toolbar'},h('div',{className:'qx-compare-filters','aria-label':'变更分类'},Object.entries(filterName).map(([id,label])=>h('button',{type:'button',key:id,'aria-pressed':value.filter===id,onClick:()=>filter(id)},label+' '+changes.filter(change=>matches(change,id)).length))),
           h('div',{className:'qx-compare-navigation'},h('span',null,'两栏同步滚动'),h('button',{type:'button',disabled:position<=0,onClick:()=>jump(matching[position-1])},'上一处'),h('span',{'aria-live':'polite'},matching.length?(position+1)+' / '+matching.length:'0 / 0'),h('button',{type:'button',disabled:position<0||position>=matching.length-1,onClick:()=>jump(matching[position+1])},'下一处'))),
-        h('p',{className:'qx-compare-muted'},'删除用红色删除线，新增用绿色下划线。金额、日期与违约责任标签仅提示相关文字变化，不代表法律判断。'),
+        h('p',{className:'qx-compare-muted'},'删除用红色删除线，新增用绿色下划线。标签提示金额、比例、日期和违约责任文字的变化。'),
         h('div',{className:'qx-compare-documents'},h('div',{className:'qx-compare-document-heads'},['before','after'].map(side=>h('div',{key:side},h('h3',null,side==='before'?'原稿':'修改稿'),h('p',{title:result[side].path},name(result[side].path))))),
           h('div',{className:'qx-compare-results',ref:readingRef,'aria-label':'合同文字对照',tabIndex:0},(result.rows||changes.map((_,changeIndex)=>({changeIndex}))).map((entry,i)=>{
             const changed=entry.changeIndex!==undefined,row=changed?changes[entry.changeIndex]:entry;

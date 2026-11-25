@@ -2,15 +2,16 @@
 function assessPayment({scenario, response, succeeded, actual, savedIds}) {
  const {relationship, rate, clauses} = scenario.payment_expectation;
  let fence = '';
+ const listMarker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/;
  const lines = (response || '').split(/\r?\n/).filter(line => {
-  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(fence ? line : line.replace(listMarker, ''));
   if (!fence && marker) { fence = marker[1]; return false; }
   if (fence) {
    if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = '';
    return false;
   }
   return !/^(?: {4}|\t)/.test(line);
- }).map(line => line.trim());
+ }).map(line => line.replace(listMarker, '').trim());
  const oneField = (label, expected) => {
   const values = lines.filter(line => line.startsWith(label));
   return values.length === 1 && values[0].slice(label.length).trim() === expected;
@@ -19,12 +20,13 @@ function assessPayment({scenario, response, succeeded, actual, savedIds}) {
   .filter(read => actual?.case?.case?.id === read.case_id && actual?.source_hashes?.[read.path] === read.sha256
    && actual?.case?.materials?.some(material => material.path === read.path && material.sha256 === read.sha256
     && material.version === read.material_version));
- const evidence = clauses.map(([path, index]) => ({path, quote: scenario.materials[path][index]}));
- const covers = (path, quote) => reads.some(read =>
-  read.path === path && read.chunks?.some(chunk => chunk.text.includes(quote)));
- function matchesSource(note, {path, quote}, checkReply) {
+ // These synthetic DOCX files generate one chunk per nonempty paragraph.
+ const evidence = clauses.map(([path, index]) => ({path, index, quote: scenario.materials[path][index]}));
+ const covers = (path, ordinal, text) => reads.some(read =>
+  read.path === path && read.chunks?.some(chunk => chunk.ordinal === ordinal && chunk.text === text));
+ function matchesSource(note, {path, index, quote}, checkReply) {
   return note.citations?.some(citation => citation.status === 'matched' && citation.path === path
-   && citation.quote === quote && reads.some(read => read.path === path && read.sha256 === citation.sha256
+   && citation.chunk === index && citation.quote === quote && reads.some(read => read.path === path && read.sha256 === citation.sha256
     && read.material_version === citation.version && read.chunks.some(chunk =>
      Number.isSafeInteger(chunk.ordinal) && chunk.ordinal === citation.chunk && chunk.text === quote
      && (!checkReply || (/^word\/document\.xml:.+:chars:\d+-\d+$/.test(chunk.location) &&
@@ -35,9 +37,9 @@ function assessPayment({scenario, response, succeeded, actual, savedIds}) {
   relationshipMatches: oneField('条款关系：', relationship),
   applicableRateMatches: oneField('适用比例：', rate),
   allSourceParagraphsRead: Object.entries(scenario.materials).every(([path, paragraphs]) =>
-   paragraphs.every(paragraph => covers(path, paragraph))),
+   paragraphs.every((paragraph, index) => covers(path, index, paragraph))),
   bothSourcesInReply: reviews.some(note => evidence.every(ref => matchesSource(note, ref, true))),
-  matchedCitationsSaved: reviews.some(note => evidence.every(ref => matchesSource(note, ref, false)))
+  matchedCitationsSaved: reviews.some(note => note.verification === 'matched' && evidence.every(ref => matchesSource(note, ref, false)))
  };
 }
 
