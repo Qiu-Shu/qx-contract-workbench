@@ -24,3 +24,13 @@
 ```powershell
 & "$env:QX_QA_PAYLOAD/runtime/node.exe" harness/desktop/check_word_revision_ui.cjs
 ```
+
+## 合同审查界面更新
+
+两份历史意见各自显示稿别、意见正文、引文和文件版本。点击“查看原文”会在对应引文下方展开阅读区。按钮保留文字，收起方向和键盘焦点均有视觉提示。原文采用 180 毫秒入场动画；开启系统“减少动态效果”后直接显示。[历史意见列表](checks/contract-review-interface/history-overview.png) · [真实操作动图](checks/contract-review-interface/reading-flow.gif)
+
+在隔离的 Windows Chromium 中运行以上脚本，退出码为 0。单份意见和案件历史列表分别点开两稿，四次均定位到各自的 60% 或 50%，展开上下文、返回焦点和原件摘要检查通过。在 1280 × 900 下检查浅色及深色，在 800 × 740 下检查减少动态效果、Escape 返回，以及收起侧栏后五个业务图标的大小、居中和点击命中。[深色原文](checks/contract-review-interface/get_case-accepted_view.png) · [窄窗原文](checks/contract-review-interface/read_case_note-accepted_view.png)
+
+使用同一运行环境执行 `harness/desktop/check_contract_source_ui.cjs`，退出码为 0。1267 × 691 和 1152 × 660 的普通 Word 预览均能定位并高亮两处引文。分屏内可展开合同审查选项，键盘可切换立场、审查程度及自定义输入。两项浏览器回归都使用虚构材料，模型调用为 0。[审查选项](checks/contract-review-interface/contract-settings.png)
+
+合同比对运行 `harness/tests/check_contract_compare_ui.py --financial-filters`，7 处变化中筛出 4 处金额与付款变化，两侧原文均能跳转。对比内容宽度为 682 像素时并排显示，325 像素时改为上下排列。合同、意见来源与业务导航相关的 Node 回归共 71 项，全部通过。[深色合同比对](checks/contract-review-interface/compare-wide-dark.png)
