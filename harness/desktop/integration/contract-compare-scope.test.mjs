@@ -56,3 +56,49 @@ test('current uploaded references are selectable without reparsing, copying or u
  assert.equal(response.status,200);assert.ok((await response.json()).entries.some(e=>e.path===path));
  assert.deepEqual(await readdir(root),['inbox']);
 });
+
+test('a chat in another workspace compares only its sent uploads and can reopen either original',async t=>{
+ const base=await mkdtemp(join(tmpdir(),'qx-sent-contracts-'));t.after(()=>rm(base,{recursive:true,force:true}));
+ const cwd=join(base,'chat'),materials=join(base,'materials'),inbox=join(materials,'inbox/.harness/attachments/v1/files');
+ await Promise.all([mkdir(cwd),mkdir(inbox,{recursive:true})]);
+ const uploads=[];
+ for(const text of ['价款100元','价款80元','另一案材料']){
+  const digest=createHash('sha256').update(text).digest('hex'),dir=join(inbox,digest.slice(0,2),digest);
+  await mkdir(dir,{recursive:true});const file=join(dir,'合同.txt');await writeFile(file,text);uploads.push(file);
+ }
+ let paths=uploads.slice(0,2);
+ const routes=new Map(),ctx={serial:async()=>({project:'',revision:1,paths}),
+  sessions:{get:()=>({header:{id:'s',cwd}})},workspaceFiles:{stat:async()=>{},list:async()=>({entries:[]})},
+  connection:{fetch:{register:r=>routes.set(r.path,r)}},tools:{register(){}}};
+ installContractComparison(ctx,{materialWorkspace:materials});
+ const call=(action,args={})=>routes.get('/api/qx-compare/'+action).fetch(new Request('http://localhost/api/qx-compare/'+action,{method:'POST',headers:{'x-qx-compare':'1','content-type':'application/json'},body:JSON.stringify({sessionId:'s',...args})}));
+ const entries=(await (await call('list')).json()).entries;
+ assert.equal(entries.length,2);
+ const initial=await (await call('context',{path:uploads[0]})).json();
+ const result=await (await call('compare',{before:initial.initialPath,after:entries[1].path})).json();
+ assert.equal(result.changes.length,1);
+ for(const [side,original] of [['before',uploads[0]],['after',uploads[1]]]){
+  const reference=result.changes[0][side].reference,source=await (await call('locate',{reference})).json();
+  assert.equal(source.absolutePath,original);
+ }
+ assert.equal((await call('analysis-draft',{party:'采购方',before:result.before,after:result.after})).status,200);
+ assert.equal((await call('compare',{before:uploads[0],after:uploads[2]})).status,403);
+ assert.equal((await call('list',{path:inbox})).status,403);
+ await mkdir(join(materials,'.qx-materials'));
+ const materialKey=file=>file.slice(materials.length+1).replaceAll('\\','/');
+ const index=new DatabaseSync(join(materials,'.qx-materials/index.sqlite'));
+ index.exec('CREATE TABLE materials(path TEXT PRIMARY KEY,sha256 TEXT,status TEXT)');
+ index.prepare('INSERT INTO materials VALUES(?,?,?)').run(materialKey(uploads[0]),createHash('sha256').update('价款100元').digest('hex'),'ready');
+ index.close();
+ assert.deepEqual((await (await call('list')).json()).entries.map(e=>e.indexed),[true,false]);
+ await writeFile(uploads[1],'已替换的材料');
+ assert.equal((await call('compare',{before:uploads[0],after:uploads[1]})).status,409);
+ await writeFile(uploads[1],'价款80元');
+ const links=new DatabaseSync(join(materials,'.qx-materials/index.sqlite'));
+ links.exec('CREATE TABLE legal_material_links(case_id TEXT,path TEXT,sha256 TEXT,version INTEGER)');
+ links.prepare('INSERT INTO legal_material_links VALUES(?,?,?,1)').run('other-case',
+   materialKey(uploads[1]),createHash('sha256').update('价款80元').digest('hex'));
+ links.close();
+ assert.equal((await call('compare',{before:uploads[0],after:uploads[1]})).status,403);
+ paths=[];assert.equal((await call('locate',{reference:result.changes[0].before.reference})).status,409);
+});

@@ -26,24 +26,36 @@ function qxWordQuoteRange(pane, quote) {
   const layers=Array.from(pane.querySelectorAll('[data-pdf-page]'), page=>
     page.querySelector('[data-document-zoom-surface]:not([hidden]) [data-pdf-text] .textLayer'));
   if(!layers.length || layers.some(layer=>!layer))return undefined;
+  const [prefix,...numericRuns]=quote.split(/(?<=\p{Script=Han})(?=[0-9])/u);
   let match=null;
   for(const layer of layers){
-    const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT), runs=[];
+    const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT), runs=[], layoutSpaces=new Set();
     let node, length=0;
     while((node=walker.nextNode())){
       if(!node.data)continue;
       runs.push({node,start:length});
+      // PDF.js emits a separate space span between Han and numeric font runs on the same line.
+      if(node.data===' '&&node.parentElement.previousElementSibling?.tagName!=='BR'&&
+          node.parentElement.nextElementSibling?.tagName!=='BR')layoutSpaces.add(length);
       length+=node.data.length;
     }
-    const text=runs.map(run=>run.node.data).join(''), start=text.indexOf(quote);
-    if(start<0)continue;
-    if(match || text.indexOf(quote,start+1)>=0)return null;
-    const end=start+quote.length;
-    const first=runs.find(run=>start < run.start+run.node.data.length);
-    const last=runs.find(run=>end <= run.start+run.node.data.length);
-    match=document.createRange();
-    match.setStart(first.node,start-first.start);
-    match.setEnd(last.node,end-last.start);
+    const text=runs.map(run=>run.node.data).join('');
+    for(let start=text.indexOf(prefix);start>=0;start=text.indexOf(prefix,start+1)){
+      let end=start+prefix.length;
+      const complete=numericRuns.every(part=>{
+        if(layoutSpaces.has(end))end++;
+        if(!text.startsWith(part,end))return false;
+        end+=part.length;
+        return true;
+      });
+      if(!complete)continue;
+      if(match)return null;
+      const first=runs.find(run=>start < run.start+run.node.data.length);
+      const last=runs.find(run=>end <= run.start+run.node.data.length);
+      match=document.createRange();
+      match.setStart(first.node,start-first.start);
+      match.setEnd(last.node,end-last.start);
+    }
   }
   return match;
 }
@@ -81,7 +93,7 @@ window.qxContractPreview=function(ctx,sessionId,source){
 };
 // Use only inline citations actually rendered in this reply. A code example or external link is not a source control.
 function qxReplyCitations(root) {
-  const citations=[];
+  const citations=[], counts=new Map();
   for(const el of root.querySelectorAll('code')){
     if(el.parentElement.closest('pre,a,button,[role="button"],[role="link"]'))continue;
     const location=el.textContent;
@@ -93,12 +105,13 @@ function qxReplyCitations(root) {
     // A locator-only table cell often points to the quote in its neighbour.
     const block=cell && cell.textContent.trim()!==location ? cell : row || el.closest?.('p,li,blockquote');
     citations.push({el,location,label,block});
+    if(block)counts.set(block,(counts.get(block)||0)+1);
   }
   const previous=new Map();
   for(const item of citations){
     const {block,el,location}=item;
     let context=block?.textContent || location;
-    if(block && context.indexOf(location)!==context.lastIndexOf(location)){
+    if(block && (counts.get(block)>1 || context.indexOf(location)!==context.lastIndexOf(location))){
       // Markdown soft line breaks can put two quoted clauses in a single paragraph.
       const range=el.ownerDocument.createRange();
       range.selectNodeContents(block);
@@ -111,6 +124,27 @@ function qxReplyCitations(root) {
   }
   return citations;
 }
+function qxContractFileLabels(entries) {
+  const names=new Map(),suffixes=new Map();
+  const paths=entries.map(entry=>{
+    const folders=(entry.path||entry.name).split(/[\\/]/).slice(0,-1);
+    const parent=folders.at(-1)||'当前目录';
+    const suffix=/^[0-9a-f]{64}$/i.test(parent)?parent.slice(0,8):parent;
+    const key=entry.name+'\0'+suffix;
+    names.set(entry.name,(names.get(entry.name)||0)+1);
+    suffixes.set(key,(suffixes.get(key)||0)+1);
+    return {suffix,key,directory:folders.join('/')||'当前目录'};
+  });
+  return entries.map((entry,index)=>{
+    if(entry.type==='directory')return '文件夹：'+entry.name;
+    let label=(entry.indexed?'已解析：':'')+entry.name;
+    if(names.get(entry.name)>1){
+      const {suffix,key,directory}=paths[index];
+      label+=' · '+(suffixes.get(key)===1?suffix:directory);
+    }
+    return label;
+  });
+}
 window.qxInstallContractComparison=function(ctx,React){
   const h=React.createElement,controller=new AbortController();
   async function api(action,data){const response=await fetch('/api/qx-compare/'+action,{method:'POST',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify(data)});const value=await response.json();if(!response.ok){if(value.code==='SCOPE_CHANGED')window.dispatchEvent(new CustomEvent('qx-comparison-scope-changed',{detail:{sessionId:data.sessionId}}));throw Error(value.error||'对比未完成，请重试。');}return value;}
@@ -118,7 +152,8 @@ window.qxInstallContractComparison=function(ctx,React){
   function Picker({label,sessionId,scopeKey,value,onChange,disabled}){
     const [folder,setFolder]=React.useState(''),[files,setFiles]=React.useState(null),[error,setError]=React.useState('');
     React.useEffect(()=>{let live=true;setFiles(null);setError('');api('list',{sessionId,path:folder,expectedScope:scopeKey}).then(data=>{if(live)setFiles(data)}).catch(e=>{if(live)setError(e.message)});return()=>{live=false};},[folder,sessionId,scopeKey]);
-    return h('div',{className:'qx-compare-picker'},h('label',null,label,h('select',{'aria-label':label,disabled:disabled||!files,value:'',onChange:event=>{const entry=files.entries[Number(event.target.value)];if(!entry)return;const path=entry.path||[folder,entry.name].filter(Boolean).join('/');entry.type==='directory'?setFolder(path):onChange(path);}},h('option',{value:''},files?'选择文件或进入文件夹':'正在读取文件…'),files?.entries.map((entry,i)=>h('option',{key:entry.path||entry.name,value:i},(entry.type==='directory'?'文件夹：':entry.indexed?'已解析：':'')+entry.name+(entry.indexed?' · '+entry.path.split('/').slice(-2,-1)[0]:''))))),folder&&h('button',{type:'button',disabled,onClick:()=>setFolder(folder.split('/').slice(0,-1).join('/'))},'返回上层'),h('p',null,value||'尚未选择'),error&&h('p',{role:'alert'},error),files?.truncated&&h('p',null,'文件较多，请从具体子文件夹选择。'));
+    const labels=qxContractFileLabels(files?.entries||[]);
+    return h('div',{className:'qx-compare-picker'},h('label',null,label,h('select',{'aria-label':label,disabled:disabled||!files,value:'',onChange:event=>{const entry=files.entries[Number(event.target.value)];if(!entry)return;const path=entry.path||[folder,entry.name].filter(Boolean).join('/');entry.type==='directory'?setFolder(path):onChange(path);}},h('option',{value:''},files?'选择文件或进入文件夹':'正在读取文件…'),files?.entries.map((entry,i)=>h('option',{key:entry.path||entry.name,value:i},labels[i])))),folder&&h('button',{type:'button',disabled,onClick:()=>setFolder(folder.split('/').slice(0,-1).join('/'))},'返回上层'),h('p',null,value||'尚未选择'),error&&h('p',{role:'alert'},error),files?.truncated&&h('p',null,'文件较多，请从具体子文件夹选择。'));
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
   function SourceExcerpt({source, sectionRef, onReturn, returnLabel='返回回答中的引文'}) {
@@ -278,7 +313,8 @@ window.qxInstallContractComparison=function(ctx,React){
     const [selected,setSelected]=React.useState(null),[localError,setError]=React.useState(''),[notice,setNotice]=React.useState('');
     const [filesOpen,setFilesOpen]=React.useState(false),[preparing,setPreparing]=React.useState(false);
     const error=localError||value.error,generation=React.useRef(0),sourceRef=React.useRef(),readingRef=React.useRef(),entryRef=React.useRef();
-    React.useEffect(()=>()=>{generation.current++;window.qxContractPreview.cancel?.();},[]);
+    const ticket=React.useRef(0);
+    React.useEffect(()=>()=>{generation.current++;if(ticket.current&&ticket.current===lastSourceRequest)window.qxContractPreview.cancel?.();},[]);
     async function choose(side,path){
       if(state.get(key)[side]===path)return;
       generation.current++;state.choose(key,side,path);setSelected(null);setError('');setNotice('');
@@ -287,7 +323,18 @@ window.qxInstallContractComparison=function(ctx,React){
     function toggle(){if(!open&&initialPath&&before!==initialPath){generation.current++;state.choose(key,'before',initialPath);state.choose(key,'after','');setSelected(null);setError('');}state.open(key,!open,surface);}
     function returnToConversation(){generation.current++;state.open(key,false,surface);ctx.uiWorkspace?.openSession(sessionId);setTimeout(()=>entryRef.current?.focus(),0);}
     async function run(){generation.current++;setSelected(null);setError('');setNotice('');state.display(key,{active:0,filter:'all'});await state.run(key,{sessionId,expectedScope:scopeKey});}
-    async function locate(reference){if(busy)return;const stamp=++generation.current,selection=state.get(key),current=()=>stamp===generation.current&&state.get(key)===selection;setError('');setSelected(null);try{const source=await api('locate',{sessionId,reference,expectedScope:scopeKey});if(!current())return;setSelected(source);window.qxContractPreview(ctx,sessionId,source);setTimeout(()=>sourceRef.current?.focus(),0);}catch(e){if(current())setError(e.message)}}
+    async function locate(reference){
+      if(busy)return;
+      const stamp=++generation.current,selection=state.get(key),request=++lastSourceRequest;
+      ticket.current=request;
+      const current=()=>stamp===generation.current&&request===lastSourceRequest&&state.get(key)===selection;
+      setError('');setSelected(null);
+      try{
+        const source=await api('locate',{sessionId,reference,expectedScope:scopeKey});
+        if(!current())return;
+        setSelected(source);window.qxContractPreview(ctx,sessionId,source);setTimeout(()=>sourceRef.current?.focus(),0);
+      }catch(e){if(current())setError(e.message);}
+    }
     async function analyze(){
       if(preparing)return;
       const stamp=++generation.current,selection=state.get(key),current=()=>stamp===generation.current&&state.get(key)===selection;

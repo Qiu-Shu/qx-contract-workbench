@@ -18,18 +18,49 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
     if(!binding||typeof binding.project!=='string'||!Number.isInteger(binding.revision))throw comparisonError('当前案件归属尚未就绪，请稍后重试',503);
     binding={...binding,paths:(binding.paths||[]).map(normalizePath)};
     const policy=await contractMaterialPolicy(root,binding);
-    const scopeKey=createHash('sha256').update(JSON.stringify([root,sessionId,binding.project,binding.revision,policy.fingerprint])).digest('hex');
-    return {root,sessionId,scopeKey,binding,policy,fileScope,normalizePath,authorizeVersion:(path,sha256)=>{
-      if(!policy.allows(path,sha256))throw comparisonError('原文件与本案关联版本不一致，请在原案件中核对材料版本。',403);
+    // Sent uploads can be in the app's attachment store even when the chat uses a different cwd.
+    const externalUploads=new Map();
+    const pathKey=path=>process.platform==='win32'?resolve(path).toLowerCase():resolve(path);
+    if(materialWorkspace && relative(root,materialWorkspace)!==''){
+      for(const path of binding.paths){
+        if(!isAbsolute(path))continue;
+        const key=relative(materialWorkspace,path).split(sep).join('/');
+        const address=/^inbox\/\.harness\/attachments\/v1\/files\/([a-f0-9]{2})\/([a-f0-9]{64})\/[^/]+$/.exec(key);
+        const fromChat=relative(root,path);
+        if(address && address[2].startsWith(address[1]) && (fromChat==='..'||fromChat.startsWith('..'+sep)||isAbsolute(fromChat)))
+          externalUploads.set(pathKey(path),{key,sha256:address[2]});
+      }
+    }
+    const materialPolicy=externalUploads.size?await contractMaterialPolicy(materialWorkspace,binding):null;
+    const policyFor=path=>externalUploads.has(pathKey(path))?materialPolicy:policy;
+    async function resolveFile(input){
+      const path=normalizePath(input);
+      if(typeof path==='string' && isAbsolute(path) && externalUploads.has(pathKey(path))){
+        const file=await confinedPath(materialWorkspace,path);
+        if(!materialPolicy.allows(file.path))throw comparisonError('该附件不属于当前案件。',403);
+        return {...file,selectionPath:file.path};
+      }
+      return confinedPath(root,path);
+    }
+    const identity=[root,sessionId,binding.project,binding.revision,policy.fingerprint];
+    if(materialPolicy)identity.push(materialPolicy.fingerprint);
+    const scopeKey=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+    return {root,sessionId,scopeKey,binding,policy,fileScope,normalizePath,resolveFile,externalUploads,authorizeVersion:(path,sha256)=>{
+      const sentHash=externalUploads.get(pathKey(path))?.sha256;
+      if(sentHash&&sentHash!==sha256)throw comparisonError('附件内容与发送时不一致，请重新核对原件。',409);
+      if(!policyFor(path).allows(path,sha256))throw comparisonError('原文件与本案关联版本不一致，请在原案件中核对材料版本。',403);
     },authorize:async path=>{
-      if(!policy.allows(path))throw comparisonError('该文件不属于当前案件。请在原案件中操作，或先确认材料归属。',403);
+      if(!policyFor(path).allows(path))throw comparisonError('该文件不属于当前案件。请在原案件中操作，或先确认材料归属。',403);
       return ctx.workspaceFiles.stat(fileScope,path);
     }};
   }
   async function execute(action,args){
     const current=await scope(args.sessionId);let result;
     if(args.expectedScope&&args.expectedScope!==current.scopeKey)throw Object.assign(comparisonError('案件或材料归属已变化，请重新打开对比',409),{code:'SCOPE_CHANGED'});
-    if(action==='context')return {scopeKey:current.scopeKey,project:current.binding.project,initialPath:args.path?(await confinedPath(current.root,current.normalizePath(args.path))).key:undefined};
+    if(action==='context'){
+      const file=args.path?await current.resolveFile(args.path):null;
+      return {scopeKey:current.scopeKey,project:current.binding.project,initialPath:file?.selectionPath||file?.key};
+    }
     if(action==='compare')result=await compareContracts(current,current.normalizePath(args.before),current.normalizePath(args.after));
     else if(action==='analysis-draft')result=await prepareContractAnalysis(current,args);
     else if(action==='locate')result=await resolveContractReference(current,args.reference);
@@ -41,11 +72,13 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
       result={...result,entries:result.entries.filter(e=>!e.name.startsWith('.')&&(e.type==='directory'||(/\.(txt|md|docx?|pdf|rtf|odt)$/i.test(e.name)&&current.policy.allows(resolve(directory.path,e.name)))))};
       if(!directory.key){
         const indexed=await indexedContractPaths(current.root),seen=new Set(result.entries.map(e=>e.path||e.name));
+        const parsedUploads=new Set(current.externalUploads.size?await indexedContractPaths(materialWorkspace,current.externalUploads.values()):[]);
         for(const path of [...indexed,...current.binding.paths||[]]){
-          let file;try{file=await confinedPath(current.root,path);}catch{continue;}
-          if(!/\.(txt|md|docx?|pdf|rtf|odt)$/i.test(file.key)||seen.has(file.key)||!current.policy.allows(file.path))continue;
+          let file;try{file=await current.resolveFile(path);}catch{continue;}
+          const selectionPath=file.selectionPath||file.key;
+          if(!/\.(txt|md|docx?|pdf|rtf|odt)$/i.test(file.key)||seen.has(selectionPath)||(!file.selectionPath&&!current.policy.allows(file.path)))continue;
           if(result.entries.length>=1000){result.truncated=true;break;}
-          seen.add(file.key);result.entries.push({name:file.key.split('/').at(-1),path:file.key,type:'file',indexed:indexed.includes(file.key)});
+          seen.add(selectionPath);result.entries.push({name:file.key.split('/').at(-1),path:selectionPath,type:'file',indexed:file.selectionPath?parsedUploads.has(file.key):indexed.includes(file.key)});
         }
       }
     }

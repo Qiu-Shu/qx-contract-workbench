@@ -1,4 +1,21 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import vm from 'node:vm';
+test('only same-named contract options show a directory or a distinguishable short content hash',async()=>{
+  const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const ctx={window:{}};
+  vm.runInNewContext(code,ctx);
+  const first='a'.repeat(64),second='b'.repeat(64);
+  const entries=[
+    {name:'合同.docx',path:'C:\\inbox\\'+first+'\\合同.docx',indexed:true},
+    {name:'合同.docx',path:'inbox/'+second+'/合同.docx'},
+    {name:'附件.txt',path:'附件.txt'}, {name:'附件.txt',path:'补充/附件.txt'},
+    {name:'清单.docx',path:'inbox/'+first+'/清单.docx',indexed:true}, {name:'材料',type:'directory'}
+  ];
+  assert.deepEqual(Array.from(ctx.qxContractFileLabels(entries)),['已解析：合同.docx · aaaaaaaa','合同.docx · bbbbbbbb',
+    '附件.txt · 当前目录','附件.txt · 补充','已解析：清单.docx','文件夹：材料']);
+  entries[1].path='inbox/'+first.slice(0,8)+second.slice(8)+'/合同.docx';
+  const labels=ctx.qxContractFileLabels(entries);
+  assert.notEqual(labels[0].split(' · ')[1],labels[1].split(' · ')[1],'retain a distinction when hash prefixes coincide');
+});
 test('completed dossier result lists each judgment and only material rows can request their saved original', async()=>{
   const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
   const window={dispatchEvent(){}},document={createElement:()=>({remove(){}}),head:{append(){}},documentElement:{dataset:{qxSessionId:'here'}}};
@@ -77,6 +94,27 @@ test('Word preview highlights the exact source across text runs only when all pa
   const inside=highlights.get('qx-contract-quote')?.range;
   assert.ok(inside,'a unique quote can start and end inside rendered text nodes');
   assert.equal(inside.startContainer.data.slice(inside.from)+inside.endContainer.data.slice(0,inside.to),original.text);
+  const mixed={...original,text:'约定支付总价的60%。'};
+  pages=[page(['第七段：约定支付总价的',' ','60%','。后续'])];
+  window.qxContractPreview(ctx,'s',mixed);
+  const mixedRange=highlights.get('qx-contract-quote')?.range;
+  assert.ok(mixedRange,'PDF.js inserts a standalone layout space before a percentage');
+  assert.equal(mixedRange.startContainer.data.slice(mixedRange.from),'约定支付总价的');
+  assert.equal(mixedRange.endContainer.data.slice(0,mixedRange.to),'。');
+  pages.push(page(['约定支付总价的60%。']));
+  window.qxContractPreview(ctx,'s',mixed);
+  assert.equal(highlights.size,0,'an exact occurrence and a visually spaced occurrence are ambiguous');
+  pages=[page(['约定支付总价的 ','60%。'])];
+  window.qxContractPreview(ctx,'s',mixed);
+  assert.equal(highlights.size,0,'a literal space within a text run must be retained');
+  window.qxContractPreview(ctx,'s',{...mixed,text:'约定支付总价的 60%。'});
+  assert.equal(highlights.size,1,'a verified quotation with an intentional space still matches');
+  pages=[page(['约定支付总价的',' ','60%。'])];
+  const runs=pages[0].querySelector().nodes;
+  runs[1].parentElement.previousElementSibling={tagName:'BR'};
+  window.qxContractPreview(ctx,'s',mixed);
+  assert.equal(highlights.size,0,'a separator starting a new line must not silently join paragraphs');
+  pages=[page(['买方条款：付款比例：','60%。另有交货约定。'])];
   pages.push(page(['付款比例：60%。']));
   window.qxContractPreview(ctx,'s',original);
   assert.equal(highlights.size,0,'matching multiple pages must not jump to the first match');
@@ -112,4 +150,12 @@ test('reply source labels use rendered inline locators and exclude fenced sample
   const table=cells.map(cell=>({...span(paragraph),closest:tag=>tag==='td,th'?cell:row}));
   assert.deepEqual(Array.from(ctx.qxReplyCitations({querySelectorAll:()=>table}),c=>c.citationContext),
     cells.map(cell=>cell.textContent),'side-by-side quotes retain separate sources');
+  const lines=[contexts[0]+paragraph,contexts[1]+page];
+  const block={textContent:lines.join('\n')};
+  const inline=[paragraph,page].map((locator,i)=>({...span(locator),index:i,closest:tag=>tag==='p,li,blockquote'?block:null,
+    ownerDocument:{createRange:()=>({start:0,end:1,selectNodeContents(){},
+      setStartAfter(el){this.start=el.index+1;},setEndAfter(el){this.end=el.index;},
+      toString(){return lines.slice(this.start,this.end+1).join('\n');}})}}));
+  assert.deepEqual(Array.from(ctx.qxReplyCitations({querySelectorAll:()=>inline}),c=>c.citationContext),lines,
+    'separate files with distinct anchors retain their own contexts across a Markdown soft break');
 });

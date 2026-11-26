@@ -20,9 +20,13 @@ export async function confinedPath(root,input,{directory=false,internal=false}={
   const info=await lstat(actual);if(directory?!info.isDirectory():!info.isFile())throw comparisonError('请选择普通合同文件');
   return {root,path:actual,key:actualRel.split(sep).join('/'),info};
 }
-export async function indexedContractPaths(root){
+export async function indexedContractPaths(root,uploads){
   let db;
   try{const index=await confinedPath(root,'.qx-materials/index.sqlite',{internal:true});db=new DatabaseSync(index.path,{readOnly:true});const result=[];
+    if(uploads){
+      const ready=db.prepare("SELECT 1 FROM materials WHERE path=? AND sha256=? AND status='ready'");
+      return Array.from(uploads).filter(upload=>ready.get(upload.key,upload.sha256)).map(upload=>upload.key);
+    }
     for(const row of db.prepare('SELECT path FROM materials ORDER BY path LIMIT 1000').all()){
       if(!/\.(txt|md|docx?|pdf|rtf|odt)$/i.test(row.path))continue;
       try{result.push((await confinedPath(root,row.path)).key);}catch{/* A stale or external index row is not a selectable original. */}
@@ -70,7 +74,8 @@ function paragraphs(chunks){
   }return result;
 }
 async function snapshot(scope,input){
-  const file=await confinedPath(scope.root,input);await scope.authorize?.(file.path);
+  const file=scope.resolveFile?await scope.resolveFile(input):await confinedPath(scope.root,input);
+  await scope.authorize?.(file.path);
   const sha256=await fileHash(file.path),warnings=[];await scope.authorizeVersion?.(file.path,sha256);let chunks=[],status='complete';
   if(['.txt','.md'].includes(extname(file.path).toLowerCase())){
     const bytes=await boundedTextBytes(file.path);
@@ -99,7 +104,7 @@ async function snapshot(scope,input){
   let rows=paragraphs(chunks),used=0;const kept=[];
   for(const row of rows){if(kept.length>=MAX_PARAGRAPHS||used+row.text.length>MAX_TEXT){status='partial';warnings.push('文字较长，本次仅对比前200000字符及前4000个提取段；其余内容未比较。');break;}kept.push(row);used+=row.text.length;}
   if(await fileHash(file.path)!==sha256)throw comparisonError('原文件已变化，请重新对比',409);
-  return {path:file.key,absolutePath:file.path,sha256,scope:scopeId(scope,file.root),status,warnings:[...new Set(warnings)],paragraphs:kept};
+  return {path:file.selectionPath||file.key,absolutePath:file.path,sha256,scope:scopeId(scope,file.selectionPath?scope.root:file.root),status,warnings:[...new Set(warnings)],paragraphs:kept};
 }
 function side(document,row){if(!row)return null;return {text:row.text,reference:{scope:document.scope,path:document.path,sha256:document.sha256,paragraph:row.paragraph,chunk:row.chunk,location:row.location,page:row.page,line:row.line,offset:row.offset,quoteSha256:digest(row.text)}};}
 const metadata=({paragraphs,absolutePath,...document})=>document;

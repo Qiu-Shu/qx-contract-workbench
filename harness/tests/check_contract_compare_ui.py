@@ -284,7 +284,7 @@ try:
         expect(page.locator('.qx-compare-results')).to_be_visible()
         report['singleAIActionOriginalConversationWithMockedSubmission']=True
         report['analysisRechecksLiveComposerBeforeSending']=True
-        select_file('原版本','已解析：上传合同.txt · abcdef');expect(page.locator('.qx-compare-results article')).to_have_count(1);report['indexedUploadSelectable']=True
+        select_file('原版本','已解析：上传合同.txt');expect(page.locator('.qx-compare-results article')).to_have_count(1);report['indexedUploadSelectable']=True
         for suffix in ['.docx','.pdf']:
             select_file('原版本','原合同'+suffix);select_file('新版本','新合同'+suffix)
             expect(page.locator('.qx-compare-results article')).to_have_count(1)

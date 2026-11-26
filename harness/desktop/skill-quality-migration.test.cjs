@@ -137,8 +137,9 @@ test('both manifests recognize the earlier contract method and match the shipped
  for(const dir of ['config','packaging/payload-config']){
   const spec=JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8'));
   const row=spec.files.find(file=>file.path===relative);
-  assert.ok(spec.fileRevision>=2);
+  assert.ok(spec.fileRevision>=4);
   assert.ok(row.previousSha256.includes('3b1de4222f705d96c1554f4b6a140d57e23c0150b7996893e965423501bbdb13'));
+  assert.ok(row.previousSha256.includes('de778f9ebbee25cd3e5b5944f0e61d3b76fd3be456ed1c6dcfa4f19aa7bf0698'));
   assert.equal(row.sha256,sha(seed));
  }
 });
