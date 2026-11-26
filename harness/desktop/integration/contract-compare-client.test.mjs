@@ -16,6 +16,26 @@ test('only same-named contract options show a directory or a distinguishable sho
   const labels=ctx.qxContractFileLabels(entries);
   assert.notEqual(labels[0].split(' · ')[1],labels[1].split(' · ')[1],'retain a distinction when hash prefixes coincide');
 });
+test('a denied preview comparison accessory hides without suppressing manual or server errors',async()=>{
+  const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  for(const [preview,status] of [[true,403],[false,403],[true,500]]){
+    const window={dispatchEvent(){},addEventListener(){}},document={createElement:()=>({}),head:{append(){}}};
+    const slots={inject:(_slot,fn)=>fn(),register:()=>()=>{}};
+    const state=[];let index=0,effect;
+    const React={createElement:(type,props,text)=>({type,props,text}),
+      useState(initial){const i=index++;if(!(i in state))state[i]=initial;return [state[i],v=>{state[i]=v;}];},
+      useEffect(fn){effect=fn;}};
+    vm.runInNewContext(code,{window,document,AbortController,AbortSignal,Event,fetch:async()=>({
+      ok:false,status,json:async()=>({error:'材料归属响应 '+status})})});
+    window.qxInstallContractComparison({slots},React);
+    const props={session:{id:'s'},initialPath:preview?'意见.docx':undefined,preview};
+    window.qxComparisonPanel(props);effect();
+    await new Promise(setImmediate);
+    index=0;const panel=window.qxComparisonPanel(props);
+    if(preview&&status===403)assert.equal(panel,null);
+    else {assert.equal(panel.props.role,'alert');assert.equal(panel.text,'材料归属响应 '+status);}
+  }
+});
 test('completed dossier result lists each judgment and only material rows can request their saved original', async()=>{
   const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
   const window={dispatchEvent(){}},document={createElement:()=>({remove(){}}),head:{append(){}},documentElement:{dataset:{qxSessionId:'here'}}};

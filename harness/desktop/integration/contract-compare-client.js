@@ -147,7 +147,7 @@ function qxContractFileLabels(entries) {
 }
 window.qxInstallContractComparison=function(ctx,React){
   const h=React.createElement,controller=new AbortController();
-  async function api(action,data){const response=await fetch('/api/qx-compare/'+action,{method:'POST',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify(data)});const value=await response.json();if(!response.ok){if(value.code==='SCOPE_CHANGED')window.dispatchEvent(new CustomEvent('qx-comparison-scope-changed',{detail:{sessionId:data.sessionId}}));throw Error(value.error||'对比未完成，请重试。');}return value;}
+  async function api(action,data){const response=await fetch('/api/qx-compare/'+action,{method:'POST',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify(data)});const value=await response.json();if(!response.ok){if(value.code==='SCOPE_CHANGED')window.dispatchEvent(new CustomEvent('qx-comparison-scope-changed',{detail:{sessionId:data.sessionId}}));throw Object.assign(Error(value.error||'对比未完成，请重试。'),{status:response.status});}return value;}
   const state=window.qxCreateComparisonState(api);
   function Picker({label,sessionId,scopeKey,value,onChange,disabled}){
     const [folder,setFolder]=React.useState(''),[files,setFiles]=React.useState(null),[error,setError]=React.useState('');
@@ -291,18 +291,19 @@ window.qxInstallContractComparison=function(ctx,React){
   }
   function Panel(props){
     const sessionId=props.session.sessionId||props.session.id;
-    const [context,setContext]=React.useState(null),[problem,setProblem]=React.useState(''),[scopeChanged,setScopeChanged]=React.useState(false);
+    const [context,setContext]=React.useState(null),[problem,setProblem]=React.useState(),[scopeChanged,setScopeChanged]=React.useState(false);
     React.useEffect(()=>{
       let alive=true,generation=0;
-      const refresh=()=>{const stamp=++generation;setContext(null);setProblem('');
-        api('context',{sessionId,path:props.initialPath}).then(value=>{if(alive&&stamp===generation)setContext(value)}).catch(error=>{if(alive&&stamp===generation)setProblem(error.message)});
+      const refresh=()=>{const stamp=++generation;setContext(null);setProblem();
+        api('context',{sessionId,path:props.initialPath}).then(value=>{if(alive&&stamp===generation)setContext(value)}).catch(error=>{if(alive&&stamp===generation)setProblem(error)});
       };
       const changed=event=>{if(event.detail.sessionId===sessionId){setScopeChanged(true);refresh();}};
       refresh();window.addEventListener('focus',refresh);window.addEventListener('qx-knowledge-binding-changed',refresh);
       window.addEventListener('qx-comparison-scope-changed',changed);
       return()=>{alive=false;window.removeEventListener('focus',refresh);window.removeEventListener('qx-knowledge-binding-changed',refresh);window.removeEventListener('qx-comparison-scope-changed',changed)};
     },[sessionId,props.initialPath]);
-    if(problem)return h('p',{role:'alert',className:'qx-compare-error'},problem);
+    if(props.preview&&problem?.status===403)return null;
+    if(problem)return h('p',{role:'alert',className:'qx-compare-error'},problem.message);
     if(!context)return h('span',{className:'qx-compare-muted'},'正在核对材料归属…');
     return h(ComparisonBody,{...props,initialPath:context.initialPath||props.initialPath,scopeKey:context.scopeKey,key:context.scopeKey,scopeChanged});
   }
