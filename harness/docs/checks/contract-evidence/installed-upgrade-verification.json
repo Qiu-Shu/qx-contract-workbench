@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-26",
+  "installation": "C:\\ai师兄平台",
+  "previousVersion": "0.2.19",
+  "installedVersion": "0.2.20",
+  "sourceCommit": "2f480e1",
+  "installerSha256": "2a1703efe53764b7f9250d7d7b1f2c51a7554b5b290a1ea58e45f01b5bc7a926",
+  "installerExitCode": 0,
+  "verifiedChangedProgramPaths": 83,
+  "isolatedUpgradeUnchangedFiles": 53210,
+  "noPendingUpdateTransaction": true,
+  "preservation": {
+    "scope": [
+      "workspace",
+      ".local/dsh-home",
+      ".local/desktop-data/model-credentials"
+    ],
+    "checkedBeforeFirstRelaunch": true,
+    "regularFiles": 2714,
+    "bytes": 51352932,
+    "links": 1,
+    "fileContentAndPathFingerprintMatched": true
+  },
+  "startup": {
+    "officialWindowResponding": true,
+    "hostPhase": "running",
+    "localEntryHttpStatus": 303,
+    "installedDefaultReviewMethodMatched": true
+  },
+  "publicRelease": false
+}

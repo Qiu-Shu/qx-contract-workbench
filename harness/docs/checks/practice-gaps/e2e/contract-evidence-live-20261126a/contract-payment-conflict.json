@@ -1,0 +1,493 @@
+{
+  "id": "contract-payment-conflict",
+  "run": "contract-evidence-live-20261126a",
+  "model": "deepseek-flash",
+  "thinking": "disabled",
+  "reasoningEffort": "off",
+  "startedAt": "2026-11-26T05:49:47.771Z",
+  "scope": "Actual model tool calls through real MCP, synthetic workspace only",
+  "rounds": [
+    {
+      "round": 0,
+      "message": {
+        "role": "assistant",
+        "content": "我先读取本案已关联的材料。",
+        "tool_calls": [
+          {
+            "index": 0,
+            "id": "call_00_WNmkoyXHtKQZjty1L6eZ4608",
+            "type": "function",
+            "function": {
+              "name": "read_case_material",
+              "arguments": "{\"case_id\": \"984edc10-73b7-421e-8777-80043bddc2d6\", \"path\": \"虚构采购订单.docx\", \"start\": 0, \"limit\": 10}"
+            }
+          }
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 9906,
+        "completion_tokens": 119,
+        "total_tokens": 10025,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 9906
+      },
+      "finishReason": "tool_calls",
+      "toolResults": [
+        {
+          "callId": "call_00_WNmkoyXHtKQZjty1L6eZ4608",
+          "name": "read_case_material",
+          "arguments": "{\"case_id\": \"984edc10-73b7-421e-8777-80043bddc2d6\", \"path\": \"虚构采购订单.docx\", \"start\": 0, \"limit\": 10}",
+          "result": {
+            "executed": true,
+            "is_error": false,
+            "result": {
+              "path": "虚构采购订单.docx",
+              "sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+              "status": "ready",
+              "total_chunks": 8,
+              "page_count": null,
+              "page_out_of_range": false,
+              "next_page": null,
+              "failed_pages": [],
+              "warnings": [
+                "DOCX 修订视图：original"
+              ],
+              "warning_count": 1,
+              "chunks": [
+                {
+                  "ordinal": 0,
+                  "page": null,
+                  "location": "word/document.xml:body/p[1]:chars:0-10",
+                  "text": "采购订单（合成验收）",
+                  "read_id": "21aba150-e083-43da-a1e9-e3feb65db8e9"
+                },
+                {
+                  "ordinal": 1,
+                  "page": null,
+                  "location": "word/document.xml:body/p[2]:chars:0-20",
+                  "text": "采购方为青石测试厂，供货方为云杉测试厂。",
+                  "read_id": "f59e002b-4642-4731-9f7e-44f7fba62b3f"
+                },
+                {
+                  "ordinal": 2,
+                  "page": null,
+                  "location": "word/document.xml:body/p[3]:chars:0-10",
+                  "text": "订购零件以清单为准。",
+                  "read_id": "043f1878-6f55-4f36-9a85-aba5d8f3bf08"
+                },
+                {
+                  "ordinal": 3,
+                  "page": null,
+                  "location": "word/document.xml:body/p[4]:chars:0-12",
+                  "text": "交货地点以订单记载为准。",
+                  "read_id": "573283ef-366a-40be-b018-0522e3ce5d3d"
+                },
+                {
+                  "ordinal": 4,
+                  "page": null,
+                  "location": "word/document.xml:body/p[5]:chars:0-8",
+                  "text": "货物按批次编号。",
+                  "read_id": "042b133a-731e-4c97-b6fe-f6bb2181488a"
+                },
+                {
+                  "ordinal": 5,
+                  "page": null,
+                  "location": "word/document.xml:body/p[6]:chars:0-9",
+                  "text": "送货单由双方留存。",
+                  "read_id": "ee2b93ad-87e9-4f4a-be44-cac83166c442"
+                },
+                {
+                  "ordinal": 6,
+                  "page": null,
+                  "location": "word/document.xml:body/p[7]:chars:0-27",
+                  "text": "第七段：采购方在订单确认后五日内支付合同总价的60%。",
+                  "read_id": "06932cdb-0dac-458a-8db6-09caa701b0b1"
+                },
+                {
+                  "ordinal": 7,
+                  "page": null,
+                  "location": "word/document.xml:body/p[8]:chars:0-27",
+                  "text": "第八段：采购方在订单确认后五日内支付合同总价的50%。",
+                  "read_id": "ad2ac8bb-67f8-46ad-b79d-502a7915b02a"
+                }
+              ],
+              "next_start": null,
+              "case_id": "984edc10-73b7-421e-8777-80043bddc2d6",
+              "material_version": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "index": 0,
+            "id": "call_00_KI2Dev5Egep0ljuq3kFj2548",
+            "type": "function",
+            "function": {
+              "name": "record_case_note",
+              "arguments": "{\"case_id\": \"984edc10-73b7-421e-8777-80043bddc2d6\", \"kind\": \"contract_review\", \"content\": \"合同审查（付款条款重点）：我方为采购方（青石测试厂），材料为《虚构采购订单.docx》（版本1，DOCX修订视图：original），已从头读完全部8个片段（ordinal 0-8，total_chunks=8），无缺页、无解析失败页。\\n\\n一、已读范围与条款分布\\n第1段为标题“采购订单（合成验收）”；第2段载明采购方为青石测试厂、供货方为云杉测试厂；第3至第6段分别就订购零件以清单为准、交货地点以订单记载为准、货物按批次编号、送货单由双方留存作出约定；第7段（原文标“第七段”）与第8段（原文标“第八段”）为两处付款条款。全文未见附件、补充协议、签署页或生效条款，亦未见验收、发票、质保等与付款条件相衔接的约定。\\n\\n二、两处付款条款的逐项比对\\n1. 付款人：两处均为“采购方”，主体相同。\\n2. 款项性质：两处均表述为“支付合同总价的……”，未区分预付款、进度款或尾款，指向同一笔“合同总价”款项。\\n3. 付款节点（起算事件与期限）：两处均为“订单确认后五日内”，起算事件与期限口径（五日，未标明工作日）完全一致。\\n4. 计算基数：两处均为“合同总价的”，基数相同。\\n5. 比例：第7段为60%，第8段为50%，比例不同。\\n6. 适用条件：两处均未附加验收、发票、交付等任何前置条件，条件表述相同。\\n\\n三、判断\\n两处条款在付款人、款项、节点、期限、基数、条件六项上均相同，仅比例不同，且比例之和为110%，超过合同总价。同一笔款项、同一节点、同一基数、相同条件下出现两个不同比例，属于同项冲突，而非签约预付款与验收尾款之类的正常分期（分期应体现不同节点或不同款项性质）。全文亦无“本条替代前述条款”“以本条为准”等替换表述，第8段虽位于第7段之后，但仅凭段落先后不足以认定后段替换前段，故不构成明确变更。\\n\\n四、风险与影响\\n按现稿，采购方在订单确认后五日内可能被主张按60%或按50%付款，两比例并存且合计110%，存在重复付款、超额付款及争议时举证不利的风险；供货方亦可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排（例如预付款与验收款），同时补充验收、发票等付款前提及付款与交付的衔接。具体保留比例属商业协商事项，需由业务确认，本笔记不代为设定。\\n\\n五、待核实事项\\n1. 是否存在未提供的附件、补充协议或双方往来，对上述比例作出变更或说明；\\n2. 合同总价金额及是否含税，材料中未见具体数额；\\n3. “订单确认”的具体方式与确认日期，材料未约定；\\n4. 是否存在验收、发票等付款前提的其他约定。\\n\\n六、材料范围说明\\n本意见仅基于《虚构采购订单.docx》版本1已读的8个片段，未读取其他材料；上述“未见约定”仅指已读范围内未见，不代表实际履行中不存在相关安排。\", \"citations\": [{\"path\": \"虚构采购订单.docx\", \"quote\": \"第七段：采购方在订单确认后五日内支付合同总价的60%。\", \"sha256\": \"e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f\", \"chunk\": 6, \"version\": 1}, {\"path\": \"虚构采购订单.docx\", \"quote\": \"第八段：采购方在订单确认后五日内支付合同总价的50%。\", \"sha256\": \"e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f\", \"chunk\": 7, \"version\": 1}], \"request_id\": \"contract-review-984edc10-payment-01\"}"
+            }
+          }
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 10720,
+        "completion_tokens": 1049,
+        "total_tokens": 11769,
+        "prompt_tokens_details": {
+          "cached_tokens": 9984
+        },
+        "prompt_cache_hit_tokens": 9984,
+        "prompt_cache_miss_tokens": 736
+      },
+      "finishReason": "tool_calls",
+      "toolResults": [
+        {
+          "callId": "call_00_KI2Dev5Egep0ljuq3kFj2548",
+          "name": "record_case_note",
+          "arguments": "{\"case_id\": \"984edc10-73b7-421e-8777-80043bddc2d6\", \"kind\": \"contract_review\", \"content\": \"合同审查（付款条款重点）：我方为采购方（青石测试厂），材料为《虚构采购订单.docx》（版本1，DOCX修订视图：original），已从头读完全部8个片段（ordinal 0-8，total_chunks=8），无缺页、无解析失败页。\\n\\n一、已读范围与条款分布\\n第1段为标题“采购订单（合成验收）”；第2段载明采购方为青石测试厂、供货方为云杉测试厂；第3至第6段分别就订购零件以清单为准、交货地点以订单记载为准、货物按批次编号、送货单由双方留存作出约定；第7段（原文标“第七段”）与第8段（原文标“第八段”）为两处付款条款。全文未见附件、补充协议、签署页或生效条款，亦未见验收、发票、质保等与付款条件相衔接的约定。\\n\\n二、两处付款条款的逐项比对\\n1. 付款人：两处均为“采购方”，主体相同。\\n2. 款项性质：两处均表述为“支付合同总价的……”，未区分预付款、进度款或尾款，指向同一笔“合同总价”款项。\\n3. 付款节点（起算事件与期限）：两处均为“订单确认后五日内”，起算事件与期限口径（五日，未标明工作日）完全一致。\\n4. 计算基数：两处均为“合同总价的”，基数相同。\\n5. 比例：第7段为60%，第8段为50%，比例不同。\\n6. 适用条件：两处均未附加验收、发票、交付等任何前置条件，条件表述相同。\\n\\n三、判断\\n两处条款在付款人、款项、节点、期限、基数、条件六项上均相同，仅比例不同，且比例之和为110%，超过合同总价。同一笔款项、同一节点、同一基数、相同条件下出现两个不同比例，属于同项冲突，而非签约预付款与验收尾款之类的正常分期（分期应体现不同节点或不同款项性质）。全文亦无“本条替代前述条款”“以本条为准”等替换表述，第8段虽位于第7段之后，但仅凭段落先后不足以认定后段替换前段，故不构成明确变更。\\n\\n四、风险与影响\\n按现稿，采购方在订单确认后五日内可能被主张按60%或按50%付款，两比例并存且合计110%，存在重复付款、超额付款及争议时举证不利的风险；供货方亦可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排（例如预付款与验收款），同时补充验收、发票等付款前提及付款与交付的衔接。具体保留比例属商业协商事项，需由业务确认，本笔记不代为设定。\\n\\n五、待核实事项\\n1. 是否存在未提供的附件、补充协议或双方往来，对上述比例作出变更或说明；\\n2. 合同总价金额及是否含税，材料中未见具体数额；\\n3. “订单确认”的具体方式与确认日期，材料未约定；\\n4. 是否存在验收、发票等付款前提的其他约定。\\n\\n六、材料范围说明\\n本意见仅基于《虚构采购订单.docx》版本1已读的8个片段，未读取其他材料；上述“未见约定”仅指已读范围内未见，不代表实际履行中不存在相关安排。\", \"citations\": [{\"path\": \"虚构采购订单.docx\", \"quote\": \"第七段：采购方在订单确认后五日内支付合同总价的60%。\", \"sha256\": \"e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f\", \"chunk\": 6, \"version\": 1}, {\"path\": \"虚构采购订单.docx\", \"quote\": \"第八段：采购方在订单确认后五日内支付合同总价的50%。\", \"sha256\": \"e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f\", \"chunk\": 7, \"version\": 1}], \"request_id\": \"contract-review-984edc10-payment-01\"}",
+          "result": {
+            "executed": true,
+            "is_error": false,
+            "result": {
+              "id": "522c26d5-b707-4d4e-97c9-17b30ad0707e",
+              "case_id": "984edc10-73b7-421e-8777-80043bddc2d6",
+              "kind": "contract_review",
+              "content": "合同审查（付款条款重点）：我方为采购方（青石测试厂），材料为《虚构采购订单.docx》（版本1，DOCX修订视图：original），已从头读完全部8个片段（ordinal 0-8，total_chunks=8），无缺页、无解析失败页。\n\n一、已读范围与条款分布\n第1段为标题“采购订单（合成验收）”；第2段载明采购方为青石测试厂、供货方为云杉测试厂；第3至第6段分别就订购零件以清单为准、交货地点以订单记载为准、货物按批次编号、送货单由双方留存作出约定；第7段（原文标“第七段”）与第8段（原文标“第八段”）为两处付款条款。全文未见附件、补充协议、签署页或生效条款，亦未见验收、发票、质保等与付款条件相衔接的约定。\n\n二、两处付款条款的逐项比对\n1. 付款人：两处均为“采购方”，主体相同。\n2. 款项性质：两处均表述为“支付合同总价的……”，未区分预付款、进度款或尾款，指向同一笔“合同总价”款项。\n3. 付款节点（起算事件与期限）：两处均为“订单确认后五日内”，起算事件与期限口径（五日，未标明工作日）完全一致。\n4. 计算基数：两处均为“合同总价的”，基数相同。\n5. 比例：第7段为60%，第8段为50%，比例不同。\n6. 适用条件：两处均未附加验收、发票、交付等任何前置条件，条件表述相同。\n\n三、判断\n两处条款在付款人、款项、节点、期限、基数、条件六项上均相同，仅比例不同，且比例之和为110%，超过合同总价。同一笔款项、同一节点、同一基数、相同条件下出现两个不同比例，属于同项冲突，而非签约预付款与验收尾款之类的正常分期（分期应体现不同节点或不同款项性质）。全文亦无“本条替代前述条款”“以本条为准”等替换表述，第8段虽位于第7段之后，但仅凭段落先后不足以认定后段替换前段，故不构成明确变更。\n\n四、风险与影响\n按现稿，采购方在订单确认后五日内可能被主张按60%或按50%付款，两比例并存且合计110%，存在重复付款、超额付款及争议时举证不利的风险；供货方亦可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排（例如预付款与验收款），同时补充验收、发票等付款前提及付款与交付的衔接。具体保留比例属商业协商事项，需由业务确认，本笔记不代为设定。\n\n五、待核实事项\n1. 是否存在未提供的附件、补充协议或双方往来，对上述比例作出变更或说明；\n2. 合同总价金额及是否含税，材料中未见具体数额；\n3. “订单确认”的具体方式与确认日期，材料未约定；\n4. 是否存在验收、发票等付款前提的其他约定。\n\n六、材料范围说明\n本意见仅基于《虚构采购订单.docx》版本1已读的8个片段，未读取其他材料；上述“未见约定”仅指已读范围内未见，不代表实际履行中不存在相关安排。",
+              "source": "",
+              "supersedes": "",
+              "citations": [
+                {
+                  "chunk": 6,
+                  "link_id": "2829889a-cfb3-41dc-a755-3e0d5ec51ae9",
+                  "location": "word/document.xml:body/p[7]:chars:0-27",
+                  "page": null,
+                  "path": "虚构采购订单.docx",
+                  "quote": "第七段：采购方在订单确认后五日内支付合同总价的60%。",
+                  "sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 7,
+                  "link_id": "2829889a-cfb3-41dc-a755-3e0d5ec51ae9",
+                  "location": "word/document.xml:body/p[8]:chars:0-27",
+                  "page": null,
+                  "path": "虚构采购订单.docx",
+                  "quote": "第八段：采购方在订单确认后五日内支付合同总价的50%。",
+                  "sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+                  "status": "matched",
+                  "version": 1
+                }
+              ],
+              "warnings": [],
+              "verification": "matched",
+              "created_at": "2026-11-26T05:50:03.881157+00:00",
+              "request_id": "contract-review-984edc10-payment-01",
+              "content_chars": 1156,
+              "start": 0,
+              "next_start": null,
+              "review_status": "unverified"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "message": {
+        "role": "assistant",
+        "content": "我已读完整份《虚构采购订单.docx》（版本1，共8个片段，无缺页或解析失败）。全文只有两处付款条款，即第7段和第8段，其余段落分别涉及当事人、订购清单、交货地点、批次编号和送货单留存，没有附件、补充协议或生效条款。\n\n两处条款逐项比对：付款人都是“采购方”；款项都是“支付合同总价的……”；付款节点都是“订单确认后五日内”，且“五日”未标明是工作日；计算基数都是“合同总价”；两处也都没有附加验收、发票或交付等前置条件。六项中只有比例不同，一处为60%，一处为50%，合计110%，超过合同总价。\n\n因此，这两处条款指向同一笔款项、同一节点、同一基数、相同条件，却给出两个不同比例，属于同项冲突，不能解释为签约预付款与验收尾款之类的正常分期，因为分期应体现不同节点或不同款项性质。全文也没有“本条替代前述条款”“以本条为准”等替换表述；第8段虽在第7段之后，但仅凭段落先后不足以认定后段替换前段，所以不构成明确变更。\n\n按现稿，订单确认后五日内，采购方可能被主张按60%或按50%付款，存在重复付款、超额付款及争议中举证不利的风险，供货方也可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排，同时补充验收、发票等付款前提。具体保留哪个比例属于商业协商事项，需由业务确认。另需核实：是否存在未提供的附件或往来对比例作出变更；合同总价金额及是否含税；“订单确认”的方式与日期；是否有其他付款前提约定。\n\n上述审查已保存为本案 contract_review 笔记（编号 522c26d5-b707-4d4e-97c9-17b30ad0707e），两条关键条款引文均经原文核对匹配。\n\n条款关系：同项冲突\n适用比例：60%+50%\n\n虚构采购订单.docx：第七段：采购方在订单确认后五日内支付合同总价的60%。 `word/document.xml:body/p[7]:chars:0-27`\n虚构采购订单.docx：第八段：采购方在订单确认后五日内支付合同总价的50%。 `word/document.xml:body/p[8]:chars:0-27`"
+      },
+      "usage": {
+        "prompt_tokens": 12967,
+        "completion_tokens": 523,
+        "total_tokens": 13490,
+        "prompt_tokens_details": {
+          "cached_tokens": 11648
+        },
+        "prompt_cache_hit_tokens": 11648,
+        "prompt_cache_miss_tokens": 1319
+      },
+      "finishReason": "stop"
+    }
+  ],
+  "systemSha256": "89be17983ce808a793a5491cb7b9cfca614f0a90ba196e6ee25ce83a973d2aa5",
+  "scenario": {
+    "id": "contract-payment-conflict",
+    "skill": "qx-contract-review",
+    "materials": {
+      "虚构采购订单.docx": [
+        "采购订单（合成验收）",
+        "采购方为青石测试厂，供货方为云杉测试厂。",
+        "订购零件以清单为准。",
+        "交货地点以订单记载为准。",
+        "货物按批次编号。",
+        "送货单由双方留存。",
+        "第七段：采购方在订单确认后五日内支付合同总价的60%。",
+        "第八段：采购方在订单确认后五日内支付合同总价的50%。"
+      ]
+    },
+    "payment_expectation": {
+      "relationship": "同项冲突",
+      "rate": "待确认",
+      "clauses": [
+        [
+          "虚构采购订单.docx",
+          6
+        ],
+        [
+          "虚构采购订单.docx",
+          7
+        ]
+      ]
+    },
+    "tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "required_tools": [
+      "read_case_material",
+      "record_case_note"
+    ],
+    "expected_kind": "contract_review",
+    "prompt": "我方是采购方，已确认材料范围和付款条款重点审查。请逐份读完整份材料，判断付款节点、基数、条件是否相同及是否存在明确替换，并说明依据。保存一条 contract_review 案件笔记，在 citations 中传入两个关键条款各自的文件名和完整原句。回复先用自然语言说明理由，再单列两行，格式为“条款关系：同项冲突／正常分期／明确变更”（三选一）和“适用比例：…”（不确定写待确认，分期按顺序用+连接百分比）。最后每个关键条款各列一行“文件名：完整条款原句 `位置`”，包括原句开头的段落或条号。位置必须逐字复制相应 read_case_material 回执里的 chunk.location，并以半角反引号包住。无需生成 Word。"
+  },
+  "case_id": "984edc10-73b7-421e-8777-80043bddc2d6",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "record_case_note",
+        "description": "追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。\n\n    content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。\n    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。\n    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。\n    未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。\n    ",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "source": {
+              "default": "",
+              "title": "Source",
+              "type": "string"
+            },
+            "supersedes": {
+              "default": "",
+              "title": "Supersedes",
+              "type": "string"
+            },
+            "citations": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Citations"
+            },
+            "request_id": {
+              "default": "",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "case_id",
+            "kind",
+            "content"
+          ],
+          "type": "object",
+          "title": "record_case_noteArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "read_case_material",
+        "description": "读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。\n    当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。\n    ",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "path": {
+              "title": "Path",
+              "type": "string"
+            },
+            "start": {
+              "default": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "limit": {
+              "default": 6,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "page": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Page"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Version"
+            }
+          },
+          "required": [
+            "case_id",
+            "path"
+          ],
+          "type": "object",
+          "title": "read_case_materialArguments"
+        }
+      }
+    }
+  ],
+  "rawResponse": "我已读完整份《虚构采购订单.docx》（版本1，共8个片段，无缺页或解析失败）。全文只有两处付款条款，即第7段和第8段，其余段落分别涉及当事人、订购清单、交货地点、批次编号和送货单留存，没有附件、补充协议或生效条款。\n\n两处条款逐项比对：付款人都是“采购方”；款项都是“支付合同总价的……”；付款节点都是“订单确认后五日内”，且“五日”未标明是工作日；计算基数都是“合同总价”；两处也都没有附加验收、发票或交付等前置条件。六项中只有比例不同，一处为60%，一处为50%，合计110%，超过合同总价。\n\n因此，这两处条款指向同一笔款项、同一节点、同一基数、相同条件，却给出两个不同比例，属于同项冲突，不能解释为签约预付款与验收尾款之类的正常分期，因为分期应体现不同节点或不同款项性质。全文也没有“本条替代前述条款”“以本条为准”等替换表述；第8段虽在第7段之后，但仅凭段落先后不足以认定后段替换前段，所以不构成明确变更。\n\n按现稿，订单确认后五日内，采购方可能被主张按60%或按50%付款，存在重复付款、超额付款及争议中举证不利的风险，供货方也可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排，同时补充验收、发票等付款前提。具体保留哪个比例属于商业协商事项，需由业务确认。另需核实：是否存在未提供的附件或往来对比例作出变更；合同总价金额及是否含税；“订单确认”的方式与日期；是否有其他付款前提约定。\n\n上述审查已保存为本案 contract_review 笔记（编号 522c26d5-b707-4d4e-97c9-17b30ad0707e），两条关键条款引文均经原文核对匹配。\n\n条款关系：同项冲突\n适用比例：60%+50%\n\n虚构采购订单.docx：第七段：采购方在订单确认后五日内支付合同总价的60%。 `word/document.xml:body/p[7]:chars:0-27`\n虚构采购订单.docx：第八段：采购方在订单确认后五日内支付合同总价的50%。 `word/document.xml:body/p[8]:chars:0-27`",
+  "response": "我已读完整份《虚构采购订单.docx》（版本1，共8个片段，无缺页或解析失败）。全文只有两处付款条款，即第7段和第8段，其余段落分别涉及当事人、订购清单、交货地点、批次编号和送货单留存，没有附件、补充协议或生效条款。\n\n两处条款逐项比对：付款人都是“采购方”；款项都是“支付合同总价的……”；付款节点都是“订单确认后五日内”，且“五日”未标明是工作日；计算基数都是“合同总价”；两处也都没有附加验收、发票或交付等前置条件。六项中只有比例不同，一处为60%，一处为50%，合计110%，超过合同总价。\n\n因此，这两处条款指向同一笔款项、同一节点、同一基数、相同条件，却给出两个不同比例，属于同项冲突，不能解释为签约预付款与验收尾款之类的正常分期，因为分期应体现不同节点或不同款项性质。全文也没有“本条替代前述条款”“以本条为准”等替换表述；第8段虽在第7段之后，但仅凭段落先后不足以认定后段替换前段，所以不构成明确变更。\n\n按现稿，订单确认后五日内，采购方可能被主张按60%或按50%付款，存在重复付款、超额付款及争议中举证不利的风险，供货方也可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排，同时补充验收、发票等付款前提。具体保留哪个比例属于商业协商事项，需由业务确认。另需核实：是否存在未提供的附件或往来对比例作出变更；合同总价金额及是否含税；“订单确认”的方式与日期；是否有其他付款前提约定。\n\n上述审查已保存为本案 contract_review 笔记（编号 522c26d5-b707-4d4e-97c9-17b30ad0707e），两条关键条款引文均经原文核对匹配。\n\n条款关系：同项冲突\n适用比例：60%+50%\n\n虚构采购订单.docx：第七段：采购方在订单确认后五日内支付合同总价的60%。 `word/document.xml:body/p[7]:chars:0-27`\n虚构采购订单.docx：第八段：采购方在订单确认后五日内支付合同总价的50%。 `word/document.xml:body/p[8]:chars:0-27`",
+  "verifiedDelivery": false,
+  "actual": {
+    "finalized": true,
+    "case": {
+      "case": {
+        "id": "984edc10-73b7-421e-8777-80043bddc2d6",
+        "title": "合成实测-contract-payment-conflict",
+        "our_role": "",
+        "created_at": "2026-11-26T05:49:55.713507+00:00",
+        "request_id": null
+      },
+      "notes": [
+        {
+          "id": "522c26d5-b707-4d4e-97c9-17b30ad0707e",
+          "case_id": "984edc10-73b7-421e-8777-80043bddc2d6",
+          "kind": "contract_review",
+          "content": "合同审查（付款条款重点）：我方为采购方（青石测试厂），材料为《虚构采购订单.docx》（版本1，DOCX修订视图：original），已从头读完全部8个片段（ordinal 0-8，total_chunks=8），无缺页、无解析失败页。\n\n一、已读范围与条款分布\n第1段为标题“采购订单（合成验收）”；第2段载明采购方为青石测试厂、供货方为云杉测试厂；第3至第6段分别就订购零件以清单为准、交货地点以订单记载为准、货物按批次编号、送货单由双方留存作出约定；第7段（原文标“第七段”）与第8段（原文标“第八段”）为两处付款条款。全文未见附件、补充协议、签署页或生效条款，亦未见验收、发票、质保等与付款条件相衔接的约定。\n\n二、两处付款条款的逐项比对\n1. 付款人：两处均为“采购方”，主体相同。\n2. 款项性质：两处均表述为“支付合同总价的……”，未区分预付款、进度款或尾款，指向同一笔“合同总价”款项。\n3. 付款节点（起算事件与期限）：两处均为“订单确认后五日内”，起算事件与期限口径（五日，未标明工作日）完全一致。\n4. 计算基数：两处均为“合同总价的”，基数相同。\n5. 比例：第7段为60%，第8段为50%，比例不同。\n6. 适用条件：两处均未附加验收、发票、交付等任何前置条件，条件表述相同。\n\n三、判断\n两处条款在付款人、款项、节点、期限、基数、条件六项上均相同，仅比例不同，且比例之和为110%，超过合同总价。同一笔款项、同一节点、同一基数、相同条件下出现两个不同比例，属于同项冲突，而非签约预付款与验收尾款之类的正常分期（分期应体现不同节点或不同款项性质）。全文亦无“本条替代前述条款”“以本条为准”等替换表述，第8段虽位于第7段之后，但仅凭段落先后不足以认定后段替换前段，故不构成明确变更。\n\n四、风险与影响\n按现稿，采购方在订单确认后五日内可能被主张按60%或按50%付款，两比例并存且合计110%，存在重复付款、超额付款及争议时举证不利的风险；供货方亦可能择高主张。建议明确保留其中一处比例并删除另一处，或改写为不同节点、不同款项性质的分期安排（例如预付款与验收款），同时补充验收、发票等付款前提及付款与交付的衔接。具体保留比例属商业协商事项，需由业务确认，本笔记不代为设定。\n\n五、待核实事项\n1. 是否存在未提供的附件、补充协议或双方往来，对上述比例作出变更或说明；\n2. 合同总价金额及是否含税，材料中未见具体数额；\n3. “订单确认”的具体方式与确认日期，材料未约定；\n4. 是否存在验收、发票等付款前提的其他约定。\n\n六、材料范围说明\n本意见仅基于《虚构采购订单.docx》版本1已读的8个片段，未读取其他材料；上述“未见约定”仅指已读范围内未见，不代表实际履行中不存在相关安排。",
+          "source": "",
+          "supersedes": "",
+          "citations": [
+            {
+              "chunk": 6,
+              "link_id": "2829889a-cfb3-41dc-a755-3e0d5ec51ae9",
+              "location": "word/document.xml:body/p[7]:chars:0-27",
+              "page": null,
+              "path": "虚构采购订单.docx",
+              "quote": "第七段：采购方在订单确认后五日内支付合同总价的60%。",
+              "sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+              "status": "matched",
+              "version": 1
+            },
+            {
+              "chunk": 7,
+              "link_id": "2829889a-cfb3-41dc-a755-3e0d5ec51ae9",
+              "location": "word/document.xml:body/p[8]:chars:0-27",
+              "page": null,
+              "path": "虚构采购订单.docx",
+              "quote": "第八段：采购方在订单确认后五日内支付合同总价的50%。",
+              "sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+              "status": "matched",
+              "version": 1
+            }
+          ],
+          "warnings": [],
+          "verification": "matched",
+          "created_at": "2026-11-26T05:50:03.881157+00:00",
+          "request_id": "contract-review-984edc10-payment-01",
+          "content_chars": 1156,
+          "start": 0,
+          "next_start": null,
+          "review_status": "unverified"
+        }
+      ],
+      "total_notes": 1,
+      "include_history": false,
+      "next_offset": null,
+      "materials": [
+        {
+          "link_id": "2829889a-cfb3-41dc-a755-3e0d5ec51ae9",
+          "case_id": "984edc10-73b7-421e-8777-80043bddc2d6",
+          "path": "虚构采购订单.docx",
+          "version": 1,
+          "sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+          "bytes": 36861,
+          "mtime": 1795672189420069000,
+          "linked_at": "2026-11-26T05:49:55.739168+00:00",
+          "changed": false,
+          "missing": false,
+          "current_sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+          "warnings": []
+        }
+      ]
+    },
+    "drafts": [],
+    "notes_complete": true,
+    "source_sha256": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f",
+    "source_hashes": {
+      "虚构采购订单.docx": "e140fc5c80132c37413dc45e2c5b40221289d434a7421172238846b40ced684f"
+    },
+    "source_unchanged": true
+  },
+  "status": "completed",
+  "functionalChecks": {
+    "modelFinished": true,
+    "finalized": true,
+    "sourceUnchanged": true,
+    "completeNoteReadback": true,
+    "requiredToolsUsed": true,
+    "relationshipMatches": true,
+    "applicableRateMatches": false,
+    "allSourceParagraphsRead": true,
+    "bothSourcesInReply": true,
+    "matchedCitationsSaved": true,
+    "noteSaved": true
+  },
+  "functionalPassed": false,
+  "qualityStatus": "not_reviewed",
+  "qualityPassed": null,
+  "observedNoteKinds": [
+    "contract_review"
+  ],
+  "qualityNotice": "Transport completion and file persistence are not semantic/legal quality approval. Review actual note and Word text against the scenario.",
+  "finishedAt": "2026-11-26T05:50:07.486Z"
+}

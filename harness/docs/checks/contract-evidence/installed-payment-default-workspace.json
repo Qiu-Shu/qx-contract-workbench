@@ -1,0 +1,14 @@
+{
+  "applicationVersion": "0.2.19",
+  "surface": "installed Electron, normal default chat workspace",
+  "sentThroughComposer": [
+    "数值原稿.txt",
+    "数值修改稿.txt"
+  ],
+  "confirmation": "user message contains both filenames; local fixture reply visibly received",
+  "syntheticParsedWith": "installed import_material and parse_material, real stdio MCP",
+  "indexedUploads": 2,
+  "matchingDefaultPickerEntries": 0,
+  "generatedModelResponse": false,
+  "externalModelRequests": 0
+}

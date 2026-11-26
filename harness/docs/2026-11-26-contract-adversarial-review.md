@@ -1,5 +1,7 @@
 # AI 师兄合同工作流对抗性验收
 
+**本机交付结论（11 月 26 日下午）**　正式安装目录已从 0.2.19 原位升级至 0.2.20，已重新打开。三组虚构合同通过实际 DeepSeek 回答与笔记复核，六处引文在已安装载荷逐一点击通过。下文保留早先离线测试的结果和当时遇到的限制。[原位升级记录](checks/contract-evidence/installed-upgrade-verification.json) · [正式程序实点记录](checks/contract-evidence/installed-payment-upgraded.json) · [由正式程序生成的合成 Word](checks/contract-evidence/付款对照验收意见.docx)
+
 2026 年 11 月 26 日，基于 `feat/contract-evidence-acceptance` 的 `4431b86`，在独立工作树使用虚构合同、接待记录和案件。所有“通过”均指表内对应的入口。三类付款合同走真实本地 MCP，使用预设回复回放。Chromium 加载改动后的源码和现有 Harness 运行环境。模型调用 0 次，费用 0 元。
 
 ## 律师会遇到的反例
@@ -81,3 +83,35 @@ node desktop/check_contract_source_ui.cjs
 **真实模型仍待验。** 访问 DeepSeek 官方端点返回 `EACCES`；现有正式 Electron 以安装版应用为入口，本机缺少运行现有评测脚本所需的开发版 Electron。本轮模型 HTTP 请求为 0，5 元预算未动用。联网开发机可从此工作树的 `harness` 目录运行[三例共用账本的既有入口](2026-11-25-contract-evidence-acceptance.md)。`QX_TEST_ELECTRON` 指向开发版 electron.exe，`QX_TEST_PYTHON` 可指向正式载荷的 `runtime/python/python.exe`。逐份核对实际回复中的理由和两处原句，再作模型验收结论。
 
 **正式安装仍待交付。** 当前会话不能写入正式安装目录；签名增量构建所需的固定安装器基线本机不齐，访问锁文件中官方安装器 URL 的 HEAD 请求同样返回 `EACCES`。正式程序实测仍为 0.2.19。后续发布需使用包含现有 0.2.19 升级路径的新版本，按[正式构建说明](../packaging/README.md)验证升级并复跑两稿筛选、原文和 Word 导出。
+
+## 11 月 26 日本机续验 · 真实模型
+
+在 Windows 本机从集成提交 `b314161` 接续。三轮均使用原来的三组虚构 DOCX、相同的评测问题和同一 5 元账本。评测通过应用的凭据接口访问 DeepSeek Flash，保存每轮工具回执、原始回复和回读的案件笔记。
+
+| 合成场景 | 最终回复和笔记的实质判断 | 两处依据 |
+| --- | --- | --- |
+| 同项冲突 | 同一付款人、节点和合同总价下，60% 与 50% 互相冲突，适用比例待确认。两种口径相差合同总价的 10%，确认多付还需要适用依据与实付凭证。 | 采购订单第 7、8 段 |
+| 正常分期 | 订单确认后五日内付 60%，全部验收合格后五日内付 40%。分别说明各期起算条件，材料未证明已经到期或支付。 | 采购订单第 7、8 段 |
+| 补充协议 | 补充协议载明双方已签署生效，并明确替换订单第七段。现行比例为 50%，原期限和基数沿用，既往付款情况须核凭证。 | 采购订单第 7 段、补充协议第 2 段 |
+
+[首轮同项冲突回答](checks/practice-gaps/e2e/contract-evidence-live-20261126a/contract-payment-conflict.json)正文识别了冲突，结尾却把两项并列为应付比例。[第二轮回答](checks/practice-gaps/e2e/contract-evidence-live-20261126b/contract-payment-conflict.json)把适用比例改对，仍断言按较高比例将多付。两次均保留原报告，修正了共用审查方法、安装种子及默认配置迁移清单。最终逐份核查了回答与笔记的理由。三例均完整读取材料，原件摘要一致，六条引文均在笔记中匹配。[冲突回答](checks/practice-gaps/e2e/contract-evidence-live-20261126c/contract-payment-conflict.json) · [分期回答](checks/practice-gaps/e2e/contract-evidence-live-20261126c/contract-payment-installments.json) · [改约回答](checks/practice-gaps/e2e/contract-evidence-live-20261126c/contract-payment-amendment.json)
+
+共用账本记录 28 次请求，输入 315,506 tokens，输出 14,457 tokens，全部已返回用量。依账本按高峰、输入全未命中缓存的费率估算为 0.746668 元。账单实扣可能更低。[用量进度](checks/practice-gaps/e2e/contract-evidence-live-20261126c/progress.jsonl) · [DeepSeek 计费说明](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+
+用原装 0.2.19 的默认审查方法在隔离目录实测了升级迁移。旧默认更新为新稿，迁移备份保留旧稿原字节；另一个样例里的自定义方法逐字保留。两例二次启动均识别为已经迁移。
+
+### 实点引文与上传入口
+
+用最终三份真实回复、当时的读取回执及同批虚构原件还原会话。逐项点击两个引文，核对文件名、结构化原句、右侧 Word 文字层高亮和返回后的焦点。冲突与分期分别打开订单第 7、8 段；改约先打开订单第 7 段，再切换至补充协议第 2 段。六处全部通过，重放未调用模型。已修复汉字和数字之间的排版空格、同段两份文件引文的上下文混用，以及切换文件时旧面板取消新高亮的情况。[冲突实点](checks/practice-gaps/e2e/contract-evidence-live-20261126c/ui/contract-payment-conflict/report.json) · [分期实点](checks/practice-gaps/e2e/contract-evidence-live-20261126c/ui/contract-payment-installments/report.json) · [改约实点](checks/practice-gaps/e2e/contract-evidence-live-20261126c/ui/contract-payment-amendment/report.json)
+
+在正式 0.2.19 的空白隔离配置中，新建合同审查对话，发送并解析两份合成稿件。系统将附件存入应用材料库，默认会话位于另一工作区，两份已发稿件在对比选择器中的匹配数为 0。修复后可通过当前对话的已发送附件记录读取这两稿，并在原对话复用已解析索引、比较结果和原文定位。另案关联、未发送到当前会话及内容已被替换的外部文件仍受原有归属与摘要检查约束。同名附件在下拉框中可按目录或短摘要区分。[0.2.19 默认入口复现](checks/contract-evidence/installed-payment-default-workspace.json)
+
+### 本机正式程序 0.2.20
+
+从正式 0.2.19 原目录安装，安装器退出码为 0，注册版本变为 0.2.20。升级涉及的 83 个程序路径在安装前后分别核对了旧、新摘要。工作区、会话配置和模型凭据目录中的 2,714 个普通文件（51,352,932 字节）及 1 个链接，在关闭旧程序后与首次重启前的内容和路径校验一致。原资料目录重启后，正式窗口恢复响应，宿主进入运行状态，默认合同审查方法与安装包一致。[安装与资料核验](checks/contract-evidence/installed-upgrade-verification.json)
+
+从已安装的 EXE 新开合成资料目录，在默认聊天工作区实际发送两稿，无须切换材料目录。7 处变化筛为比例、金额、计算基数和付款条件 4 处，第 8 行分别定位到“收到发票后付款。”和“开具发票后付款。”。同一对话内由本地模拟服务选择正式生成工具，实际写出 36,900 字节 Word，点击工具回复的文件链接打开预览，文内两处引文和磁盘文件一致，预览没有误报访问限制。两份合成原稿摘要保持一致，本次桌面操作没有新增模型请求。[正式程序结果](checks/contract-evidence/installed-payment-upgraded.json) · [导出的 Word 样件](checks/contract-evidence/付款对照验收意见.docx)
+
+另用正式安装载荷在三个独立 Chromium 会话回放最终真实回答，六处文件、段落、Word 高亮和返回焦点全部通过。[同项冲突](checks/practice-gaps/e2e/contract-evidence-live-20261126c/ui-installed/contract-payment-conflict/report.json) · [正常分期](checks/practice-gaps/e2e/contract-evidence-live-20261126c/ui-installed/contract-payment-installments/report.json) · [补充协议](checks/practice-gaps/e2e/contract-evidence-live-20261126c/ui-installed/contract-payment-amendment/report.json)
+
+最终合同定向 Node 回归 114 项通过、0 项失败，另有 2 项因缺历史对照资料跳过。引文与解析身份 Python 回归 13 项通过，真实 stdio MCP 的 7 项业务检查通过。候选载荷还回放了开庭提纲回看原文和两份 Word 实名副本导出。验收使用本机与合成材料，未在其他电脑、真实客户合同上复验，未发布 GitHub 版本。

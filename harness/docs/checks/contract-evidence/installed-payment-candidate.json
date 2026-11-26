@@ -1,0 +1,55 @@
+{
+  "applicationVersion": "0.2.20",
+  "executable": "C:\\律师项目\\AI-Shixiong-contract-evidence\\.local\\release-0.2.20\\qa-program\\QunxingWorkbench.exe",
+  "appAsarSha256": "ac464a5ad9dd90bc53198eb51d2122fb7c7d48a5da394832472370645d6f09ac",
+  "stage": "candidate",
+  "materials": "synthetic only",
+  "externalModelRequests": 0,
+  "comparisonClientSha256": "fc5db097d3f01dd184324475f82bf2d34ed6738a3097152c7151bf1cfd64ed00",
+  "sentViaComposer": [
+    "数值原稿.txt",
+    "数值修改稿.txt"
+  ],
+  "chatWorkspaceDiffersFromMaterials": true,
+  "sessionStayedSame": true,
+  "allChanges": 7,
+  "filteredChanges": 4,
+  "categories": [
+    "比例",
+    "金额",
+    "计算基数",
+    "付款条件"
+  ],
+  "line8Sources": [
+    {
+      "file": "数值原稿.txt",
+      "line": 8,
+      "quote": "收到发票后付款。"
+    },
+    {
+      "file": "数值修改稿.txt",
+      "line": 8,
+      "quote": "开具发票后付款。"
+    }
+  ],
+  "word": {
+    "filename": "付款对照验收意见.docx",
+    "bytes": 36900,
+    "sha256": "0d92c1e76eafd6077f37b9180905787dd650fe76defdf682bbb99be63d5d8dd9",
+    "actualTool": "mcp__qx_materials__write_contract_opinion",
+    "toolCaller": "loopback fixture through normal chat turn",
+    "reopenedDocxQuotes": [
+      "收到发票后付款。",
+      "开具发票后付款。"
+    ],
+    "linkVisibleInGeneratingConversation": true,
+    "previewOpenedFromGeneratingConversation": true,
+    "previewQuotes": [
+      "收到发票后付款。",
+      "开具发票后付款。"
+    ],
+    "comparisonWarningBesidePreview": false
+  },
+  "originalHashesUnchanged": true,
+  "result": "passed"
+}

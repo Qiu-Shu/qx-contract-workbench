@@ -1,0 +1,3 @@
+{"time":"2026-11-26T05:50:07.488Z","id":"contract-payment-conflict","status":"completed","rounds":3,"conservativeCNY":0.08071400000000001}
+{"time":"2026-11-26T05:50:26.424Z","id":"contract-payment-installments","status":"completed","rounds":3,"conservativeCNY":0.15974000000000002}
+{"time":"2026-11-26T05:50:49.293Z","id":"contract-payment-amendment","status":"completed","rounds":3,"conservativeCNY":0.23901}

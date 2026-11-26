@@ -1,0 +1,42 @@
+{
+  "applicationVersion": "0.2.19",
+  "selectedMaterialWorkspaceThroughNativeDialog": true,
+  "sentViaComposer": true,
+  "matchingFilesWithoutMcpIndexSetup": 2,
+  "externalModelRequests": 0,
+  "allChanges": 7,
+  "paymentFilter": {
+    "label": "金额 0",
+    "count": 0
+  },
+  "line8Sources": [
+    {
+      "file": "数值原稿.txt",
+      "line": 8,
+      "quote": "收到发票后付款。"
+    },
+    {
+      "file": "数值修改稿.txt",
+      "line": 8,
+      "quote": "开具发票后付款。"
+    }
+  ],
+  "exportedWord": {
+    "filename": "合成付款审查意见.docx",
+    "sha256": "bbed7c69321e2fc790827c0623a713cc3dcc9189efa33493dc8d666489dbac47",
+    "bytes": 37106,
+    "readback": "合成对照意见。原稿第8行：收到发票后付款。 修改稿第8行：开具发票后付款。",
+    "transport": "installed business MCP stdio"
+  },
+  "result": "baseline-confirmed",
+  "openedGeneratedDocxInInstalledWindow": {
+    "route": "新标签页 → 工作区文件 → drafts → 合成付款审查意见.docx",
+    "previewQuotes": [
+      "收到发票后付款。",
+      "开具发票后付款。"
+    ],
+    "openWithWps": true,
+    "showFileLocation": true,
+    "downloadButtonSeen": false
+  }
+}
