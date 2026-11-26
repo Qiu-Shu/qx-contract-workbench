@@ -450,7 +450,9 @@ function migrateInstalledSkillQuality(options){
   const revision=spec.fileRevision??1;
   if(!Number.isSafeInteger(revision)||revision<1)throw new Error('Invalid Skill quality file revision.');
   const fileVersion=revision===1?spec.version:spec.version+'-files-'+revision;
-  const files=migrateSkillFiles(options,{version:fileVersion,defaults,targets});
+  const instruction=spec.caseNoteInstruction;
+  if(instruction&&![instruction.previousSha256,instruction.sha256].every(h=>/^[a-f0-9]{64}$/.test(h)))throw Error('Invalid case note instruction hashes.');
+  const files=migrateSkillFiles(options,{version:fileVersion,defaults,targets,instruction});
   if(files.status==='deferred')return files;
   const sectionHeading=headings[versionIndex];
   if(!knowledgeSection(options.seedInstructions||'',sectionHeading))return {...files,status:'deferred'};
@@ -462,12 +464,26 @@ function migrateInstalledSkillQuality(options){
   return {...files,instructions};
 }
 
-function migrateSkillFiles({data,payload},{version,defaults,targets={}}){
+function migrateSkillFiles({data,payload},{version,defaults,targets={},instruction}){
   data=path.resolve(data);
   const migrationRoot=path.join(data,'.local/migrations'),marker=path.join(migrationRoot,version+'.json');
   assertNoLinks(data,marker);
   if(fs.existsSync(marker))return {status:'already-applied',changedFiles:[]};
   const changes=[],preservedCustom=[],pending=[];
+  if(instruction){
+    const relative='AGENTS.md',file=path.join(data,'workspace',relative),seed=path.join(payload,'workspace-seed',relative);
+    assertNoLinks(data,file);assertNoLinks(path.resolve(payload),path.resolve(seed));
+    const hash=line=>createHash('sha256').update(line).digest('hex');
+    const next=fs.existsSync(seed)&&fs.readFileSync(seed,'utf8').split(/\r?\n/).find(line=>hash(line)===instruction.sha256);
+    if(!next)pending.push(relative);
+    else if(fs.existsSync(file)){
+      const original=fs.readFileSync(file),text=original.toString('utf8');
+      // Replace only the exact shipped line, preserving local additions and the original line endings.
+      const contents=text.replace(/[^\r\n]+/g,line=>hash(line)===instruction.previousSha256?next:line);
+      if(contents!==text)changes.push({file,relative,original,contents});
+      else if(!text.split(/\r?\n/).includes(next))preservedCustom.push(relative);
+    }
+  }
   for(const [relative,hash] of Object.entries(defaults)){
     const file=path.join(data,'workspace',relative),seed=path.join(payload,'workspace-seed',relative);
     assertNoLinks(data,file);

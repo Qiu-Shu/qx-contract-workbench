@@ -63,6 +63,7 @@ function qxWordQuoteRange(pane, quote) {
 window.qxContractPreview=function(ctx,sessionId,source){
   window.qxContractPreview.cancel?.();
   if(document.documentElement.dataset.qxSessionId!==sessionId)throw Error('对话已切换，请回原对话重新定位。');
+  if(source.archived||source.reference.revision_mode)return;
   const path=source.absolutePath.replace(/\\/g,'/'),address='dsh-resource://file/session/'+encodeURIComponent(sessionId)+'/'+path.split('/').map(encodeURIComponent).join('/');
   ctx.sidebarRight.openResource(address,{params:source.reference.line?{line:source.reference.line}:{}});
   const wordQuote=source.reference.location?.startsWith('word/document.xml:')&&source.text&&window.CSS?.highlights&&window.Highlight;
@@ -156,14 +157,33 @@ window.qxInstallContractComparison=function(ctx,React){
     return h('div',{className:'qx-compare-picker'},h('label',null,label,h('select',{'aria-label':label,disabled:disabled||!files,value:'',onChange:event=>{const entry=files.entries[Number(event.target.value)];if(!entry)return;const path=entry.path||[folder,entry.name].filter(Boolean).join('/');entry.type==='directory'?setFolder(path):onChange(path);}},h('option',{value:''},files?'选择文件或进入文件夹':'正在读取文件…'),files?.entries.map((entry,i)=>h('option',{key:entry.path||entry.name,value:i},labels[i])))),folder&&h('button',{type:'button',disabled,onClick:()=>setFolder(folder.split('/').slice(0,-1).join('/'))},'返回上层'),h('p',null,value||'尚未选择'),error&&h('p',{role:'alert'},error),files?.truncated&&h('p',null,'文件较多，请从具体子文件夹选择。'));
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
+  const viewLabel=mode=>mode==='original'?'原始稿':mode==='accepted_view'?'接受修订稿':'';
+  const noteSource=item=>item?.status==='matched'&&typeof item.path==='string'&&/\.docx$/i.test(item.path)&&
+    (item.revision_mode==null||viewLabel(item.revision_mode))&&typeof (item.quote??item.exact_quote)==='string'&&(item.quote??item.exact_quote).length>0&&
+    Number.isSafeInteger(item.chunk)&&item.chunk>=0&&Number.isSafeInteger(item.version)&&item.version>0&&item.link_id&&/^[a-f0-9]{64}$/.test(item.sha256);
+  const hasNoteSources=note=>['contract_review','review'].includes(note?.kind)&&Array.isArray(note.citations)&&note.citations.some(noteSource);
+  function toolReceipt(block,phase){
+    if(phase!=='result'||block.isError)return;
+    try{return JSON.parse(block.content.filter(part=>part.type==='text').map(part=>part.text).join('\n'));}
+    catch{ /* Older tool calls may not have a structured result. */ }
+  }
+  function CaseSources(props){
+    const result=toolReceipt(props.block,props.phase);
+    const notes=Array.isArray(result?.notes)?result.notes.filter(hasNoteSources):[];
+    if(notes.length)return h(React.Fragment,null,notes.map(stored=>h(SourceCard,{...props,key:stored.id,stored,note:true})));
+    if(props.reply)return null;
+    const label=props.phase!=='result'?'正在读取案件…':props.block.isError?'读取案件失败':'查看案件记录';
+    return props.inspect?h('button',{type:'button',onClick:props.inspect},label):h('span',null,label);
+  }
   function SourceExcerpt({source, sectionRef, onReturn, returnLabel='返回回答中的引文'}) {
+    const view=viewLabel(source.reference.revision_mode), archive=source.archived||!!view;
     const evidence=h(React.Fragment,null,!onReturn&&h('p',null,source.reference.path),
       source.context.map(row=>h(row.selected?'mark':'p',{key:row.paragraph},row.text)),
       h('p',{className:'qx-compare-muted'},'原件 SHA-256：'+source.reference.sha256),
       !source.reference.page&&!source.reference.line&&h('p',null,'来源位置：'+source.reference.location+
-        (source.reference.location?.startsWith('word/document.xml:')?'。Word 页码随排版变化，请在右侧原件中核对。':'')));
+        (!archive&&source.reference.location?.startsWith('word/document.xml:')?'。Word 页码随排版变化，请在右侧原件中核对。':'')));
     const wordParagraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(source.reference.location || '');
-    const title=h('h3',null,'原文回看 · '+(wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference)));
+    const title=h('h3',null,(view?view+'归档原文':archive?'历史归档（未记录修订视图）':'原文回看')+' · '+(wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference)));
     return h('section',{className:'qx-compare-source',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置'},
       onReturn?h('div',{className:'qx-source-header'},title,h('button',{type:'button',onClick:onReturn},returnLabel)):title,
       onReturn?h(React.Fragment,null,h('p',{className:'qx-source-file',title:source.reference.path},source.reference.path.split(/[\\/]/).pop()),h('mark',null,source.quote||source.text),
@@ -171,7 +191,7 @@ window.qxInstallContractComparison=function(ctx,React){
   }
 
   let lastSourceRequest = 0;
-  function DossierCard({sessionId,callId,block,phase,inspect,reply=false}) {
+  function SourceCard({sessionId,callId,block,phase,inspect,reply=false,note=false,stored}) {
     const [busy,setBusy]=React.useState(null),[source,setSource]=React.useState(null),[error,setError]=React.useState('');
     const section=React.useRef(null),trigger=React.useRef(null),ticket=React.useRef(0);
     React.useEffect(()=>{
@@ -183,15 +203,15 @@ window.qxInstallContractComparison=function(ctx,React){
       return ()=>{window.removeEventListener('qx-knowledge-binding-changed',clear);if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;};
     },[sessionId,callId]);
     React.useLayoutEffect(()=>{if(source||error)section.current?.focus();},[source,error]);
-    let receipt;
-    if(phase==='result'&&!block.isError){
-      try {
-        receipt=JSON.parse(block.content.filter(part=>part.type==='text').map(part=>part.text).join('\n'));
-      } catch { /* Older receipts have no ledger. */ }
-    }
-    if(!Array.isArray(receipt?.source_ledger)||!receipt.source_ledger.length||receipt.status!=='draft'){
+    const receipt=stored||toolReceipt(block,phase);
+    const rows=note?receipt?.citations:receipt?.source_ledger;
+    const available=Array.isArray(rows)&&rows.length&&(note?
+      hasNoteSources(receipt):
+      receipt.status==='draft');
+    if(!available){
       if(reply)return null;
-      const label=phase!=='result'?'正在生成开庭提纲…':block.isError?'开庭提纲生成失败':'已生成开庭提纲';
+      const label=note?(phase!=='result'?'正在处理案件记录…':block.isError?'案件记录操作失败':'查看案件记录'):
+        phase!=='result'?'正在生成开庭提纲…':block.isError?'开庭提纲生成失败':'已生成开庭提纲';
       return inspect?h('button',{type:'button',onClick:inspect},label):h('span',null,label);
     }
     async function open(event,row) {
@@ -199,15 +219,24 @@ window.qxInstallContractComparison=function(ctx,React){
       setBusy(row);setSource(null);setError('');window.qxContractPreview.cancel?.();
       const active=()=>ticket.current===stamp&&stamp===lastSourceRequest&&document.documentElement.dataset.qxSessionId===sessionId;
       try{
-        const value=await api('dossier-source',{sessionId,callId,row});
+        const value=await api(note?'note-source':'dossier-source',{sessionId,callId,row,...(stored&&{noteId:stored.id})});
         if(active()){window.qxContractPreview(ctx,sessionId,value);setSource(value);}
       }catch(e){if(active())setError(e.message);}
       finally{if(ticket.current===stamp)setBusy(null);}
     }
     function back(){setSource(null);setError('');trigger.current?.focus();}
-    return h('section',{className:'qx-dossier-ledger qx-contract-reply','aria-label':'开庭提纲判断依据'},
-      h('h3',null,'开庭提纲 · 判断依据'),
-      h('ol',null,receipt.source_ledger.map((item,row)=>{
+    const returnLabel=note?'返回意见引文':'返回判断依据';
+    return h('section',{className:'qx-dossier-ledger qx-contract-reply','aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
+      h('h3',null,note?'合同审查意见':'开庭提纲 · 判断依据'),
+      note&&receipt.content&&h('p',null,receipt.content),
+      h('ol',null,rows.map((item,row)=>{
+        if(note){
+          if(!noteSource(item))return null;
+          const view=viewLabel(item.revision_mode),label=view?'查看'+view+'原文':'查看历史归档原文';
+          return h('li',{key:row},h('p',{className:'qx-dossier-quote'},item?.quote||item?.exact_quote),
+            h('div',{className:'qx-reply-sources'},h('span',null,[item?.path?.split(/[\\/]/).pop(),item?.version&&'版本 '+item.version].filter(Boolean).join(' · ')),
+              h('button',{type:'button',onClick:event=>open(event,row),'aria-label':label,'aria-busy':busy===row},busy===row?'正在核对…':label)));
+        }
         const material=item.status==='material',state=material?'已读材料':item.status==='oral'?'当事人口述':'待核';
         return h('li',{key:row},h('p',null,h('strong',{className:material?'':'qx-dossier-unverified'},state),'　',item.judgment),
           material?h(React.Fragment,null,h('p',{className:'qx-dossier-quote'},'“'+item.quote+'”'),
@@ -215,8 +244,8 @@ window.qxInstallContractComparison=function(ctx,React){
               h('button',{type:'button',onClick:event=>open(event,row),'aria-label':'查看第 '+(row+1)+' 项原文','aria-busy':busy===row},busy===row?'正在核对…':'查看原文'))):
             item.reason&&h('p',{className:'qx-dossier-note'},item.reason));
       })),
-      source&&h(SourceExcerpt,{source,sectionRef:section,onReturn:back,returnLabel:'返回判断依据'}),
-      error&&h('p',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},'返回判断依据')));
+      source&&h(SourceExcerpt,{source,sectionRef:section,onReturn:back,returnLabel}),
+      error&&h('p',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},returnLabel)));
   }
   function MessageSourceReply({sessionId, messageSeq, text, children}) {
     const body=React.useRef(null), section=React.useRef(null), trigger=React.useRef(null), ticket=React.useRef(0);
@@ -405,11 +434,13 @@ window.qxInstallContractComparison=function(ctx,React){
     name:'sidebar.right.tab.document.actions',id:'qx-contract-compare',order:20,
     inject:sessionId=>({ownerSessionId:sessionId})
   },PreviewEntry));
-  const disposeDossier=ctx.slots.inject('tool.call.toolview',()=>ctx.slots.register({
-    name:'tool.call.toolview',key:'mcp__qx_legal__generate_judge_dossier',inject:sessionId=>({sessionId})
-  },DossierCard));
+  const disposeCards=['generate_judge_dossier','record_case_note','read_case_note','get_case'].map(tool=>
+    ctx.slots.inject('tool.call.toolview',()=>ctx.slots.register({
+      name:'tool.call.toolview',key:'mcp__qx_legal__'+tool,inject:sessionId=>({sessionId,note:tool!=='generate_judge_dossier'})
+    },tool==='get_case'?CaseSources:SourceCard)));
   window.qxContractSourceReply=MessageSourceReply;
-  window.qxDossierCard=DossierCard;
+  window.qxDossierCard=SourceCard;
+  window.qxCaseSources=CaseSources;
   window.qxComparisonPanel=Panel;window.dispatchEvent(new Event('qx-comparison-ready'));
 
   const style=document.createElement('style');style.textContent=`
@@ -453,5 +484,5 @@ window.qxInstallContractComparison=function(ctx,React){
   @media(max-width:620px){.qx-compare-pickers,.qx-compare-versions{grid-template-columns:1fr;gap:8px}.qx-compare-cell+.qx-compare-cell{border-left:0;border-top:1px dashed #ded9cf}.qx-compare-cell::before{content:attr(data-side);display:block;font-size:12px;color:#665e51}.qx-compare-cell,.qx-compare-document-heads>div{padding:10px}}
 
   `;document.head.append(style);
-  return()=>{controller.abort();state.dispose();if(window.qxComparisonPanel===Panel)delete window.qxComparisonPanel;if(window.qxDossierCard===DossierCard)delete window.qxDossierCard;if(window.qxContractSourceReply===MessageSourceReply)delete window.qxContractSourceReply;window.qxContractPreview.cancel?.();disposeDossier();dispose();style.remove();};
+  return()=>{controller.abort();state.dispose();if(window.qxComparisonPanel===Panel)delete window.qxComparisonPanel;if(window.qxDossierCard===SourceCard)delete window.qxDossierCard;if(window.qxCaseSources===CaseSources)delete window.qxCaseSources;if(window.qxContractSourceReply===MessageSourceReply)delete window.qxContractSourceReply;window.qxContractPreview.cancel?.();disposeCards.forEach(stop=>stop());dispose();style.remove();};
 };

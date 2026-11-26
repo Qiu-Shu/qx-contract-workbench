@@ -78,7 +78,7 @@
     },
     {
       "name": "read_material",
-      "description": "分页读取已解析材料的原文片段，返回位置、文件摘要和next_start；PDF可指定page。",
+      "description": "分页读取已解析材料的原文片段。PDF可指定page；Word可按revision_mode读取已解析的原始稿或接受修订稿。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -107,6 +107,22 @@
             ],
             "default": null,
             "title": "Page"
+          },
+          "revision_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "original",
+                  "accepted_view"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Revision Mode"
           }
         },
         "required": [

@@ -16,6 +16,25 @@ class MaterialNotRegistered(ValueError):
     pass
 
 
+REVISION_MODES = ('original', 'accepted_view')
+
+
+def check_revision_mode(mode):
+    if mode is not None and mode not in REVISION_MODES:
+        raise ValueError('revision_mode 只能为 original 或 accepted_view。')
+
+
+def read_chunks(rows):
+    used = 0
+    result = []
+    for chunk in rows:
+        if result and used + len(chunk['text']) > 16000:
+            break
+        result.append(dict(chunk))
+        used += len(chunk['text'])
+    return result
+
+
 def io_path(path):
     """Adapt an already validated filename only at the Windows I/O boundary.
 
@@ -66,6 +85,19 @@ class MaterialStore:
                     location TEXT NOT NULL, text TEXT NOT NULL,
                     PRIMARY KEY(path,ordinal));
                 CREATE INDEX IF NOT EXISTS chunk_page ON chunks(path,page);
+                CREATE TABLE IF NOT EXISTS word_revision_views(
+                    id INTEGER PRIMARY KEY, path TEXT NOT NULL, sha256 TEXT NOT NULL, revision_mode TEXT NOT NULL,
+                    registered INTEGER NOT NULL, selected INTEGER NOT NULL, status TEXT NOT NULL, warnings TEXT NOT NULL);
+                CREATE UNIQUE INDEX IF NOT EXISTS registered_word_view ON word_revision_views(path,revision_mode) WHERE registered=1;
+                CREATE TABLE IF NOT EXISTS word_revision_chunks(
+                    view_id INTEGER NOT NULL, ordinal INTEGER NOT NULL, page INTEGER, location TEXT NOT NULL, text TEXT NOT NULL,
+                    PRIMARY KEY(view_id,ordinal));
+                CREATE TABLE IF NOT EXISTS legal_word_links(
+                    link_id TEXT NOT NULL, revision_mode TEXT NOT NULL, view_id INTEGER NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(link_id,revision_mode));
+                CREATE VIEW IF NOT EXISTS legal_word_revision_chunks AS
+                    SELECT l.link_id,l.revision_mode,c.ordinal,c.page,c.location,c.text
+                    FROM legal_word_links l JOIN word_revision_chunks c USING(view_id);
             ''')
 
     @contextmanager
@@ -102,7 +134,18 @@ class MaterialStore:
         return self.safe(path).relative_to(self.root).as_posix()
 
     @staticmethod
-    def _capture_material(db, link):
+    def freeze_selected_word_view(db, key, digest):
+        # An unlinked active DOCX can use its live chunks until a reparse or a case link needs a snapshot.
+        db.execute('''INSERT INTO word_revision_chunks
+                      SELECT v.id,c.ordinal,c.page,c.location,c.text FROM word_revision_views v JOIN chunks c ON c.path=v.path
+                      WHERE v.path=? AND v.sha256=? AND v.registered=1 AND v.selected=1 AND v.status='ready'
+                      AND NOT EXISTS (SELECT 1 FROM word_revision_chunks WHERE view_id=v.id)''', (key, digest))
+
+    def _capture_material(self, db, link):
+        self.freeze_selected_word_view(db, link['path'], link['sha256'])
+        db.execute('''INSERT OR IGNORE INTO legal_word_links(link_id,revision_mode,view_id)
+                      SELECT ?,revision_mode,id FROM word_revision_views WHERE path=? AND sha256=? AND registered=1''',
+                   (link['link_id'], link['path'], link['sha256']))
         material = db.execute('SELECT status,warnings FROM materials WHERE path=? AND sha256=?',
                               (link['path'], link['sha256'])).fetchone()
         if material is None or material['status'] not in ('ready', 'partial'):
@@ -117,6 +160,30 @@ class MaterialStore:
         # Parsing may add pages later; already archived text is never replaced.
         db.execute('INSERT OR IGNORE INTO legal_material_chunks SELECT ?,ordinal,page,location,text FROM chunks WHERE path=?',
                    (link['link_id'], link['path']))
+        db.execute('''UPDATE legal_word_links SET is_default=1 WHERE link_id=? AND view_id IN
+                      (SELECT id FROM word_revision_views WHERE path=? AND sha256=? AND registered=1 AND selected=1)''',
+                   (link['link_id'], link['path'], link['sha256']))
+
+    def capture_linked_material(self, db, key, digest):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legal_material_snapshots'").fetchone():
+            return
+        links = db.execute('''SELECT a.* FROM legal_material_links a WHERE a.path=? AND a.sha256=?
+                              AND NOT EXISTS (SELECT 1 FROM legal_material_links b
+                                              WHERE b.case_id=a.case_id AND b.path=a.path AND b.version>a.version)''',
+                           (key, digest))
+        for link in links:
+            self._capture_material(db, link)
+
+    def archive_word_view(self, db, key, digest, mode, status, warnings):
+        db.execute('UPDATE word_revision_views SET selected=0 WHERE path=? AND registered=1', (key,))
+        view = db.execute('SELECT id FROM word_revision_views WHERE path=? AND registered=1 AND revision_mode=?',
+                          (key, mode)).fetchone()
+        if view:
+            db.execute('UPDATE word_revision_views SET selected=1 WHERE id=?', (view['id'],))
+        else:
+            db.execute('''INSERT INTO word_revision_views(path,sha256,revision_mode,registered,selected,status,warnings)
+                          VALUES(?,?,?,1,1,?,?)''', (key, digest, mode, status, warnings))
+        self.capture_linked_material(db, key, digest)
 
     def register(self, path, *, if_missing=False):
         source = self.safe(path)
@@ -140,15 +207,16 @@ class MaterialStore:
                 # A competing import must not turn automatic registration into re-import.
                 self.current(path, db)
             elif old is None or old['sha256'] != digest:
-                if old and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legal_material_snapshots'").fetchone():
+                if old:
                     # The standalone material server shares this index with the case server.
                     # Preserve the old text in the same transaction that discards its live chunks.
-                    links = db.execute('''SELECT a.* FROM legal_material_links a WHERE a.path=? AND a.sha256=?
-                                          AND NOT EXISTS (SELECT 1 FROM legal_material_links b
-                                                          WHERE b.case_id=a.case_id AND b.path=a.path AND b.version>a.version)''',
-                                       (key, old['sha256']))
-                    for link in links:
-                        self._capture_material(db, link)
+                    self.capture_linked_material(db, key, old['sha256'])
+                    db.execute('UPDATE word_revision_views SET registered=0,selected=0 WHERE path=? AND registered=1', (key,))
+                    db.execute('''DELETE FROM word_revision_chunks WHERE view_id IN
+                                  (SELECT id FROM word_revision_views WHERE path=? AND registered=0
+                                   AND id NOT IN (SELECT view_id FROM legal_word_links))''', (key,))
+                    db.execute('''DELETE FROM word_revision_views WHERE path=? AND registered=0
+                                  AND id NOT IN (SELECT view_id FROM legal_word_links)''', (key,))
                 db.execute('DELETE FROM chunks WHERE path=?',(key,))
                 db.execute('INSERT OR REPLACE INTO materials(path,size,mtime,sha256) VALUES(?,?,?,?)',
                            (key,after.st_size,after.st_mtime_ns,digest))
@@ -188,23 +256,33 @@ class MaterialStore:
         return {'workspace':str(self.root),'total':len(files),'materials':rows,
                 'next_offset':offset+len(rows) if offset+len(rows)<len(files) else None}
 
-    def read(self,path,start=0,limit=6,page=None):
+    def read(self,path,start=0,limit=6,page=None,revision_mode=None):
+        check_revision_mode(revision_mode)
         limit=max(1,min(limit,12));start=max(0,start)
         with self.db() as db:
+            db.execute('BEGIN')
             _,key,row=self.current(path,db)
-            condition='path=?';params=[key]
+            table='chunks';condition='path=?';params=[key]
+            warnings=json.loads(row['warnings']);status=row['status']
+            if revision_mode is None:
+                view=db.execute('SELECT revision_mode FROM word_revision_views WHERE path=? AND registered=1 AND selected=1', (key,)).fetchone()
+                mode=view['revision_mode'] if view else None
+            else:
+                mode=revision_mode
+                view=db.execute('''SELECT v.*, EXISTS(SELECT 1 FROM word_revision_chunks WHERE view_id=v.id) AS stored
+                                   FROM word_revision_views v WHERE path=? AND registered=1 AND revision_mode=?''', (key, mode)).fetchone()
+                if not view or view['stored'] or not view['selected'] or view['status'] != 'ready':
+                    table='word_revision_chunks';condition='view_id=?';params=[view['id'] if view else None]
+                warnings=json.loads(view['warnings']) if view else ['该修订视图尚无已保存的解析文字。']
+                status=view['status'] if view else 'not_parsed'
             if page is not None:condition+=' AND page=?';params.append(page)
-            total=db.execute('SELECT COUNT(*) FROM chunks WHERE '+condition,params).fetchone()[0]
-            rows=db.execute('SELECT ordinal,page,location,text FROM chunks WHERE '+condition+' ORDER BY ordinal LIMIT ? OFFSET ?',(*params,limit,start)).fetchall()
+            total=db.execute('SELECT COUNT(*) FROM '+table+' WHERE '+condition,params).fetchone()[0]
+            rows=db.execute('SELECT ordinal,page,location,text FROM '+table+' WHERE '+condition+' ORDER BY ordinal LIMIT ? OFFSET ?',(*params,limit,start)).fetchall()
             failed_pages=([r[0] for r in db.execute('SELECT page FROM parse_failures WHERE path=? ORDER BY page',(key,))]
                           if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parse_failures'").fetchone() else [])
-        # A single call stays small even with large stored paragraphs.
-        used=0;result=[]
-        for chunk in rows:
-            if result and used+len(chunk['text'])>16000:break
-            result.append(dict(chunk));used+=len(chunk['text'])
-        warnings=json.loads(row['warnings'])
-        return {'path':key,'sha256':row['sha256'],'status':row['status'],'total_chunks':total,
+        result=read_chunks(rows)
+        return {'path':key,'sha256':row['sha256'],'status':status,'total_chunks':total,
+                **({'revision_mode':mode} if mode else {}),
                 'page_count':row['page_count'],
                 'page_out_of_range':bool(page is not None and row['page_count'] is not None and not 1<=page<=row['page_count']),
                 'next_page':page+1 if page is not None and row['page_count'] is not None and 1<=page<row['page_count'] else None,

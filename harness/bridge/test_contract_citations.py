@@ -143,7 +143,7 @@ class ContractCitationTests(unittest.TestCase):
                 self.assertEqual(current['chunks'][0]['text'], newer)
                 self.assertEqual(current['material_version'], 2)
 
-    def test_alternate_word_revision_cannot_claim_an_incompatible_archive(self):
+    def tracked_payment_word(self, *, link=True):
         from docx import Document
         from docx.oxml import OxmlElement
 
@@ -162,7 +162,16 @@ class ContractCitationTests(unittest.TestCase):
             change.append(run)
             paragraph._p.append(change)
         document.save(path)
-        cases.link_materials(cid, [path.name])
+        if link:
+            cases.link_materials(cid, [path.name])
+        else:
+            cases.store.register(path.name)
+        return cid, path
+
+    def test_word_opinions_reopen_their_own_view_of_the_same_file(self):
+        cases = self.cases
+        cid, path = self.tracked_payment_word()
+        original_bytes = path.read_bytes()
         parse(cases.store, path.name, revision_mode='original')
         first = cases.add_note(cid, 'review', '初稿付款条款。', citations=[{'path': path.name, 'quote': '60%'}])
         self.assertEqual(first['verification'], 'matched')
@@ -170,13 +179,222 @@ class ContractCitationTests(unittest.TestCase):
         live = cases.read_material(cid, path.name)
         self.assertEqual([chunk['text'] for chunk in live['chunks']], ['付款比例：50%。', '十日内付款。'])
         refs = [{'path': path.name, 'quote': quote} for quote in ('50%', '十日内付款')]
-        self.assertEqual(len(cases.validate_citations(cid, refs)['warnings']), 2)
+        self.assertFalse(cases.validate_citations(cid, refs)['warnings'])
         second = cases.add_note(cid, 'review', '修订稿付款条款。', citations=refs)
-        self.assertEqual(second['verification'], 'unverified')
-        self.assertEqual(len(second['warnings']), 2)
-        self.assertTrue(all('location' not in item for item in second['citations']))
+        self.assertEqual(second['verification'], 'matched')
+        self.assertEqual([item['revision_mode'] for item in second['citations']], ['accepted_view'] * 2)
+        self.assertEqual(first['citations'][0]['revision_mode'], 'original')
+        self.assertEqual(first['citations'][0]['link_id'], second['citations'][0]['link_id'])
+        self.assertEqual(path.read_bytes(), original_bytes)
+        for mode, quote in [('original', '60%'), ('accepted_view', '50%')]:
+            ref = {'path': path.name, 'revision_mode': mode, 'quote': quote}
+            self.assertEqual(cases.add_note(cid, 'contract_review', quote, citations=[ref])['citations'][0]['status'], 'matched')
+            wrong = dict(ref, quote='50%' if mode == 'original' else '60%')
+            self.assertEqual(cases.add_note(cid, 'contract_review', '待核', citations=[wrong])['citations'][0]['status'], 'unverified')
+            self.assertEqual(cases.store.read(path.name, revision_mode=mode)['revision_mode'], mode)
+        path.unlink()
         original = CaseStore(self.workspace).read_material(cid, path.name, version=first['citations'][0]['version'])
         self.assertEqual([chunk['text'] for chunk in original['chunks']], ['付款比例：60%。'])
+        for note in [first, second]:
+            reopened = CaseStore(self.workspace)
+            cite = reopened.read_note(cid, note['id'])['citations'][0]
+            historical = reopened.read_material(cid, path.name, version=cite['version'], revision_mode=cite['revision_mode'])
+            self.assertEqual(historical['revision_mode'], cite['revision_mode'])
+            self.assertIn(cite['quote'], historical['chunks'][0]['text'])
+            self.assertEqual(historical['chunks'][0]['location'], cite['location'])
+
+    def test_missing_view_never_falls_back_or_uses_a_different_case_version(self):
+        cases = self.cases
+        cid, path = self.tracked_payment_word()
+        parse(cases.store, path.name, revision_mode='accepted_view')
+        ref = {'path': path.name, 'quote': '50%'}
+        for mode in ('original', 'unexpected'):
+            result = cases.validate_citations(cid, [dict(ref, revision_mode=mode)])
+            self.assertEqual(result['citations'][0]['status'], 'unverified')
+        with self.assertRaises(ValueError):
+            cases.read_material(cid, path.name, revision_mode='unexpected')
+        self.assertFalse(cases.read_material(cid, path.name, version=1, revision_mode='original')['chunks'])
+        live = cases.read_material(cid, path.name, revision_mode='accepted_view', issue_receipts=True)
+        self.assertTrue(live['chunks'][0]['read_id'])
+        old_bytes = path.read_bytes()
+        from docx import Document
+        Document().save(path)
+        cases.link_materials(cid, [path.name])
+        path.write_bytes(old_bytes)
+        cases.link_materials(cid, [path.name])
+        parse(cases.store, path.name, revision_mode='original')
+        self.assertFalse(cases.read_material(cid, path.name, version=1, revision_mode='original')['chunks'])
+        self.assertFalse(cases.read_material(cid, path.name, version=3, revision_mode='accepted_view')['chunks'])
+        self.assertEqual(cases.validate_citations(cid, [dict(ref, version=1, revision_mode='accepted_view')])['citations'][0]['status'], 'unverified')
+
+    def test_historical_word_data_without_mode_keeps_its_own_text_and_receipt(self):
+        cid, path = self.tracked_payment_word()
+        cases = self.cases
+        parse(cases.store, path.name, revision_mode='original')
+        # Keep the pre-upgrade tables, including their original snapshots, as the old app did.
+        with cases.db() as db:
+            db.executescript('''DROP VIEW legal_read_sources; DROP VIEW legal_word_revision_chunks;
+                                DROP TABLE legal_word_read_receipts; DROP TABLE legal_word_links;
+                                DROP TABLE word_revision_chunks; DROP TABLE word_revision_views;''')
+        reopened = CaseStore(self.workspace)
+        old = reopened.read_material(cid, path.name, issue_receipts=True)
+        receipt = old['chunks'][0]['read_id']
+        old_note = reopened.add_note(cid, 'review', '旧笔记', citations=[{'path':path.name, 'quote':'60%'}])
+        self.assertNotIn('revision_mode', old_note['citations'][0])
+        parse(reopened.store, path.name, revision_mode='accepted_view')
+        new_read = reopened.read_material(cid, path.name, issue_receipts=True)
+        self.assertNotEqual(new_read['chunks'][0]['read_id'], receipt)
+        with reopened.db() as db:
+            found = db.execute('SELECT revision_mode,text FROM legal_read_sources WHERE read_id=?', (receipt,)).fetchone()
+            self.assertEqual(tuple(found), (None, '付款比例：60%。'))
+        again = CaseStore(self.workspace)
+        self.assertEqual(again.read_note(cid, old_note['id'])['citations'], old_note['citations'])
+        self.assertFalse(again.read_material(cid, path.name, version=1, revision_mode='original')['chunks'])
+        historical = again.read_material(cid, path.name, version=1)
+        self.assertNotIn('revision_mode', historical)
+        self.assertEqual(historical['chunks'][0]['text'], '付款比例：60%。')
+
+    def test_other_case_can_link_preparsed_views_but_cannot_use_first_case_receipts(self):
+        first, path = self.tracked_payment_word()
+        cases = self.cases
+        for mode in ('original', 'accepted_view'):
+            parse(cases.store, path.name, revision_mode=mode)
+        second = cases.create('另一案')['id']
+        with self.assertRaises(ValueError):
+            cases.read_material(second, path.name, revision_mode='original')
+        cases.link_materials(second, [path.name])
+        handles = set()
+        for cid in (first, second):
+            for mode, expected in [('original', '付款比例：60%。'), ('accepted_view', '付款比例：50%。')]:
+                chunk = cases.read_material(cid, path.name, revision_mode=mode, issue_receipts=True)['chunks'][0]
+                self.assertEqual(chunk['text'], expected)
+                self.assertNotIn(chunk['read_id'], handles)
+                handles.add(chunk['read_id'])
+                with cases.db() as db:
+                    resolved = db.execute('SELECT case_id,revision_mode,text FROM legal_read_sources '
+                                          'JOIN legal_material_links USING(link_id) WHERE read_id=?', (chunk['read_id'],)).fetchone()
+                self.assertEqual(tuple(resolved), (cid, mode, expected))
+
+    def test_standalone_word_keeps_no_unreachable_revisions_after_reimport(self):
+        from docx import Document
+        store = self.cases.store
+        path = self.workspace / 'standalone.docx'
+        for text in ['第一次导入。', '重新导入。']:
+            document = Document()
+            document.add_paragraph(text)
+            document.save(path)
+            store.register(path.name)
+            parse(store, path.name)
+            with store.db() as db:
+                # The active standalone extraction already lives in chunks.
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM word_revision_chunks').fetchone()[0], 0)
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM word_revision_views').fetchone()[0], 1)
+            self.assertEqual(store.read(path.name, revision_mode='original')['chunks'][0]['text'], text)
+            parse(store, path.name, revision_mode='accepted_view')
+            self.assertEqual(store.read(path.name, revision_mode='original')['chunks'][0]['text'], text)
+
+    def test_two_parsers_starting_from_pending_keep_both_unlinked_word_views(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, Event
+        from store import MaterialStore
+
+        _, path = self.tracked_payment_word(link=False)
+        stores = [MaterialStore(self.workspace), MaterialStore(self.workspace)]
+        both_read_pending, first_committed = Barrier(2), Event()
+
+        def run(store, mode):
+            current = store.current
+            first_lookup = True
+
+            def synchronized_current(*args):
+                nonlocal first_lookup
+                data = current(*args)
+                if first_lookup:
+                    first_lookup = False
+                    self.assertEqual(data[2]['status'], 'pending')
+                    both_read_pending.wait(timeout=20)
+                    if mode == 'accepted_view':
+                        self.assertTrue(first_committed.wait(timeout=20))
+                return data
+
+            try:
+                with patch.object(store, 'current', synchronized_current):
+                    parse(store, path.name, revision_mode=mode)
+            finally:
+                if mode == 'original':
+                    first_committed.set()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(run, stores, ['original', 'accepted_view']))
+        for mode, expected in [('original', ['付款比例：60%。']), ('accepted_view', ['付款比例：50%。', '十日内付款。'])]:
+            read = self.cases.store.read(path.name, revision_mode=mode)
+            self.assertEqual([chunk['text'] for chunk in read['chunks']], expected)
+
+    def test_restoring_identical_bytes_preserves_case_views_across_standalone_registrations(self):
+        from docx import Document
+        cases = self.cases
+        cid, path = self.tracked_payment_word()
+        original_bytes = path.read_bytes()
+        for mode in ['accepted_view', 'original']:
+            parse(cases.store, path.name, revision_mode=mode)
+        Document().save(path)
+        cases.store.register(path.name)
+        stale = cases.read_material(cid, path.name, revision_mode='accepted_view')
+        self.assertFalse(stale['chunks'])
+        path.write_bytes(original_bytes)
+        cases.store.register(path.name)
+        parse(cases.store, path.name, revision_mode='original')
+        current = cases.read_material(cid, path.name, revision_mode='accepted_view', issue_receipts=True)
+        self.assertEqual([chunk['text'] for chunk in current['chunks']], ['付款比例：50%。', '十日内付款。'])
+        self.assertTrue(current['chunks'][0]['read_id'])
+        self.assertEqual(current['material_version'], 1)
+        implicit = cases.add_note(cid, 'review', '按现在选中的视图核对。', citations=[{'path':path.name,'quote':'60%'}])
+        self.assertEqual(implicit['verification'], 'matched')
+        self.assertEqual(implicit['citations'][0]['revision_mode'], 'original')
+
+    def test_implicit_word_quote_must_identify_one_archived_view(self):
+        cases = self.cases
+        cid, path = self.tracked_payment_word()
+        parse(cases.store, path.name, revision_mode='original')
+        original = cases.read_material(cid, path.name)['chunks'][0]
+        ref = {'path':path.name, 'chunk':original['ordinal'], 'location':original['location'], 'quote':'付款比例：'}
+        self.assertEqual(cases.validate_citations(cid, [ref])['citations'][0]['revision_mode'], 'original')
+        parse(cases.store, path.name, revision_mode='accepted_view')
+        ambiguous = cases.add_note(cid, 'review', '保留意见。', citations=[ref])
+        self.assertEqual(ambiguous['verification'], 'unverified')
+        self.assertNotIn('revision_mode', ambiguous['citations'][0])
+        self.assertIn('revision_mode', ''.join(ambiguous['warnings']))
+        unique = cases.add_note(cid, 'review', '原始意见。', citations=[dict(ref, quote='60%')])
+        self.assertEqual(unique['verification'], 'matched')
+        self.assertEqual(unique['citations'][0]['revision_mode'], 'original')
+        self.assertEqual(cases.validate_citations(cid, [dict(ref, revision_mode='accepted_view')])['citations'][0]['status'], 'matched')
+
+    def test_source_register_uses_only_the_active_word_view_for_both_quote_and_context(self):
+        from source_bound_registers import save_source_bound_register
+        cases = self.cases
+        cid, path = self.tracked_payment_word()
+        for mode in ['original', 'accepted_view']:
+            parse(cases.store, path.name, revision_mode=mode)
+        digest = cases.read_material(cid, path.name)['sha256']
+        ref = {'path':path.name, 'sha256':digest, 'chunk':0, 'quote':'60%'}
+
+        def record(reference):
+            return save_source_bound_register(cases, cid, 'corporate', [{'field':'agenda','citation':reference}])
+
+        with self.assertRaisesRegex(ValueError, '逐字引文未匹配'):
+            record(ref)
+        explicit = cases.validate_citations(cid, [dict(ref, revision_mode='original')])
+        self.assertEqual(explicit['citations'][0]['status'], 'unverified')
+        same_in_both = record(dict(ref, quote='付款比例：'))
+        row = same_in_both['entries'][0]
+        self.assertEqual(row['citation']['revision_mode'], 'accepted_view')
+        self.assertEqual(row['context'], '付款比例：50%。')
+        # A parser upgrade can change surrounding text at the same coordinates.
+        with cases.db() as db:
+            db.execute('UPDATE chunks SET text=? WHERE path=? AND ordinal=0', ('付款比例：70%。', path.name))
+        with self.assertRaisesRegex(ValueError, '逐字引文未匹配'):
+            record(dict(ref, quote='付款比例：'))
+        self.assertEqual(cases.get(cid)['total_notes'], 1)
 
     def test_repeated_quote_needs_a_chunk_before_it_can_point_to_one(self):
         cases = self.cases

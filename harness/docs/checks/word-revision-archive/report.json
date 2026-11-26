@@ -1,0 +1,56 @@
+{
+  "status": "passed",
+  "source": "虚构采购修订合同.docx",
+  "shaBefore": "b9ecaf08d8472e3cb61a74fdafe1d4a868478b35be69bea9e986c3c6d54f4420",
+  "shaAfter": "b9ecaf08d8472e3cb61a74fdafe1d4a868478b35be69bea9e986c3c6d54f4420",
+  "caseId": "2855e11c-2768-4cfb-8f52-b755a302b20a",
+  "freshMcpRead": true,
+  "checked": [
+    {
+      "tool": "read_case_note",
+      "noteId": "f411e27e-8652-4db1-85d3-c95069fea1ba",
+      "view": "original",
+      "version": 1,
+      "highlighted": "付款比例：60%。",
+      "paragraph": 2,
+      "otherRateAbsent": true,
+      "returnedFocus": true,
+      "screenshot": "read_case_note-original.png"
+    },
+    {
+      "tool": "read_case_note",
+      "noteId": "d83e67cf-f7dc-4c80-97ca-d05ca697953d",
+      "view": "accepted_view",
+      "version": 1,
+      "highlighted": "付款比例：50%。",
+      "paragraph": 2,
+      "otherRateAbsent": true,
+      "returnedFocus": true,
+      "screenshot": "read_case_note-accepted_view.png"
+    },
+    {
+      "tool": "get_case",
+      "noteId": "f411e27e-8652-4db1-85d3-c95069fea1ba",
+      "view": "original",
+      "version": 1,
+      "highlighted": "付款比例：60%。",
+      "paragraph": 2,
+      "otherRateAbsent": true,
+      "returnedFocus": true,
+      "screenshot": "get_case-original.png"
+    },
+    {
+      "tool": "get_case",
+      "noteId": "d83e67cf-f7dc-4c80-97ca-d05ca697953d",
+      "view": "accepted_view",
+      "version": 1,
+      "highlighted": "付款比例：50%。",
+      "paragraph": 2,
+      "otherRateAbsent": true,
+      "returnedFocus": true,
+      "screenshot": "get_case-accepted_view.png"
+    }
+  ],
+  "modelCalls": 0,
+  "externalBrowserRequestsAllowed": false
+}

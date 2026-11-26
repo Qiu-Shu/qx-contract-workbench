@@ -78,6 +78,15 @@ test('source navigation keeps the full original path and text line and never ope
   window.qxContractPreview(ctx,'s',original);assert.equal(calls.length,1);assert.match(calls[0][0],/%E5%8E%9F%E5%90%88%E5%90%8C.txt$/);assert.equal(calls[0][1].params.line,12);
   assert.throws(()=>window.qxContractPreview(ctx,'different',original),/对话已切换/);assert.equal(calls.length,1);
 });
+test('view-specific evidence stays in its labeled excerpt and never opens the physical Word renderer',async()=>{
+  const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const window={},document={documentElement:{dataset:{qxSessionId:'s'}}};
+  vm.runInNewContext(code,{window,document});
+  for(const revision_mode of ['original','accepted_view']){
+    window.qxContractPreview({sidebarRight:{openResource:()=>assert.fail('wrong Word rendering')}},'s',
+      {reference:{revision_mode},context:[],text:'50%'});
+  }
+});
 test('PDF navigation waits for the exact resource and never scrolls a different original',async()=>{
   const source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');let scrolled=0,disconnected=0,callback;
   const window={},path='C:/合同/原件.pdf',address='dsh-resource://file/session/s/'+path.split('/').map(encodeURIComponent).join('/');

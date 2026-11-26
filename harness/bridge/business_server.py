@@ -12,7 +12,7 @@ from hearing import HearingStore
 from workflows import workflow
 from judge_dossier_inputs import JudgeDossier
 import server as material_server
-from server import friendly_errors
+from server import friendly_errors, WordRevisionMode
 from source_bound_inputs import MaterialCitation, Citation, Excerpt, Calculation, LitigationBrief, LitigationIssue, LitigationClaim, LegalReview, RegisterEntry, ComplianceTracking, SourceGroup
 from pydantic import StrictBool
 from verified_delivery import attach_delivery, text_sha256
@@ -92,6 +92,7 @@ def record_case_note(case_id: str, kind: str, content: str, source: str = '',
 
     content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。
     citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。
+    Word引文请沿用读取回执的revision_mode，以便回到同一修订视图。
     同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。
     未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。
     """
@@ -116,11 +117,13 @@ def read_case_note(case_id: str, note_id: str, start: int = 0, limit: int = 8000
 @mcp.tool()
 @friendly_errors
 def read_case_material(case_id: str, path: str, start: int = 0, limit: int = 6,
-                       page: int | None = None, version: int | None = None) -> dict:
+                       page: int | None = None, version: int | None = None,
+                       revision_mode: WordRevisionMode | None = None) -> dict:
     """读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。
+    回看Word意见时沿用引文的version和revision_mode，分别定位原始稿或接受修订稿。
     当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。
     """
-    return cases.read_material(case_id, path, start, limit, page, version, issue_receipts=True)
+    return cases.read_material(case_id, path, start, limit, page, version, revision_mode=revision_mode, issue_receipts=True)
 
 
 @mcp.tool()

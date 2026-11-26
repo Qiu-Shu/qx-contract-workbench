@@ -244,7 +244,7 @@ window.qxInstallBusiness=function(ctx,React){
   function ContractComparison(props){
     const [ready,setReady]=React.useState(Boolean(window.qxComparisonPanel));
     React.useEffect(()=>{const update=()=>setReady(Boolean(window.qxComparisonPanel));window.addEventListener('qx-comparison-ready',update);update();return()=>window.removeEventListener('qx-comparison-ready',update)},[]);
-    const View=props.dossier?window.qxDossierCard:props.messageSeq===undefined?window.qxComparisonPanel:window.qxContractSourceReply;
+    const View=props.caseOverview?window.qxCaseSources:props.dossier?window.qxDossierCard:props.messageSeq===undefined?window.qxComparisonPanel:window.qxContractSourceReply;
     return ready&&View?h(View,props):props.children||null;
   }
   function FlowDock({session,input,inputActions}){
@@ -315,17 +315,19 @@ window.qxInstallBusiness=function(ctx,React){
     const original=h(ReplyContent,props);
     if(props.groupPart==='reasoning'||turn?.status!=='closed'||!closing||closing.seq!==data?.finalNode?.seq)return original;
     const callIds=turn.steps.flatMap(step=>(step.data.get('assistant-step')?.blocks||[])
-      .filter(block=>block.kind==='tool-call'&&block.name==='mcp__qx_legal__generate_judge_dossier')
+      .filter(block=>block.kind==='tool-call'&&sourceTools.has(block.name))
       .map(block=>block.callId));
-    return callIds.length?h(React.Fragment,null,original,h(DossierResults,{...props,callIds,turnNumber:turn.turn})):original;
+    return callIds.length?h(React.Fragment,null,original,h(SourceResults,{...props,callIds,turnNumber:turn.turn})):original;
   }
-  function DossierResults({useChat,useSession,callIds,turnNumber}){
+  const sourceTools=new Set(['mcp__qx_legal__generate_judge_dossier','mcp__qx_legal__record_case_note','mcp__qx_legal__read_case_note','mcp__qx_legal__get_case']);
+  function SourceResults({useChat,useSession,callIds,turnNumber}){
     const id=useSession(session=>session.sessionId||session.id),nodes=useChat(snapshot=>snapshot.nodes);
     const rows=[];
     for(const node of nodes.values()){
       const result=node.kind==='tool-call'&&node.location?.turn?.turn===turnNumber&&node.data.root;
-      if(result?.kind==='tool-result'&&result.name==='mcp__qx_legal__generate_judge_dossier'&&!result.isError&&callIds.includes(result.callId)){
-        rows.push(h(ContractComparison,{key:result.callId,dossier:true,sessionId:id,callId:result.callId,block:result,phase:'result',reply:true}));
+      if(result?.kind==='tool-result'&&sourceTools.has(result.name)&&!result.isError&&callIds.includes(result.callId)){
+        rows.push(h(ContractComparison,{key:result.callId,dossier:true,caseOverview:result.name==='mcp__qx_legal__get_case',
+          note:result.name!=='mcp__qx_legal__generate_judge_dossier',sessionId:id,callId:result.callId,block:result,phase:'result',reply:true}));
       }
     }
     return rows;

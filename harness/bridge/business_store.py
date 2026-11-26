@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from uuid import uuid4
-from store import MaterialStore
+from store import MaterialStore, REVISION_MODES, check_revision_mode, read_chunks
 
 
 def stamp():
@@ -51,6 +51,16 @@ class CaseStore(MaterialStore):
                 CREATE TABLE IF NOT EXISTS legal_read_receipts(
                     link_id TEXT NOT NULL,ordinal INTEGER NOT NULL,read_id TEXT NOT NULL UNIQUE,
                     PRIMARY KEY(link_id,ordinal));
+                CREATE TABLE IF NOT EXISTS legal_word_read_receipts(
+                    link_id TEXT NOT NULL,view_id INTEGER NOT NULL,ordinal INTEGER NOT NULL,read_id TEXT NOT NULL UNIQUE,
+                    PRIMARY KEY(link_id,view_id,ordinal));
+                CREATE VIEW IF NOT EXISTS legal_read_sources AS
+                    SELECT r.link_id,r.read_id,c.ordinal,c.location,c.page,c.text,NULL AS revision_mode,NULL AS warnings
+                    FROM legal_read_receipts r JOIN legal_material_chunks c USING(link_id,ordinal)
+                    UNION ALL
+                    SELECT r.link_id,r.read_id,c.ordinal,c.location,c.page,c.text,l.revision_mode,v.warnings
+                    FROM legal_word_read_receipts r JOIN legal_word_links l USING(link_id,view_id)
+                    JOIN word_revision_chunks c USING(view_id,ordinal) JOIN word_revision_views v ON v.id=l.view_id;
             ''')
 
     @staticmethod
@@ -164,7 +174,7 @@ class CaseStore(MaterialStore):
                           + conditions + ' ORDER BY version DESC LIMIT 1',
                           (latest['case_id'], latest['path'], *pins.values())).fetchone()
 
-    def _citations(self, db, case_id, citations, *, archive=False):
+    def _citations(self, db, case_id, citations, *, archive=False, contract_review=False):
         self._case(db, case_id)
         results, warnings = [], []
         archived_links = set()
@@ -195,20 +205,45 @@ class CaseStore(MaterialStore):
             if link['link_id'] != latest['link_id'] or current['changed'] or current['missing']:
                 issues.append('来源版本已变化或不可读取')
             material = db.execute('SELECT * FROM materials WHERE path=?', (link['path'],)).fetchone()
-            if not material or material['sha256'] != link['sha256'] or material['status'] not in ('ready', 'partial'):
+            mode = item.get('revision_mode')
+            explicit_mode = 'revision_mode' in item
+            if explicit_mode and mode not in REVISION_MODES:
+                issues.append('指定的修订视图无效')
+            if not material or material['sha256'] != link['sha256']:
                 issues.append('该版本尚未解析')
+            table, condition, args = 'chunks', 'path=?', (link['path'],)
+            named = False
+            if not issues:
+                selector = 'link_id=?' + (' AND revision_mode=?' if explicit_mode else '')
+                pins = (link['link_id'], mode) if explicit_mode else (link['link_id'],)
+                if not contract_review:
+                    selector += ''' AND revision_mode=(SELECT revision_mode FROM word_revision_views
+                                    WHERE path=? AND sha256=? AND registered=1 AND selected=1)'''
+                    pins += (link['path'], link['sha256'])
+                named = db.execute('SELECT 1 FROM legal_word_links WHERE '+selector+' LIMIT 1', pins).fetchone() is not None
+                if named:
+                    table, condition, args = 'legal_word_revision_chunks', selector, pins
+                    if not contract_review:
+                        # Specialized tools read surrounding context from live chunks in this transaction.
+                        condition += ''' AND EXISTS (SELECT 1 FROM chunks c WHERE c.path=?
+                            AND c.ordinal=legal_word_revision_chunks.ordinal AND c.page IS legal_word_revision_chunks.page
+                            AND c.location=legal_word_revision_chunks.location AND c.text=legal_word_revision_chunks.text)'''
+                        args += (link['path'],)
+                elif explicit_mode:
+                    issues.append('该版本尚无指定修订视图的解析文字' if contract_review else '指定修订视图与当前可读片段不符')
+                elif material['status'] not in ('ready', 'partial'):
+                    issues.append('该版本尚未解析')
             quote = item.get('quote', item.get('exact_quote'))
             ordinal = item.get('chunk')
-            if issues or not isinstance(quote, str) or not quote:
+            if issues or not isinstance(quote, str) or not quote or (ordinal is not None and
+                    (type(ordinal) is not int or not 0 <= ordinal < 2**63)):
                 rows = ()
-            elif ordinal is None:
-                rows = db.execute('SELECT ordinal,text,location,page FROM chunks WHERE path=? AND instr(text,?)>0',
-                                  (link['path'], quote))
-            elif type(ordinal) is int and 0 <= ordinal < 2**63:
-                rows = db.execute('SELECT ordinal,text,location,page FROM chunks WHERE path=? AND ordinal=? AND instr(text,?)>0',
-                                  (link['path'], ordinal, quote))
             else:
-                rows = ()
+                if ordinal is not None:
+                    condition += ' AND ordinal=?'
+                    args += (ordinal,)
+                mode_column = ',revision_mode' if named else ''
+                rows = db.execute('SELECT ordinal,text,location,page'+mode_column+' FROM '+table+' WHERE '+condition+' AND instr(text,?)>0', (*args, quote))
             matches = []
             for chunk in rows:
                 if location is not None and location != chunk['location']:
@@ -225,18 +260,24 @@ class CaseStore(MaterialStore):
                     break
             if len(matches) == 1:
                 match = matches[0]
-                if archive and link['link_id'] not in archived_links:
+                if archive and not named and link['link_id'] not in archived_links:
                     self._capture_material(db, link)
                     archived_links.add(link['link_id'])
-                snapshot = db.execute('''SELECT s.status,c.ordinal,c.location,c.page,c.text FROM legal_material_snapshots s
-                                         LEFT JOIN legal_material_chunks c ON c.link_id=s.link_id AND c.ordinal=?
-                                         WHERE s.link_id=?''', (match['ordinal'], link['link_id'])).fetchone()
+                snapshot = None
+                if named:
+                    item['revision_mode'] = match['revision_mode']
+                else:
+                    snapshot = db.execute('''SELECT s.status,c.ordinal,c.location,c.page,c.text FROM legal_material_snapshots s
+                                             LEFT JOIN legal_material_chunks c ON c.link_id=s.link_id AND c.ordinal=?
+                                             WHERE s.link_id=?''', (match['ordinal'], link['link_id'])).fetchone()
                 # A reparse can expose different text at the same ordinal (for example, Word revisions).
                 if (snapshot and (snapshot['ordinal'] is not None or snapshot['status'] == 'ready')
                         and any(snapshot[key] != match[key] for key in ('ordinal', 'location', 'page', 'text'))):
                     issues.append('当前解析文字与该版本保存的原文片段不一致，请核对修订视图和已归档原文')
                 else:
                     item.update(chunk=match['ordinal'], location=match['location'], page=match['page'])
+            elif matches and named and contract_review and not explicit_mode:
+                issues.append('逐字引文匹配多个片段或修订视图，请按读取回执指定 revision_mode 和片段号')
             elif matches:
                 issues.append('逐字引文出现在多个片段，请指定片段号')
             elif not issues:
@@ -295,7 +336,7 @@ class CaseStore(MaterialStore):
                         'reason': 'correction_kind_mismatch' if old['kind'] != kind else 'correction_conflict',
                         'message': '更正须沿用原类别，客户回复和内部底稿分别新增。' if old['kind'] != kind else '原记录已有更正，请回读当前记录后再续接更正。',
                         'unsaved_note': {**json.loads(request), 'request_id': request_id}}
-        values, warnings = self._citations(db, case_id, citations, archive=True)
+        values, warnings = self._citations(db, case_id, citations, archive=True, contract_review=kind in ('review', 'contract_review'))
         identifier = str(uuid4())
         db.execute('INSERT INTO legal_notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                    (identifier, case_id, kind, content, source, supersedes, encoded(values), encoded(warnings),
@@ -359,7 +400,8 @@ class CaseStore(MaterialStore):
                 raise ValueError('本案件不存在这条笔记。')
             return self._note(row, start, limit)
 
-    def read_material(self, case_id, path, start=0, limit=6, page=None, version=None, *, issue_receipts=False):
+    def read_material(self, case_id, path, start=0, limit=6, page=None, version=None, revision_mode=None, *, issue_receipts=False):
+        check_revision_mode(revision_mode)
         start, limit = window(start, limit, 12)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -367,39 +409,67 @@ class CaseStore(MaterialStore):
             link = latest if version is None or version == latest['version'] else self._linked(db, case_id, path, version)
             if link['link_id'] == latest['link_id']:
                 self._capture_material(db, link)
-            snapshot = db.execute('SELECT * FROM legal_material_snapshots WHERE link_id=?', (link['link_id'],)).fetchone()
-            condition = 'link_id=?' + (' AND page=?' if page is not None else '')
-            args = (link['link_id'],) if page is None else (link['link_id'], page)
-            total = db.execute('SELECT COUNT(*) FROM legal_material_chunks WHERE '+condition, args).fetchone()[0]
-            rows = db.execute('SELECT ordinal,page,location,text FROM legal_material_chunks WHERE '+condition+
-                              ' ORDER BY ordinal LIMIT ? OFFSET ?', (*args, limit, start)).fetchall()
+            if revision_mode is None:
+                snapshot = db.execute('''SELECT s.*, l.revision_mode FROM legal_material_snapshots s
+                                         LEFT JOIN legal_word_links l ON l.link_id=s.link_id AND l.is_default=1
+                                         WHERE s.link_id=?''', (link['link_id'],)).fetchone()
+                table, condition, args = 'legal_material_chunks', 'link_id=?', (link['link_id'],)
+            else:
+                snapshot = db.execute('''SELECT v.* FROM legal_word_links l JOIN word_revision_views v ON l.view_id=v.id
+                                         WHERE l.link_id=? AND l.revision_mode=?''', (link['link_id'], revision_mode)).fetchone()
+                table, condition, args = 'word_revision_chunks', 'view_id=?', (snapshot['id'] if snapshot else None,)
+            if page is not None:
+                condition += ' AND page=?'
+                args += (page,)
+            if (version is not None or revision_mode is not None) and snapshot:
+                total = db.execute('SELECT COUNT(*) FROM '+table+' WHERE '+condition, args).fetchone()[0]
+                rows = db.execute('SELECT ordinal,page,location,text FROM '+table+' WHERE '+condition+
+                                  ' ORDER BY ordinal LIMIT ? OFFSET ?', (*args, limit, start)).fetchall()
         status = self._material_status(link)
-        if version is not None and snapshot is not None:
+        if snapshot is not None and (version is not None or revision_mode is not None):
             warnings = json.loads(snapshot['warnings'])
             if snapshot['status'] == 'ready':
                 # Older snapshots retained the first batch's failed-page warnings after recovery.
                 warnings = [message for message in warnings if not message.startswith('未完成页 ')]
-            return {'case_id': case_id, 'path': link['path'], 'sha256': link['sha256'],
-                    'material_version': link['version'], 'historical_snapshot': True,
-                    'status': snapshot['status'], 'total_chunks': total, 'chunks': [dict(row) for row in rows],
-                    'next_start': start+len(rows) if start+len(rows) < total else None,
-                    'warnings': [*warnings, '返回登记版本的解析文字快照，不代表原始二进制文件仍存在。'], 'material': status}
+            chunks = [dict(row) for row in rows] if version is not None else read_chunks(rows)
+            result = {'case_id': case_id, 'path': link['path'], 'sha256': link['sha256'], 'material_version': link['version'],
+                      **({'revision_mode':snapshot['revision_mode']} if snapshot['revision_mode'] else {}),
+                      'status': snapshot['status'], 'total_chunks': total, 'chunks':chunks,
+                      'next_start': start+len(chunks) if start+len(chunks) < total else None, 'warnings':warnings}
+            if version is not None:
+                result.update(historical_snapshot=True, material=status)
+                warnings.append('返回登记版本的解析文字快照，不代表原始二进制文件仍存在。')
+                return result
+            result.update(page_count=None,page_out_of_range=False,next_page=None,failed_pages=[],warnings=warnings[:20],
+                          warning_count=len(warnings))
+        if revision_mode is not None and snapshot is None:
+            return {'case_id':case_id, 'path':link['path'], 'sha256':link['sha256'], 'material_version':link['version'],
+                    'revision_mode':revision_mode, 'status':'not_parsed', 'total_chunks':0, 'chunks':[], 'next_start':None,
+                    'warnings':[*status['warnings'], '该版本尚无指定修订视图的解析文字。'], 'material':status}
         if link['link_id'] != latest['link_id'] or status['changed'] or status['missing']:
             return {'case_id': case_id, 'path': link['path'], 'chunks': [], 'next_start': None,
                     'warnings': status['warnings'] + (['该版本没有已保存的解析文字快照。'] if version is not None else []), 'material': status}
-        result = self.store.read(link['path'], start, limit, page)
-        status = self._material_status(link)
-        if result['sha256'] != link['sha256'] or status['changed'] or status['missing']:
-            return {'case_id': case_id, 'path': link['path'], 'chunks': [], 'next_start': None,
-                    'warnings': status['warnings'] or ['读取期间材料版本变化，请重新关联和读取。'], 'material': status}
-        result.update(case_id=case_id, material_version=link['version'])
+        if revision_mode is None:
+            result = self.store.read(link['path'], start, limit, page)
+            status = self._material_status(link)
+            if result['sha256'] != link['sha256'] or status['changed'] or status['missing']:
+                return {'case_id': case_id, 'path': link['path'], 'chunks': [], 'next_start': None,
+                        'warnings': status['warnings'] or ['读取期间材料版本变化，请重新关联和读取。'], 'material': status}
+            result.update(case_id=case_id, material_version=link['version'])
         if not issue_receipts or not result['chunks']:
             return result
         # Internal analyses may inspect extra paragraphs. Only the interactive
         # reader requests handles for the exact snapshot text returned to it.
         with self.db() as db:
             for chunk in result['chunks']:
-                receipt = db.execute('INSERT INTO legal_read_receipts SELECT link_id,ordinal,? '
+                if result.get('revision_mode'):
+                    receipt = db.execute('''INSERT INTO legal_word_read_receipts
+                            SELECT l.link_id,l.view_id,c.ordinal,? FROM legal_word_links l JOIN word_revision_chunks c USING(view_id)
+                            WHERE l.link_id=? AND l.revision_mode=? AND c.ordinal=? AND c.location=? AND c.page IS ? AND c.text=?
+                            ON CONFLICT(link_id,view_id,ordinal) DO UPDATE SET read_id=legal_word_read_receipts.read_id RETURNING read_id''',
+                            (str(uuid4()),link['link_id'],result['revision_mode'],chunk['ordinal'],chunk['location'],chunk['page'],chunk['text'])).fetchone()
+                else:
+                    receipt = db.execute('INSERT INTO legal_read_receipts SELECT link_id,ordinal,? '
                            'FROM legal_material_chunks WHERE link_id=? AND ordinal=? AND location=? '
                            'AND page IS ? AND text=? ON CONFLICT(link_id,ordinal) DO UPDATE '
                            'SET read_id=legal_read_receipts.read_id RETURNING read_id',
