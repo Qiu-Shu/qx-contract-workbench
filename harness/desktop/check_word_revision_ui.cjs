@@ -41,6 +41,8 @@ async function saveHistory(data, fixture) {
     result:note.result, prompt:'请回读'+note.label+'审查意见。', answer:note.result.content}));
   turns.push({tool:'get_case', args:{case_id:fixture.caseId,include_history:true},result:fixture.history,
     prompt:'打开这个案件，列出两份已保存的审查意见。',answer:'本案已保存原始稿和接受修订稿两份意见。'});
+  turns.unshift({tool:'read_case_note',args:fixture.opinions[0].args,result:fixture.oldCard,
+    prompt:'回读本地保存的合同审查意见。',answer:fixture.oldCard.content});
   const callIds = [];
   for (const [index, replay] of turns.entries()) {
     const turn = index + 1, source = {kind:'model',provider:'fixture',model:'fixture'};
@@ -87,7 +89,7 @@ async function saveHistory(data, fixture) {
   } finally { knowledge.close(); }
   const {WorkflowStore} = await import(pathToFileURL(path.join(root,'desktop/integration/business-workflows.mjs')));
   new WorkflowStore(path.join(data,'.local/business-flows')).update(sessionId,{mode:'contract',revision:0});
-  return callIds;
+  return callIds.slice(1);
 }
 
 async function run() {
@@ -101,6 +103,37 @@ async function run() {
   const fixture = JSON.parse(execFileSync(path.join(payload,'runtime/python/python.exe'),
     ['-X','utf8',path.join(__dirname,'seed_word_revision_ui.py'),workspace],{encoding:'utf8',windowsHide:true,
       env:{...process.env,PYTHONDONTWRITEBYTECODE:'1',QX_LEGACY_ROOT:path.join(root,'legacy')}}));
+  const firstOpinion = fixture.opinions[0];
+  const {DatabaseSync} = require('node:sqlite');
+  const db = new DatabaseSync(path.join(workspace,'.qx-materials','index.sqlite'));
+  const originalNote = db.prepare('SELECT content,citations FROM legal_notes WHERE id=?').get(firstOpinion.noteId);
+  const oldCitations = JSON.parse(originalNote.citations);
+  oldCitations[0].quote = '以前保存但与现库不同的合成引文。';
+  const updateNote = db.prepare('UPDATE legal_notes SET content=?,citations=? WHERE id=?');
+  function readThroughFreshBridge() {
+    const python = [
+      'import asyncio,json,sys',
+      'from pathlib import Path',
+      'from check_business_mcp import client,call',
+      'async def run():',
+      '    async with client("business_server.py",Path(sys.argv[1])) as live:',
+      '        return await call(live,"read_case_note",case_id=sys.argv[2],note_id=sys.argv[3])',
+      'print(json.dumps(asyncio.run(run())))'
+    ].join('\n');
+    return JSON.parse(execFileSync(path.join(payload,'runtime/python/python.exe'),['-c',python,workspace,fixture.caseId,firstOpinion.noteId],
+      {cwd:path.join(root,'bridge'),env:{...process.env,QX_LEGACY_ROOT:path.join(root,'legacy')},encoding:'utf8',windowsHide:true}));
+  }
+  try {
+    updateNote.run('旧意见卡，来自恢复前的合成记录。',JSON.stringify(oldCitations),firstOpinion.noteId);
+    fixture.oldCard=readThroughFreshBridge();
+    assert.equal(fixture.oldCard.citations[0].quote,oldCitations[0].quote);
+  } finally {
+    updateNote.run(originalNote.content,originalNote.citations,firstOpinion.noteId);
+    db.close();
+  }
+  firstOpinion.result=readThroughFreshBridge();
+  assert.equal(firstOpinion.result.content,firstOpinion.content);
+  assert.notEqual(firstOpinion.result.content_sha256,fixture.oldCard.content_sha256);
   const callIds = await saveHistory(data, fixture);
   const host = spawn(process.execPath,[path.join(__dirname,'check_business_host.cjs')],{
     stdio:'inherit', windowsHide:true, env:{...process.env, QX_QA_DATA:data, QX_QA_INSTALLED:'0',
@@ -135,8 +168,14 @@ async function run() {
     page.setDefaultTimeout(18000);
     await page.goto(url.href, {waitUntil:'domcontentloaded'});
     await page.getByRole('button',{name:'开始使用',exact:true}).click();
-    await page.getByRole('dialog',{name:'欢迎使用AI师兄法律助手平台'}).waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'开始使用',exact:true}).waitFor({state:'hidden'});
     const history = page.getByRole('button',{name:'合同审查历史对话',exact:true});
+    await page.waitForFunction(()=>{
+      const toggle=document.querySelector('button[aria-label="合同审查历史对话"]');
+      if(!toggle||!document.documentElement.dataset.qxSessionId)return false;
+      const box=toggle.getBoundingClientRect();return toggle.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+    });
+    await history.focus();
     await history.press('Enter');
     await page.getByRole('button',{name:'合同审查历史对话',expanded:true}).waitFor();
     await history.press('Space');
@@ -185,7 +224,7 @@ async function run() {
         assert.ok(targets.length === 5 && targets.every(icon => icon.width >= 16 && icon.buttonWidth >= 24 &&
           icon.buttonHeight >= 24 && icon.centered && icon.hittable), '窄窗业务图标或按键不可用：'+JSON.stringify(targets));
       }
-      const buttons = cards.getByRole('button',{name:'查看'+opinion.label+'原文',exact:true});
+      const buttons = cards.filter({has:page.getByText(opinion.content,{exact:true})}).getByRole('button',{name:'查看'+opinion.label+'原文',exact:true});
       const button = tool === 'read_case_note' ? buttons.first() : buttons.last();
       const [reply] = await Promise.all([
         page.waitForResponse(r => new URL(r.url()).pathname === '/api/qx-compare/note-source'),
@@ -244,6 +283,20 @@ async function run() {
     assert.equal(new Set(checked.map(result=>result.noteId)).size,2);
     const opinion=fixture.opinions[0];
     const card=cards.filter({has:page.getByText(opinion.content,{exact:true})}).last();
+    const staleCard=cards.filter({has:page.getByText(fixture.oldCard.content,{exact:true})}).first();
+    const pathIs = (name) => r => new URL(r.url()).pathname === '/api/qx-compare/'+name;
+    const dir=path.join(workspace,'drafts');
+    const draftNames=()=>fs.existsSync(dir)?fs.readdirSync(dir).sort():[];
+    const beforeOld=draftNames();
+    const [mismatchedSource]=await Promise.all([page.waitForResponse(pathIs('note-source')),
+      staleCard.getByRole('button',{name:'查看'+opinion.label+'原文',exact:true}).click()]);
+    assert.equal(mismatchedSource.status(),409,await mismatchedSource.text());
+    const [mismatchedWord]=await Promise.all([page.waitForResponse(pathIs('note-word')),
+      staleCard.getByRole('button',{name:'导出 Word',exact:true}).click()]);
+    assert.equal(mismatchedWord.status(),409,await mismatchedWord.text());
+    assert.deepEqual(draftNames(),beforeOld);
+    await staleCard.getByText(fixture.oldCard.content,{exact:true}).waitFor();
+    await capture(page,staleCard,path.join(run,'stale-card.png'));
     const exportButton=card.getByRole('button',{name:'导出 Word',exact:true});
     // Simulate a transient failure creating the drafts directory in this fresh synthetic workspace.
     const drafts=path.join(workspace,'drafts');
@@ -273,7 +326,7 @@ async function run() {
     assert.equal(modelCalls, 0);
     writeJson(path.join(run,'report.json'),{status:'passed',source:path.basename(fixture.source),shaBefore:fixture.sha256,
       shaAfter,caseId:fixture.caseId,freshMcpRead:true,checked,modelCalls,externalBrowserRequestsAllowed:false,
-      export:{firstStatus:409,retryStatus:200,filename:download.suggestedFilename(),sha256:digest(downloaded),savedNote:opinion.noteId},
+      oldCard:{sameNoteId:fixture.oldCard.id===opinion.noteId,sourceStatus:mismatchedSource.status(),wordStatus:mismatchedWord.status(),draftDirectoryUnchanged:true,freshReadOverMcp:true},export:{firstStatus:409,retryStatus:200,filename:download.suggestedFilename(),sha256:digest(downloaded),savedNote:opinion.noteId},
       controls:['历史侧栏键盘展开和收起','审查选项键盘展开和收起','采购方和重点审查选中状态',
         '上下文键盘展开和收起','返回按钮与 Escape 恢复引文焦点','窄窗五个业务图标可见']});
     console.log('两份已保存意见，两个修订视图，原件摘要和零模型请求全部通过。');
