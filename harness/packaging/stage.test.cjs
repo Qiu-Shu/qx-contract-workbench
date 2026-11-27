@@ -80,7 +80,7 @@ test('source overlay supplies the snapshot worker configurations without buildin
   assert.equal(manifest.length,2);
   fs.mkdirSync(path.join(payload,'bridge'));fs.copyFileSync(path.join(source,'bridge/backup_snapshot.py'),path.join(payload,'bridge/backup_snapshot.py'));
   const target=path.join(root,'private');
-  const result=spawnSync(process.env.QX_TEST_PYTHON,[path.join(payload,'bridge/backup_snapshot.py')],{encoding:'utf8',windowsHide:true,input:JSON.stringify({action:'private-directory',path:target})});
+  const result=spawnSync(process.env.QX_TEST_PYTHON,['-B',path.join(payload,'bridge/backup_snapshot.py')],{encoding:'utf8',windowsHide:true,input:JSON.stringify({action:'private-directory',path:target})});
   assert.equal(result.status,0,result.stderr);
   assert.equal(fs.realpathSync.native(JSON.parse(result.stdout).path),fs.realpathSync.native(target));
   assert.ok(fs.statSync(target).isDirectory());
