@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "electron-builder": "26.15.3",
-    "@electron/asar": "3.4.1"
+    "@electron/asar": "3.4.1",
+    "tar": "7.5.22"
   }
 }
