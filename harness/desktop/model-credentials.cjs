@@ -34,6 +34,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
     !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
   const directory = validParent ? path.join(dataParent, 'model-credentials') : null;
   const file = validParent ? path.join(directory, provider === 'deepseek' ? 'deepseek.bin' : 'typesafe.bin') : null;
+  const supported = platform === 'win32' || platform === 'darwin';
   let pending = Promise.resolve();
   const unavailable = () => ({ status: 'unavailable', code: 'CREDENTIAL_STORAGE_UNAVAILABLE' });
   const failed = () => ({ status: 'unavailable', code: 'CREDENTIAL_STORAGE_FAILED' });
@@ -47,7 +48,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
   };
   async function available() {
     try {
-      return platform === 'win32' && safeStorage &&
+      return supported && safeStorage &&
         typeof safeStorage.isAsyncEncryptionAvailable === 'function' &&
         typeof safeStorage.encryptStringAsync === 'function' &&
         typeof safeStorage.decryptStringAsync === 'function' &&
@@ -137,7 +138,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
     }
   }
   async function readProtected(consumer) {
-    if (platform !== 'win32') return unavailable();
+    if (!supported) return unavailable();
     inspectFile();
     if (!await available()) return unavailable();
     const before = inspectFile();
@@ -164,7 +165,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
     withSecret: consumer => serial(() => typeof consumer === 'function' ? readProtected(consumer)
       : { status: 'invalid', code: 'CREDENTIAL_INPUT_INVALID' }),
     save: (secret) => serial(async () => {
-      if (platform !== 'win32') return unavailable();
+      if (!supported) return unavailable();
       if (!validSecret(secret) || (provider === 'deepseek' && protectedSecret(secret, provider) === null)) {
         return { status: 'invalid', code: 'CREDENTIAL_INPUT_INVALID' };
       }
@@ -182,7 +183,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
       return { status: 'saved' };
     }),
     remove: () => serial(async () => {
-      if (platform !== 'win32') return unavailable();
+      if (!supported) return unavailable();
       if (inspectFile()) fs.unlinkSync(file);
       return { status: 'empty' };
     }),
