@@ -48,7 +48,7 @@ test('concurrent prepare actions share a single verified download',async t=>{
   assert.equal(first.executable,second.executable);assert.equal(requests,1);
 });
 test('a linked component directory is refused before download or modification',async t=>{
-  const stateDir=await fixture(t),outside=await fixture(t);await symlink(outside,join(stateDir,'runtime'),'dir');
+  const stateDir=await fixture(t),outside=await fixture(t);await symlink(outside,join(stateDir,'runtime'),process.platform==='win32'?'junction':'dir');
   let requests=0;
   await assert.rejects(prepareContentWatch({stateDir,platform:'darwin',arch:'arm64',asset,fetchImpl:async()=>{requests++;return new Response(bytes);}}),/符号链接/);
   assert.equal(requests,0);

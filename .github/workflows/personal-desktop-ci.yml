@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 24.22.1
       - run: npm ci --prefix packaging
-      - run: npm exec --yes --package=pnpm@11.25.0 -- pnpm install --frozen-lockfile --ignore-scripts
+      - run: npm exec --yes --package=pnpm@11.25.0 -- pnpm install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
       - name: Locate the native Python for Windows job receipts
         run: |
           $nativePython = python -c "import sys; print(sys._base_executable)"
