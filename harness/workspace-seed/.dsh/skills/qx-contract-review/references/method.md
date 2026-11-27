@@ -90,7 +90,9 @@
 
 补件先对比材料版本、形成/签署情况、与原合同的关系，再重新核对受影响结论。拟议补充条款不当然已生效，后提供材料也不当然覆盖旧约定。新结论用 `record_case_note(kind="contract_review", content=自然正文)` 追加；用户明确要求更正旧记录时，`supersedes` 指向原记录并保留旧成果，其余新进展另行追加。引用用真实 `path/quote/sha256/chunk`，旧版本不冒充当前版本；同一保存重试沿用 `request_id`。
 
-附件解析后再关联，工具会保留该版已解析文字；后续对照旧稿时，`read_case_material(case_id, path, version=旧版本号)` 按 `next_start` 回读。历史文字快照与原文件分开说明，不把旧版摘录冒充新稿。若更正返回 `recorded=false`，先根据当前笔记编号回读，保留返回的完整未保存正文再继续。
+附件解析后再关联，工具会保留该版已解析文字。带修订的 Word 按审查所需视图调用 `parse_material`，`original` 为原始稿，`accepted_view` 为接受修订稿。需要比较两种视图时分别解析、分别用 `read_case_material` 指定 `revision_mode` 读取，按 `next_start` 续读。保存每条引文时，从它自己的读取回执取 `revision_mode` 和 `material_version`，分别写入引文的 `revision_mode` 和 `version`。
+
+回看已存意见时，按每条引文的 `path`、`version` 及已存 `revision_mode` 回读同一归档。旧引文缺少视图字段时，只按已存版本回读原归档段落，不补猜视图。原归档缺失就标明该处待核。若更正返回 `recorded=false`，先根据当前笔记编号回读，保留返回的完整未保存正文再继续。
 
 自然语言或普通 Markdown 交付，不要求 JSON、固定风险枚举、固定条数或字段长度。引文不匹配标待核，记录失败说明哪部分未保存，同时保留已生成正文。意见先用 `record_case_note` 留存，正式意见书使用上述 `write_contract_opinion` 同时生成HTML与Word。用户只要归档记录汇编时可用 `export_case(audience="internal", note_ids=所需记录)`；客户接待回复只导出单独保存的 `client_reply`；其他独立草稿可用 `qx_materials.write_word_draft`。只在工具返回成功后展示真实文件路径，不自动签署或发送。
 

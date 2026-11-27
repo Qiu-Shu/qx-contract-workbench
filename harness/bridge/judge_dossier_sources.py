@@ -18,8 +18,8 @@ def resolve_ledger(cases, spec):
                 row['status'] = entry.kind
                 continue
             source = db.execute(
-                'SELECT l.*, c.ordinal, c.page, c.location, c.text FROM legal_read_receipts r '
-                'JOIN legal_material_links l USING(link_id) JOIN legal_material_chunks c USING(link_id,ordinal) '
+                'SELECT l.*, r.ordinal, r.page, r.location, r.text, r.revision_mode FROM legal_read_sources r '
+                'JOIN legal_material_links l USING(link_id) '
                 'WHERE l.case_id=? AND r.read_id=? AND l.version=(SELECT max(version) FROM legal_material_links '
                 'WHERE case_id=l.case_id AND path=l.path)', (spec.case_id, entry.read_id)).fetchone()
             if source is None:
@@ -38,4 +38,6 @@ def resolve_ledger(cases, spec):
             row.update(status='material', path=source['path'], sha256=source['sha256'],
                        version=source['version'], chunk=source['ordinal'], location=source['location'],
                        page=source['page'], quote=entry.quote, read_id=entry.read_id)
+            if source['revision_mode'] is not None:
+                row['revision_mode'] = source['revision_mode']
     return ledger

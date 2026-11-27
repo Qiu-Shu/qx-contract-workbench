@@ -9,6 +9,7 @@ import sys
 import sqlite3
 from functools import wraps
 from tempfile import NamedTemporaryFile
+from typing import Literal
 from uuid import uuid4
 
 from mcp.server.mcpserver import MCPServer
@@ -16,6 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from store import MaterialStore, MaterialNotRegistered
 
 DEFAULT_WORKSPACE=Path(__file__).resolve().parents[1]/'workspace'
+WordRevisionMode = Literal['original', 'accepted_view']
 mcp=MCPServer('qx_materials',instructions='材料只在工作区内处理。先列文件/导入，解析后分批读取或搜索，不一次塞入全文。PDF按next_page继续解析。生成的Word是待核草稿。',log_level='WARNING')
 store=None
 
@@ -76,9 +78,9 @@ def parse_material(path:str,start_page:int=1,page_count:int=20,force_ocr:bool=Fa
 
 @mcp.tool()
 @friendly_errors
-def read_material(path:str,start:int=0,limit:int=6,page:int|None=None)->dict:
-    """分页读取已解析材料的原文片段，返回位置、文件摘要和next_start；PDF可指定page。"""
-    return store.read(path,start,limit,page)
+def read_material(path:str,start:int=0,limit:int=6,page:int|None=None,revision_mode:WordRevisionMode|None=None)->dict:
+    """分页读取已解析材料的原文片段。PDF可指定page；Word可按revision_mode读取已解析的原始稿或接受修订稿。"""
+    return store.read(path,start,limit,page,revision_mode=revision_mode)
 
 
 @mcp.tool()

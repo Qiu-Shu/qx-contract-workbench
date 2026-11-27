@@ -137,10 +137,33 @@ test('both manifests recognize the earlier contract method and match the shipped
  for(const dir of ['config','packaging/payload-config']){
   const spec=JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8'));
   const row=spec.files.find(file=>file.path===relative);
-  assert.ok(spec.fileRevision>=4);
+  assert.ok(spec.fileRevision>=5);
+  assert.ok(row.previousSha256.includes('dee4a0a421737ddf6e153cbec24bcb0f5c42addc9ec48da1e47cf86efb68ee50'));
   assert.ok(row.previousSha256.includes('3b1de4222f705d96c1554f4b6a140d57e23c0150b7996893e965423501bbdb13'));
   assert.ok(row.previousSha256.includes('de778f9ebbee25cd3e5b5944f0e61d3b76fd3be456ed1c6dcfa4f19aa7bf0698'));
   assert.equal(row.sha256,sha(seed));
+ }
+});
+
+test('Word revision instructions update the old stock line in place and preserve lawyer edits',t=>{
+ const root=path.resolve(__dirname,'..'),getLine=file=>fs.readFileSync(path.join(root,file),'utf8').split(/\r?\n/).find(line=>line.startsWith('- 以 `record_case_note`'));
+ const next=getLine('workspace-seed/AGENTS.md'),previous='- 以 `record_case_note` 追加原话、立场、事实线索、时间线、分析、审查意见和待办，必要的原文引用只给路径与逐字原句，位置由工具核对。不要求模型计算字符偏移。用户明确更正时用supersedes关联旧笔记；原话、律师修改和旧成果不覆盖。材料陈述、用户确认、模型推断和法律评价始终区分，不能用模型旧回答证明事实。';
+ assert.equal(getLine('config/workspace-AGENTS.md'),next);assert.match(next,/revision_mode/);
+ for(const dir of ['config','packaging/payload-config']){
+  const release=JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8'));
+  assert.deepEqual(release.caseNoteInstruction,{previousSha256:sha(previous),sha256:sha(next)});
+  for(const isCustom of [false,true]){
+   const f=fixture(t),installed=path.join(f.data,'workspace/AGENTS.md'),source=path.join(f.payload,'workspace-seed/AGENTS.md');
+   f.run(); // Prior instructions and file migrations have already run.
+   const line=isCustom?previous+' 本所另有约定。':previous,original='# 本所说明\r\n'+line+'\r\n保留我的补充。\r\n';
+   fs.writeFileSync(installed,original);fs.writeFileSync(source,next+'\n');
+   Object.assign(f.spec,{fileRevision:release.fileRevision,caseNoteInstruction:release.caseNoteInstruction});
+   fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+   const result=f.run(),expected=isCustom?original:original.replace(previous,next);
+   assert.equal(result.status,'applied');assert.equal(fs.readFileSync(installed,'utf8'),expected);
+   if(!isCustom)assert.equal(fs.readFileSync(path.join(result.backupDirectory,'AGENTS.md'),'utf8'),original);
+   assert.equal(f.run().status,'already-applied');assert.equal(fs.readFileSync(installed,'utf8'),expected);
+  }
  }
 });
 

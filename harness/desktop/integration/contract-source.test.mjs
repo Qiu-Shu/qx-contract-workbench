@@ -54,6 +54,16 @@ test('a saved chat citation opens only its read receipt, current bytes and autho
     assert.equal(data.reference.sha256, sha256);
     assert.equal(data.reference.location, location(n));
   }
+  for(const mode of ['original','accepted_view']){
+    const tracked={...receipt,warnings:['DOCX 修订视图：'+mode,'DOCX 包含修订记录']};
+    events=[...readPair('tracked',tracked,3),message];
+    const response=await open(7);
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.reference.revision_mode,mode);
+    assert.equal(data.absolutePath,undefined,'the physical Word view cannot establish either tracked view');
+  }
+  events=[...calls,message];
   assert.equal((await open(9)).status,409, 'invented location');
   assert.equal((await open(7,'another')).status,404, 'different session');
   events=[...readPair('other',receipt,3,'unrelated_tool'),message];

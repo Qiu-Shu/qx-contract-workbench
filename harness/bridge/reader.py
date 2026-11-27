@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 LEGACY = Path(os.environ['QX_LEGACY_ROOT'])
 sys.path.insert(0,str(LEGACY/'src'))
-from store import MaterialStore, io_path, material_extension
+from store import MaterialStore, check_revision_mode, io_path, material_extension
 
 CHARS = 4000
 IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.webp','.gif','.bmp','.tif','.tiff'}
@@ -106,6 +106,7 @@ def docx_style_fallback(raw, revision_mode):
 
 
 def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='original'):
+    check_revision_mode(revision_mode)
     if start_page<1 or page_count<1:raise ValueError('页码和批次页数必须为正数。')
     with store.db() as db:
         source,key,record=store.current(path,db)
@@ -205,6 +206,10 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                     else:page_done(number)
                 next_page=next((n for n in range(1,total_pages+1) if n not in existing),None)
         else:
+            if extension=='.docx':
+                # Another parser may have committed a view after the initial lookup.
+                store.freeze_selected_word_view(db,key,record['sha256'])
+                store.capture_linked_material(db,key,record['sha256'])
             db.execute('DELETE FROM chunks WHERE path=?',(key,))
             if extension in {'.txt','.md','.csv','.tsv','.json'}:
                 with verified_stream(source, record['sha256'], store.internal) as data:
@@ -237,6 +242,8 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                 elif extension=='.docx':
                     result=parse_docx(raw,DocumentParseInput(id=identifier,baseline_view=BaselineView(revision_mode)),settings)
                     warnings.append('DOCX 修订视图：'+revision_mode)
+                    tracked = any(part.endswith(':revisions:manual_required') for part in result.unsupported_parts)
+                    warnings.append('DOCX 包含修订记录' if tracked else 'DOCX 无修订记录')
                 else:
                     # Only the parser's format hint changes; the stored path and bytes do not.
                     parser_name=source.name if source.suffix else source.name+extension
@@ -277,7 +284,10 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
         warnings=list(dict.fromkeys(old_warnings+warnings))
         db.execute('UPDATE materials SET status=?,page_count=?,warnings=? WHERE path=?',
                    (status,total_pages,json.dumps(warnings,ensure_ascii=False),key))
+        if extension=='.docx':
+            store.archive_word_view(db,key,record['sha256'],revision_mode,status,json.dumps(warnings,ensure_ascii=False))
     return {'path':key,'status':status,'chunks':count,'total_pages':total_pages,
+            **({'revision_mode':revision_mode} if extension=='.docx' else {}),
             'next_page':next_page,'failed_pages':[row['page'] for row in failures],'warnings':warnings[:20],
             'next_step':'已提取内容可先 read_material 使用；未完成页可用 start_page 和 page_count=1 单独重试。'}
 
