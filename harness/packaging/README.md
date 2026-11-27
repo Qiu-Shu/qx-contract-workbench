@@ -22,7 +22,7 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 `stage.cjs` 下载并核验 `bootstrap.lock.json` 固定的官方 0.2.14 安装包和 7-Zip。也可在第二参数提供已下载的官方安装包；仍必须通过摘要校验。它提取基线、复制候选目录，然后叠加本仓库应用代码、默认 Skill、配置和三处第三方依赖修补，生成 ASAR 与 `source-manifest.json`。新建阶段拒绝覆盖已有目录；源码更改后可用 `node packaging/stage.cjs <stage> --refresh`，随后使用新的输出目录构建。
 
-**运行时来源。** `runtime-manifest.json` 登记当前 Windows x64 组件、必需路径、许可证和摘要。Node 24.22.1 直接使用 nodejs.org 的 Windows x64 可执行文件及同版本上游许可证，缓存名分别为 `node-v24.22.1-win-x64.exe` 和 `node-v24.22.1-LICENSE`。Electron、三套 Python 布局、Harness、Office 和浏览器依赖继续使用已固定摘要的 0.2.14 制品。三处覆盖限定上游包版本及原始文件摘要。OTel 的 reporters.js 只可添加到原先没有该文件的基线。MCP 覆盖保持工具调用兼容，两个 OTel 文件限定反馈日志传输。上游版本更换时须使用本机 MCP 与日志回归后重新核定。开发者安装目录和用户数据不属于构建输入。
+**运行时来源。** `runtime-manifest.json` 登记当前 Windows x64 组件、必需路径、许可证和摘要。Node 24.22.1 直接使用 nodejs.org 的 Windows x64 可执行文件及同版本上游许可证，缓存名分别为 `node-v24.22.1-win-x64.exe` 和 `node-v24.22.1-LICENSE`。Electron、三套 Python 布局、Harness、Office 和浏览器依赖继续使用已固定摘要的 0.2.14 制品。三处覆盖限定上游包版本及原始文件摘要。OTel 的 reporters.js 只可添加到原先没有该文件的基线。MCP 覆盖把 SDK 加载推迟到连接或执行时。OTel 入口保留轻量服务，新增 reporters.js 存放按需创建的事件与会话日志传输实现。上游版本更换时须使用本机 MCP 与日志回归后重新核定。开发者安装目录和用户数据不属于构建输入。
 
 **更新依赖。** ASAR 内的 electron-updater 6.8.12 和 builder-util-runtime 9.7.1 从各自 npm 制品重新提取，校验 `updater-artifacts.json` 的摘要，构建时再从 ASAR 回读实际版本。开发安装使用同版本的 pnpm 锁。这个上游补丁覆盖差分下载的跨来源重定向和旧 blockmap 处理。[上游发布说明](https://github.com/electron-userland/electron-builder/releases/tag/electron-updater%406.8.12)
 
