@@ -40,6 +40,8 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 正式附件为安装器、`.blockmap`、已签名 `latest.yml` 与 `SHA256SUMS.txt`；Git 标签必须指向对应源码。发布前核对附件摘要、公钥验证和发布标签。
 
+构建输出里的 `source-manifest.json` 与 `release-evidence.json` 保存运行时、源码提交、候选目录及最终安装器摘要。对未签名内部候选执行 `node packaging/check-release.cjs <stage> <output> <新解包目录> --internal`，按文件核对安装器实际载荷和差分输入；结果写入 `internal-verification.json`。正式更新使用同一命令的默认签名验证模式。
+
 ## 验证
 
 设 `QX_TEST_APP` 为候选目录的 `resources/workbench`，设置 `PYTHONDONTWRITEBYTECODE=1`，以其 `runtime/node.exe` 执行 `--test tests/*.test.mjs tests/*.test.cjs desktop/host-recovery.test.cjs desktop/installed-runtime.test.cjs packaging/incremental-package.test.cjs packaging/incremental-install.test.cjs packaging/verify-stage.test.cjs`。原生增量测试需设置 `QX_HPATCHZ_TEST_EXE` 为已校验 hpatchz.exe；跳过不算通过。不要在打包期间运行任何候选程序或测试。

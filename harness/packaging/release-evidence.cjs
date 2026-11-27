@@ -17,8 +17,10 @@ function sourceRevision(root = path.resolve(__dirname,'../..')) {
 async function writeEvidence({stage,output,version,source,inventoryJSON,publisher,updateSigned}) {
   const filename = 'Qunxing-Workbench-'+version+'-Setup.exe';
   const installer = path.join(output,filename);
+  const manifest = path.join(output,'source-manifest.json');
+  await fs.copyFile(path.join(stage,'source-manifest.json'),manifest);
   const evidence = {schema:1,version,os:'win32',arch:'x64',source,
-    sourceManifestSha256:await hash(path.join(stage,'source-manifest.json')),
+    sourceManifestSha256:await hash(manifest),
     candidateInventorySha256:createHash('sha256').update(inventoryJSON).digest('hex'),
     appAsarSha256:await hash(path.join(stage,'win-unpacked/resources/app.asar')),
     installer:{file:filename,bytes:(await fs.stat(installer)).size,sha256:await hash(installer)},
