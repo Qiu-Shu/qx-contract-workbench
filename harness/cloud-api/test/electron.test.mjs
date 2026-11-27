@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, realpath, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +17,7 @@ import { buildApp } from '../src/app.ts';
 const cloud = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const requireCloud = createRequire(join(cloud, 'package.json'));
 const {stagePersonalAuth} = requireCloud('../desktop/stage-personal-auth.cjs');
+const {selectDataLocation} = requireCloud('../desktop/data-location.cjs');
 
 async function desktop(scratch, origin) {
   const env = {...process.env};
@@ -55,9 +56,9 @@ test('真实 Electron 匹配系统浏览器事务，退出和冷启动遵守本�
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   const origin = 'http://127.0.0.1:'+port;
-  const email='native@example.test', password='synthetic-desktop-password';
+  const email='native@example.test', second='second@example.test', password='synthetic-desktop-password';
   let mail, app, browser, instance;
-  const configuration = {db:pg.owner,origin,secret:randomBytes(32).toString('hex'),invited:new Set([email]),
+  const configuration = {db:pg.owner,origin,secret:randomBytes(32).toString('hex'),invited:new Set([email,second]),
     sendMail: async m => { mail=m; }};
   t.after(async () => {
     await instance?.close(); await browser?.close(); await app?.close(); await pg.close();
@@ -66,46 +67,72 @@ test('真实 Electron 匹配系统浏览器事务，退出和冷启动遵守本�
   await migrate(pg.owner);
   app = buildApp(configuration);
   await app.listen({host:'127.0.0.1',port});
-  const signup=await app.inject({method:'POST',url:'/api/auth/sign-up/email',headers:{origin},
-    payload:{email,password,name:'端到端律师'}});
-  const expected=signup.json().user.id;
-  const link=new URL(mail.url);
-  assert.equal((await app.inject({url:link.pathname+link.search})).statusCode,302);
+  const users = new Map();
+  for (const [address,name] of [[email,'甲律师'],[second,'乙律师']]) {
+    const signup=await app.inject({method:'POST',url:'/api/auth/sign-up/email',headers:{origin},
+      payload:{email:address,password,name}});
+    users.set(address,signup.json().user.id);
+    const link=new URL(mail.url);
+    assert.equal((await app.inject({url:link.pathname+link.search})).statusCode,302);
+  }
   await stagePersonalAuth(scratch,[],{origin});
-  await mkdir(join(scratch,'local-case'));
-  await writeFile(join(scratch,'local-case','synthetic-opinion.txt'),'合成已存意见');
-  instance = await desktop(scratch,origin);
-  const url=await instance.call('begin');
-  assert.equal(new URL(url).origin,origin);
+  const anchor=join(scratch,'local-case'), migrated=join(scratch,'removable-a');
+  await mkdir(anchor);
+  await mkdir(join(migrated,'.local'),{recursive:true});
+  await writeFile(join(migrated,'.local','restore-activation.json'),JSON.stringify({schema:1,phase:'ready',data:migrated}));
+  await writeFile(join(migrated,'.local','initialized-payload.json'),JSON.stringify({schema:2,data:migrated}));
+  selectDataLocation(anchor,migrated);
+  await writeFile(join(migrated,'synthetic-opinion.txt'),'合成已存意见');
   browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
-  const page=await browser.newPage();
-  await page.goto(url);
-  // Relay just the browser cookie that the official proxy would open as a system URL.
-  // The click-to-OS boundary is replaced here so the test never invokes a registered app.
-  const token=await page.evaluate(async ({email,password})=>{
-    const response=await fetch('/api/auth/sign-in/email'+location.search,{method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({email,password})});
-    if (!response.ok) throw new Error('合成账号未能登录');
-    const redirectCookie=document.cookie.split('; ').find(c=>c.startsWith('better-auth.electron='));
-    if (!redirectCookie) throw new Error('缺少官方回调 cookie');
-    return redirectCookie.slice('better-auth.electron='.length);
-  },{email,password});
-  const callback='cn.tingxu.lawyer://auth/callback#token='+token;
-  assert.equal(await instance.call('finish',callback),true);
-  assert.equal(await instance.call('finish',callback),false);
+  async function browserCallback(address) {
+    const url=await instance.call('begin');
+    assert.equal(new URL(url).origin,origin);
+    const page=await browser.newPage();
+    await page.goto(url);
+    // Relay just the browser cookie that the official proxy would open as a
+    // system URL. The test must never invoke an OS-registered application.
+    const token=await page.evaluate(async ({email,password})=>{
+      const response=await fetch('/api/auth/sign-in/email'+location.search,{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({email,password})});
+      if (!response.ok) throw new Error('合成账号未能登录');
+      const redirectCookie=document.cookie.split('; ').find(c=>c.startsWith('better-auth.electron='));
+      if (!redirectCookie) throw new Error('缺少官方回调 cookie');
+      return redirectCookie.slice('better-auth.electron='.length);
+    },{email:address,password});
+    await page.close();
+    return 'cn.tingxu.lawyer://auth/callback#token='+token;
+  }
+  instance = await desktop(scratch,origin);
+  assert.equal(await instance.call('storeSyntheticKey'),'saved');
+  const expired=await browserCallback(email);
+  await instance.call('expire');
+  const current=await browserCallback(email);
+  await assert.rejects(instance.call('finish',expired), /Code verifier not found/);
+  assert.equal(await instance.call('finish',current),true);
+  assert.equal(await instance.call('finish',current),false);
   await instance.close(); instance=undefined;
   instance=await desktop(scratch,origin);
-  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:expected,displayName:'端到端律师'},platformModelEnabled:false});
+  assert.equal(await instance.call('location'),join(migrated,'.local','desktop-data'));
+  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:users.get(email),displayName:'甲律师'},platformModelEnabled:false});
   await instance.close(); instance=undefined;
   await app.close(); app=undefined;
   instance=await desktop(scratch,origin);
   assert.equal((await instance.call('view')).status,'expired');
   assert.equal(await instance.call('saved'),'合成已存意见');
+  assert.equal(await instance.call('hasSyntheticKey'),true);
   app=buildApp(configuration); await app.listen({host:'127.0.0.1',port});
+  assert.equal(await instance.call('finish',await browserCallback(second)),true);
+  await instance.close(); instance=undefined;
+  await rename(migrated,join(scratch,'detached-drive-a'));
+  instance=await desktop(scratch,origin);
+  assert.notEqual(await instance.call('location'),join(migrated,'.local','desktop-data'));
+  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:users.get(second),displayName:'乙律师'},platformModelEnabled:false});
+  assert.equal(await instance.call('saved'),null);
+  assert.equal(await instance.call('hasSyntheticKey'),false);
   assert.equal((await instance.call('exitAccount')).revoked,true);
   await instance.close(); instance=undefined;
   instance=await desktop(scratch,origin);
   assert.equal((await instance.call('view')).status,'local');
   assert.equal(await instance.call('saved'),null);
-  assert.equal((await pg.owner.query('SELECT count(*)::int AS n FROM "session" WHERE "userId"=$1',[expected])).rows[0].n,1);
+  assert.equal((await pg.owner.query('SELECT count(*)::int AS n FROM "session" WHERE "userId"=$1',[users.get(second)])).rows[0].n,1);
 });
