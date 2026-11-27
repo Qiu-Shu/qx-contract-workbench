@@ -165,6 +165,15 @@ async function createWindow(){
       ...(global.qxOpenBackup?[{label:'备份与恢复',click:()=>global.qxOpenBackup()}]:[]),
       {label:'打开材料文件夹',click:()=>void shell.openPath(join(root,'workspace'))},
       {label:'重新连接',click:()=>void reconnect()},
+      {label:'导出诊断记录…',click:async()=>{
+        const selected=await dialog.showSaveDialog(window,{title:'保存本机诊断记录',defaultPath:'庭序-诊断记录.json',
+          filters:[{name:'诊断记录',extensions:['json']}],dontAddToRecent:true});
+        if(selected.canceled||!selected.filePath)return;
+        try{
+          const report=require('./host-recovery.cjs').diagnosticReport(root,app.getVersion());
+          await writeFile(selected.filePath,JSON.stringify(report,null,2),{flag:'wx',mode:0o600});
+        }catch{dialog.showErrorBox('诊断记录未保存','请选择一个新的文件名，并确认文件夹可写。');}
+      }},
       {label:'打开运行日志',click:()=>void shell.openPath(join(root,'.local'))},
       ...(global.qxUpdates?[{label:'检查更新',click:()=>{
         void global.qxUpdates.check();

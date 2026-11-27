@@ -28,26 +28,17 @@ app.whenReady().then(async()=>{
     try{memoryRuntime=await createCaseMemoryRuntime({data:root,payload:root,
       python:path.join(legacy,'.venv/Scripts/python.exe'),secret});}
     catch{console.warn('案件增强记忆暂不可用，本机记忆管理及工作台仍可使用。');}
-    const log=fs.createWriteStream(path.join(local,'host.log'),{flags:'a'});
+    const {createEventLog,observeHarnessOutput}=require('../desktop/host-recovery.cjs');
+    const log=createEventLog(root,'host');
     child=spawn(node,[path.join(root,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port','3080'],{
       cwd:path.join(root,'workspace'), windowsHide:true,
       stdio:['ignore','pipe','pipe'], env:{...process.env,...memoryRuntime?.env,DSH_HOME:path.join(local,'dsh-home'),DEEPSEEK_API_KEY:secret,DSH_TELEMETRY_MODE:'OFF'}
     });
-    let pending='';
-    child.stdout.on('data',chunk=>{
-      pending+=chunk.toString();
-      let end;
-      while((end=pending.indexOf('\n'))>=0){
-        const line=pending.slice(0,end);pending=pending.slice(end+1);
-        const match=line.match(/^dsh web: (http:\/\/127\.0\.0\.1:3080\/\?token=\S+)/);
-        if(match){
-          fs.writeFileSync(path.join(local,'runtime.json'),JSON.stringify({url:match[1],hostPid:child.pid,port:3080})+'\n');
-          log.write('群兴本机服务已启动：http://127.0.0.1:3080\n');
-        }else log.write(line+'\n');
-      }
-    });
-    child.stderr.pipe(log,{end:false});
-    child.on('error',()=>{console.error('本机服务未能启动，请查看 .local/host.log');void finish(1);});
+    observeHarnessOutput(child,3080,url=>{
+      fs.writeFileSync(path.join(local,'runtime.json'),JSON.stringify({url,hostPid:child.pid,port:3080})+'\n');
+      log('service_listening');
+    },log);
+    child.on('error',()=>{console.error('本机服务未能启动，请查看 .local/host-events.jsonl');void finish(1);});
     child.on('close',code=>void finish(code||0));
     fs.writeFileSync(path.join(local,'host-process.json'),JSON.stringify({launcherPid:process.pid,hostPid:child.pid,port:3080})+'\n');
   });

@@ -3,12 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
-const {initialize,readRuntime,redactedLines,stopInstalledHost}=require('./installed-runtime.cjs');
-test('logs redact secrets split between chunks and on final flush',()=>{
-  let output='';const key='sk-synthetic-sensitive';const sink=redactedLines(key,value=>output+=value);
-  sink.push('prefix sk-synthetic-');sink.push('sensitive\nfinal sk-');sink.push('synthetic-sensitive');sink.end();
-  assert.equal(output,'prefix [REDACTED]\nfinal [REDACTED]');assert.ok(!output.includes(key));
-});
+const {initialize,readRuntime,stopInstalledHost}=require('./installed-runtime.cjs');
 test('initialize Chinese/spaced path without overwriting user configuration or materials',()=>{
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx 安装 '));
   const payload=path.join(temp,'程序'),data=path.join(temp,'资料');

@@ -4,27 +4,11 @@ const net=require('node:net');
 const http=require('node:http');
 const {randomBytes}=require('node:crypto');
 const {spawn}=require('node:child_process');
-const {createSupervisor,createEventLog}=require('./host-recovery.cjs');
+const {createSupervisor,createEventLog,observeHarnessOutput}=require('./host-recovery.cjs');
 const {createCaseMemoryRuntime}=require('./case-memory-runtime.cjs');
 const {assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,launcherOwnsPipe,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
 const {migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
 const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
-
-function redactedLines(secret,write){
-  let pending='',dropping=false;
-  const scrub=value=>value.replaceAll(secret,'[REDACTED]').replace(/([?&]token=)[^\s]+/g,'$1[REDACTED]');
-  return {
-    push(chunk){
-      pending+=chunk.toString();let end;
-      while((end=pending.indexOf('\n'))>=0){
-        const line=pending.slice(0,end);pending=pending.slice(end+1);
-        if(!dropping)write(scrub(line)+'\n');dropping=false;
-      }
-      if(pending.length>65536){if(!dropping)write('[过长日志已省略]\n');pending='';dropping=true;}
-    },
-    end(){if(pending&&!dropping)write(scrub(pending));pending='';},
-  };
-}
 
 const PREPARED_RESTORE=Symbol('prepared restore initialization');
 function initialize(payload,data,capability){
@@ -162,7 +146,6 @@ async function runHost({payload,data,store,app}){
   });
   await new Promise((resolve,reject)=>{control.once('error',reject);control.listen(0,'127.0.0.1',resolve)});
   const controlUrl=`http://127.0.0.1:${control.address().port}/stop`;
-  const log=fs.createWriteStream(path.join(local,'host.log'),{flags:'a'});
   const kill=child=>{
     if(process.platform!=='win32'){child.kill();return;}
     const killer=spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});
@@ -173,7 +156,7 @@ async function runHost({payload,data,store,app}){
     try{memoryRuntime=await createCaseMemoryRuntime({data,payload,secret});}catch{events('case_memory_unavailable');}
     supervisor=createSupervisor({log:events,kill,onStopped:()=>{void (async()=>{
       let code=0;try{await memoryRuntime?.stop();}catch{code=1;events('case_memory_shutdown_unconfirmed');}
-      control.close();log.end(()=>app.exit(code));
+      control.close();app.exit(code);
     })();},
       onState:state=>{
         if(state.phase!=='running')readyUrl=null;
@@ -188,27 +171,16 @@ async function runHost({payload,data,store,app}){
           PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),
           BB_BROWSER_NODE:path.join(payload,'runtime/node.exe'),BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),
         }});
-      let pending='';
-      const scrub=text=>text.replaceAll(secret,'[REDACTED]').replace(/([?&]token=)[^\s]+/g,'$1[REDACTED]');
-      child.stdout.on('data',chunk=>{
-        pending+=chunk.toString();let end;
-        while((end=pending.indexOf('\n'))>=0){
-          const line=pending.slice(0,end);pending=pending.slice(end+1);
-          const match=line.match(/^dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/);
-          if(match){readyUrl=match[1];onReady();events('service_listening',{elapsedMs:Date.now()-serviceStartedAt});log.write('本机工作台已启动。\n');}
-          else log.write(scrub(line)+'\n');
-        }
-      });
-      const errors=redactedLines(secret,text=>log.write(text));
-      child.stderr.on('data',chunk=>errors.push(chunk));
-      child.stderr.on('end',()=>errors.end());
+      observeHarnessOutput(child,port,url=>{
+        readyUrl=url;onReady();events('service_listening',{elapsedMs:Date.now()-serviceStartedAt});
+      },events);
       return child;
     }});
     supervisor.start();
   });
   if(result.status!=='saved'){
-    control.close();log.end();events('credential_unavailable');throw Error('Credential unavailable');
+    control.close();events('credential_unavailable');throw Error('Credential unavailable');
   }
   return supervisor;
 }
-module.exports={initialize,initializePreparedRestore,readRuntime,readControl,readHostState,inspectHost,runHost,stopRuntime,stopInstalledHost,restartRuntime,redactedLines};
+module.exports={initialize,initializePreparedRestore,readRuntime,readControl,readHostState,inspectHost,runHost,stopRuntime,stopInstalledHost,restartRuntime};

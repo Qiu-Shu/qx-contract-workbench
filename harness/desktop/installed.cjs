@@ -78,7 +78,7 @@ async function ensureHost(manual=false){
     startupState('connecting');
     await new Promise(resolve=>setTimeout(resolve,500));
   }
-  const error=Error('本机服务未能启动，请查看资料目录中的 .local/host.log 后重试。');
+  const error=Error('本机服务未能启动，请查看资料目录中的 .local/host-events.jsonl 后重试。');
   error.code=failed?'HOST_EXITED':readHostState(data)?.phase==='running'?'SERVICE_UNAVAILABLE':'STARTUP_TIMEOUT';throw error;
 }
 async function restoreConnection(){
@@ -171,7 +171,7 @@ else{
       if(result.status!=='saved')return {ok:false,message:'Windows 未能加密保存密钥，请检查当前账户权限后重试。'};
       await stopInstalledHost(data);
       await enter();return {ok:true};
-    }catch{return {ok:false,message:'密钥已保存，但工作台启动未完成。请重新打开；如仍失败，查看资料目录中的 .local/host.log。'};}
+    }catch{return {ok:false,message:'密钥已保存，但工作台启动未完成。请重新打开；如仍失败，查看资料目录中的 .local/host-events.jsonl。'};}
     finally{starting=false;}
   });
   app.whenReady().then(async()=>{
