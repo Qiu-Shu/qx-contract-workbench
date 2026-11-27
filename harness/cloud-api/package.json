@@ -1,0 +1,37 @@
+{
+  "name": "@tingxu/personal-cloud-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc && esbuild web/account.js --bundle --format=esm --outfile=dist/account-web.js",
+    "test": "node test/run-postgres.mjs",
+    "start": "node dist/server.js",
+    "migrate": "node dist/db.js migrate",
+    "account:disable": "node dist/account.js disable",
+    "test:browser": "node test/run-postgres.mjs browser",
+    "test:restore": "node test/run-postgres.mjs restore",
+    "account:purge-request": "node dist/account.js purge-request",
+    "test:electron": "node test/run-postgres.mjs electron"
+  },
+  "dependencies": {
+    "@better-auth/electron": "1.7.28",
+    "better-auth": "1.7.28",
+    "fastify": "5.12.8",
+    "nodemailer": "10.6.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "embedded-postgres": "17.12.0-beta.19",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}

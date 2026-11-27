@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+:root { font-family: "Microsoft YaHei", system-ui, sans-serif; color: #20342e; background: #f9faf7; }
+body { margin: 0; }
+main { width: min(100%, 31rem); margin: clamp(2rem, 13vh, 8rem) auto; padding: 1rem 1.75rem 3rem; }
+h1 { margin: 0 0 2rem; font: 600 2rem/1.4 "Songti SC", SimSun, serif; }
+h2 { font-size: 1.3rem; margin: 0 0 1.4rem; }
+label { display: grid; gap: .4rem; margin-bottom: 1rem; font-size: 1rem; }
+input, button { font: inherit; }
+input { width: 100%; padding: .7rem; border: 1px solid #95a39d; border-radius: .35rem; background: white; color: inherit; }
+button { cursor: pointer; color: #245d4b; border: 0; background: transparent; padding: .55rem 0; text-align: start; }
+button:hover, summary:hover { text-decoration: underline; }
+button:disabled { cursor: wait; opacity: .65; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #346e59; outline-offset: 3px; }
+button#submit { color: white; background: #23523f; padding: .7rem 1.4rem; border-radius: .35rem; width: 100%; text-align: center; }
+nav, #session { margin-top: 1rem; }
+nav, #session:not([hidden]) { display: flex; gap: .7rem 1.2rem; flex-wrap: wrap; }
+#identity, details { width: 100%; }
+summary { cursor: pointer; padding-block: .55rem; }
+#message, details p { line-height: 1.65; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+::selection { color: #153625; background: #cee5d7; }

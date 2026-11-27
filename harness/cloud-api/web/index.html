@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>个人账号 · 庭序 律师 AI</title>
+  <link rel="stylesheet" href="/account.css">
+  <script type="module" src="/account.js"></script>
+</head>
+<body>
+<main>
+  <h1>庭序 律师 AI</h1>
+  <h2 id="heading">个人账号登录</h2>
+  <form id="account" method="post" action="/sign-in">
+    <label id="email-label">邮箱<input required type="email" name="email" autocomplete="email"></label>
+    <label id="password-label"><span id="password-title">密码</span><input required type="password" name="password" autocomplete="current-password"></label>
+    <button id="submit" disabled>登录</button>
+  </form>
+  <nav aria-label="其他账号操作">
+    <button type="button" id="register">使用获邀邮箱注册</button>
+    <button type="button" id="forgot">忘记密码</button>
+    <button type="button" id="back" hidden>返回登录</button>
+  </nav>
+  <section id="session" hidden>
+    <p id="identity"></p>
+    <button type="button" id="continue" hidden>返回桌面应用</button>
+    <button type="button" id="sign-out">退出账号</button>
+    <details><summary>注销个人账号</summary>
+      <p>提交后会退出全部云会话并停用账号。处理完成后删除云端账号及登录信息。电脑上的卷宗和已导出的文件保留。</p>
+      <button type="button" id="request-deletion">确认申请注销</button>
+    </details>
+  </section>
+  <p id="message" role="status" aria-live="polite"></p>
+  <noscript>请启用 JavaScript 以登录。</noscript>
+</main>
+</body>
+</html>
