@@ -103,8 +103,8 @@ export async function locateMessageSource(ctx, scope, materialWorkspace, {messag
 }
 
 // Use the tool result from this session, independent of any surrounding assistant prose.
-async function sourceToolResult(ctx, scope, {callId, row}, names) {
-  if (typeof callId !== 'string' || !callId || callId.length > 256 || !Number.isSafeInteger(row) || row < 0) {
+async function sourceToolResult(ctx, scope, {callId}, names) {
+  if (typeof callId !== 'string' || !callId || callId.length > 256) {
     throw comparisonError('请选择一项材料依据。');
   }
   const {events} = await ctx.sessionQuery.readSurface(scope.sessionId);
@@ -137,7 +137,7 @@ function excerpt(receipt, chunk, chunks, version, mode) {
       page:chunk.page||null,...(version&&{version}),...(mode&&{revision_mode:mode})},warnings:receipt.warnings||[]};
 }
 
-export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
+export async function savedReviewFromSession(ctx, scope, args) {
   let note;
   if (args.noteId===undefined) {
     note=await sourceToolResult(ctx,scope,args,['mcp__qx_legal__record_case_note','mcp__qx_legal__read_case_note']);
@@ -151,6 +151,12 @@ export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
   }
   if (!note.case_id || note.case_id!==scope.binding.project) throw comparisonError('请在该意见所属案件中核对原文。',403);
   if (!['contract_review','review'].includes(note.kind)||typeof note.id!=='string') throw comparisonError('未找到这份合同审查意见。',409);
+  return note;
+}
+
+export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
+  if (!Number.isSafeInteger(args.row) || args.row < 0) throw comparisonError('请选择一项材料依据。');
+  const note=await savedReviewFromSession(ctx,scope,args);
   const submitted=note.citations?.[args.row];
   let db;
   try {
@@ -187,6 +193,7 @@ export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
 }
 
 export async function locateDossierSource(ctx, scope, materialWorkspace, args) {
+  if (!Number.isSafeInteger(args.row) || args.row < 0) throw comparisonError('请选择一项材料依据。');
   const dossier=await sourceToolResult(ctx,scope,args,['mcp__qx_legal__generate_judge_dossier']);
   if (dossier.status!=='draft') throw comparisonError('未找到这份提纲的生成记录。',409);
   if (!dossier.case_id || dossier.case_id !== scope.binding.project) throw comparisonError('请在该提纲所属案件中核对原文。', 403);

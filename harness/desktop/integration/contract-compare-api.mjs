@@ -2,7 +2,8 @@ import {createHash} from 'node:crypto';
 import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {readFile,realpath} from 'node:fs/promises';
 import {compareContracts,resolveContractReference,prepareContractAnalysis,confinedPath,comparisonError,indexedContractPaths,contractMaterialPolicy} from './contract-compare.mjs';
-import {locateDossierSource,locateMessageSource,locateNoteSource} from './contract-source.mjs';
+import {locateDossierSource,locateMessageSource,locateNoteSource,savedReviewFromSession} from './contract-source.mjs';
+import {unpackKnowledgeResult} from './knowledge-memory.mjs';
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 export function installContractComparison(ctx, {materialWorkspace} = {}){
   async function scope(sessionId){
@@ -67,6 +68,23 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
     else if(action==='message-source')result=await locateMessageSource(ctx,current,materialWorkspace,args);
     else if(action==='dossier-source')result=await locateDossierSource(ctx,current,materialWorkspace,args);
     else if(action==='note-source')result=await locateNoteSource(ctx,current,materialWorkspace,args);
+    else if(action==='note-word'){
+      const note=await savedReviewFromSession(ctx,current,args);
+      const exporter=ctx.tools.executable?.('mcp__qx_legal__export_case');
+      if(!exporter)throw comparisonError('Word 导出工具尚未就绪，可稍后重试。',503);
+      let receipt;
+      try{
+        receipt=unpackKnowledgeResult(await exporter.execute({case_id:note.case_id,note_ids:[note.id],
+          audience:'internal',filename:'合同审查意见.docx'},{signal:AbortSignal.timeout(120000)}));
+      }catch{throw comparisonError('Word 导出未完成。请核对这份意见是否仍为当前记录，并检查磁盘后重试。',409);}
+      if(receipt?.case_id!==note.case_id||receipt.note_ids?.length!==1||receipt.note_ids[0]!==note.id||
+        !/^drafts\/[^/\\]+\.docx$/i.test(receipt.relative_path))throw comparisonError('无法核对本次导出的审查意见。',409);
+      const file=await confinedPath(materialWorkspace||current.root,receipt.relative_path);
+      const bytes=await readFile(file.path);
+      if(createHash('sha256').update(bytes).digest('hex')!==receipt.sha256)throw comparisonError('Word 已有变化，请重新导出。',409);
+      result=new Response(bytes,{headers:{'content-type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'cache-control':'no-store','x-content-type-options':'nosniff'}});
+    }
     else{
       const directory=await confinedPath(current.root,args.path||'',{directory:true});
       result=await ctx.workspaceFiles.list(current.fileScope,directory.path);
@@ -86,14 +104,15 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
     if((await scope(args.sessionId)).scopeKey!==current.scopeKey)throw Object.assign(comparisonError('工作区、案件或材料归属已变化，请重新选择合同',409),{code:'SCOPE_CHANGED'});
     return result;
   }
-  for(const action of ['context','list','compare','locate','analysis-draft','message-source','dossier-source','note-source'])ctx.connection.fetch.register({path:'/api/qx-compare/'+action,methods:['POST'],requestBody:'buffered',fetch:async request=>{
+  for(const action of ['context','list','compare','locate','analysis-draft','message-source','dossier-source','note-source','note-word'])ctx.connection.fetch.register({path:'/api/qx-compare/'+action,methods:['POST'],requestBody:'buffered',fetch:async request=>{
     try{
       const expected=new URL(request.url);if(request.headers.get('host'))expected.host=request.headers.get('host');
       if(request.headers.get('x-qx-compare')!=='1'||request.headers.get('origin')&&request.headers.get('origin')!==expected.origin)throw comparisonError('请从当前工作台操作',403);
       if(!request.headers.get('content-type')?.startsWith('application/json'))throw comparisonError('请求格式无效');
       const raw=await request.text();if(raw.length>16000)throw comparisonError('请求过大',413);
       const args=JSON.parse(raw);if(!args||typeof args!=='object'||Array.isArray(args))throw comparisonError('请求格式无效');
-      return json(await execute(action,args));
+      const result=await execute(action,args);
+      return result instanceof Response?result:json(result);
     }catch(error){return json({error:error.status?error.message:'对比未完成，请检查文件是否存在，或先在对话中读取并解析材料。',code:error.code==='SCOPE_CHANGED'?error.code:undefined},error.status||400);}
   }});
   ctx.connection.fetch.register({path:'/api/qx-compare/client.js',methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(new URL('./contract-compare-client.js',import.meta.url)),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});

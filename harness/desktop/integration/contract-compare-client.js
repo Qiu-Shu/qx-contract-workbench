@@ -148,7 +148,15 @@ function qxContractFileLabels(entries) {
 }
 window.qxInstallContractComparison=function(ctx,React){
   const h=React.createElement,controller=new AbortController();
-  async function api(action,data){const response=await fetch('/api/qx-compare/'+action,{method:'POST',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify(data)});const value=await response.json();if(!response.ok){if(value.code==='SCOPE_CHANGED')window.dispatchEvent(new CustomEvent('qx-comparison-scope-changed',{detail:{sessionId:data.sessionId}}));throw Object.assign(Error(value.error||'对比未完成，请重试。'),{status:response.status});}return value;}
+  async function api(action,data){
+    const response=await fetch('/api/qx-compare/'+action,{method:'POST',credentials:'same-origin',
+      signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),
+      headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify(data)});
+    if(response.ok)return action==='note-word'?response.blob():response.json();
+    const value=await response.json();
+    if(value.code==='SCOPE_CHANGED')window.dispatchEvent(new CustomEvent('qx-comparison-scope-changed',{detail:{sessionId:data.sessionId}}));
+    throw Object.assign(Error(value.error||'操作未完成，请重试。'),{status:response.status});
+  }
   const state=window.qxCreateComparisonState(api);
   function Picker({label,sessionId,scopeKey,value,onChange,disabled}){
     const [folder,setFolder]=React.useState(''),[files,setFiles]=React.useState(null),[error,setError]=React.useState('');
@@ -161,7 +169,7 @@ window.qxInstallContractComparison=function(ctx,React){
   const noteSource=item=>item?.status==='matched'&&typeof item.path==='string'&&/\.docx$/i.test(item.path)&&
     (item.revision_mode==null||viewLabel(item.revision_mode))&&typeof (item.quote??item.exact_quote)==='string'&&(item.quote??item.exact_quote).length>0&&
     Number.isSafeInteger(item.chunk)&&item.chunk>=0&&Number.isSafeInteger(item.version)&&item.version>0&&item.link_id&&/^[a-f0-9]{64}$/.test(item.sha256);
-  const hasNoteSources=note=>['contract_review','review'].includes(note?.kind)&&Array.isArray(note.citations)&&note.citations.some(noteSource);
+  const savedReview=note=>['contract_review','review'].includes(note?.kind)&&typeof note.id==='string'&&!!note.case_id;
   function toolReceipt(block,phase){
     if(phase!=='result'||block.isError)return;
     try{return JSON.parse(block.content.filter(part=>part.type==='text').map(part=>part.text).join('\n'));}
@@ -169,7 +177,7 @@ window.qxInstallContractComparison=function(ctx,React){
   }
   function CaseSources(props){
     const result=toolReceipt(props.block,props.phase);
-    const notes=Array.isArray(result?.notes)?result.notes.filter(hasNoteSources):[];
+    const notes=Array.isArray(result?.notes)?result.notes.filter(savedReview):[];
     if(notes.length)return h(React.Fragment,null,notes.map(stored=>h(SourceCard,{...props,key:stored.id,stored,note:true})));
     if(props.reply)return null;
     const label=props.phase!=='result'?'正在读取案件…':props.block.isError?'读取案件失败':'查看案件记录';
@@ -207,21 +215,22 @@ window.qxInstallContractComparison=function(ctx,React){
   let lastSourceRequest = 0;
   function SourceCard({sessionId,callId,block,phase,inspect,reply=false,note=false,stored}) {
     const [busy,setBusy]=React.useState(null),[source,setSource]=React.useState(null),[error,setError]=React.useState('');
+    const [exporting,setExporting]=React.useState(false),[exportNotice,setExportNotice]=React.useState('');
+    const exportRequest=React.useRef(null);
     const section=React.useRef(null),trigger=React.useRef(null),ticket=React.useRef(0);
     React.useEffect(()=>{
       function clear(){
         if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();
         ticket.current=0;setBusy(null);setSource(null);setError('');
+        exportRequest.current=null;setExporting(false);setExportNotice('');
       }
       window.addEventListener('qx-knowledge-binding-changed',clear);
-      return ()=>{window.removeEventListener('qx-knowledge-binding-changed',clear);if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;};
+      return ()=>{window.removeEventListener('qx-knowledge-binding-changed',clear);if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;exportRequest.current=null;};
     },[sessionId,callId]);
     React.useLayoutEffect(()=>{if(source||error)section.current?.focus();},[source,error]);
     const receipt=stored||toolReceipt(block,phase);
-    const rows=note?receipt?.citations:receipt?.source_ledger;
-    const available=Array.isArray(rows)&&rows.length&&(note?
-      hasNoteSources(receipt):
-      receipt.status==='draft');
+    const rows=(note?receipt?.citations:receipt?.source_ledger)||[];
+    const available=note?savedReview(receipt):Array.isArray(rows)&&rows.length&&receipt.status==='draft';
     if(!available){
       if(reply)return null;
       const label=note?(phase!=='result'?'正在处理案件记录…':block.isError?'案件记录操作失败':'查看案件记录'):
@@ -240,6 +249,19 @@ window.qxInstallContractComparison=function(ctx,React){
       }catch(e){if(active())setError(e.message);}
       finally{if(ticket.current===stamp)setBusy(null);}
     }
+    async function exportWord(){
+      if(exportRequest.current)return;
+      const request={};exportRequest.current=request;setExporting(true);setExportNotice('');
+      const active=()=>exportRequest.current===request&&document.documentElement.dataset.qxSessionId===sessionId;
+      try{
+        const blob=await api('note-word',{sessionId,callId,...(stored&&{noteId:stored.id})});
+        if(!active())return;
+        const url=URL.createObjectURL(blob),link=document.createElement('a');
+        link.href=url;link.download='合同审查意见.docx';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);setExportNotice('Word 已生成。');
+      }catch(e){if(active())setExportNotice(e.message||'Word 导出未完成，可重试。');}
+      finally{if(exportRequest.current===request){exportRequest.current=null;setExporting(false);}}
+    }
     function back(){setSource(null);setError('');trigger.current?.focus();}
     const returnLabel=note?'返回意见引文':'返回判断依据';
     const excerpt=source&&h(SourceExcerpt,{source:source.value,sectionRef:section,onReturn:back,returnLabel});
@@ -248,9 +270,12 @@ window.qxInstallContractComparison=function(ctx,React){
     return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
       h('h3',null,note?(singleView?singleView+'审查意见':'合同审查意见'):'开庭提纲 · 判断依据'),
       note&&receipt.content&&h('p',{className:'qx-review-content'},receipt.content),
+      note&&h('button',{type:'button',className:'qx-review-open',onClick:exportWord,disabled:exporting},exporting?'正在导出…':'导出 Word'),
+      note&&exportNotice&&h('p',{role:'status'},exportNotice),
       h('ol',null,rows.map((item,row)=>{
         if(note){
-          if(!noteSource(item))return null;
+          if(!noteSource(item))return h('li',{key:row},item.quote||item.exact_quote||item.path||'引用',
+            h('p',null,item.status==='matched'?'该来源没有可回看的 Word 段落。':'此处引文待核。'));
           const view=viewLabel(item.revision_mode),label=view?'查看'+view+'原文':'查看历史归档原文';
           const fileName=item.path.split(/[\\/]/).pop(),expanded=source?.row===row;
           return h('li',{key:row},h('blockquote',{className:'qx-review-quote'},item.quote||item.exact_quote),

@@ -66,6 +66,13 @@ test('historical opinions open the saved Word view even after replacement, witho
   }
   assert.equal((await fromCase(undefined)).status,409);
   assert.equal((await fromCase('another-note')).status,409);
+  const exportRoute=routes.get('/api/qx-compare/note-word');
+  assert.ok(exportRoute,'a saved opinion can be exported without a model turn');
+  const exportNote=()=>exportRoute.fetch(new Request('http://localhost/api/qx-compare/note-word',{method:'POST',
+    headers:{'x-qx-compare':'1','content-type':'application/json'},body:JSON.stringify({sessionId:'s',callId:'overview',noteId:'note-0'})}));
+  project='other-case';assert.equal((await exportNote()).status,403);
+  project=case_id;assert.equal((await exportNote()).status,503,'unavailable exporter preserves the note');
+  assert.equal((await open(0)).status,200);
   project='other-case';assert.equal((await open(0)).status,403);project=case_id;
   assert.equal((await open(3)).status,409);assert.equal((await open(0,1)).status,409);
   db.prepare("UPDATE legal_notes SET citations='[]' WHERE id=?").run(notes[1].id);

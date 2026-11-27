@@ -242,12 +242,38 @@ async function run() {
         paragraph:opened.reference.paragraph,otherRateAbsent:true,returnedFocus:true,viewport,reducedMotion,dark,animation,screenshot:shot});
     }
     assert.equal(new Set(checked.map(result=>result.noteId)).size,2);
+    const opinion=fixture.opinions[0];
+    const card=cards.filter({has:page.getByText(opinion.content,{exact:true})}).last();
+    const exportButton=card.getByRole('button',{name:'导出 Word',exact:true});
+    // Simulate a transient failure creating the drafts directory in this fresh synthetic workspace.
+    const drafts=path.join(workspace,'drafts');
+    const displaced=drafts+'.test-held';
+    if(fs.existsSync(drafts))fs.renameSync(drafts,displaced);
+    fs.writeFileSync(drafts,'fixture',{flag:'wx'});
+    try{
+      const [failed]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/qx-compare/note-word'),exportButton.click()]);
+      assert.equal(failed.status(),409,await failed.text());
+      await card.getByRole('status').filter({hasText:'Word 导出未完成'}).waitFor();
+      await card.getByText(opinion.content,{exact:true}).waitFor();
+    }finally{
+      fs.unlinkSync(drafts);
+      if(fs.existsSync(displaced))fs.renameSync(displaced,drafts);
+    }
+    const [download,exported]=await Promise.all([page.waitForEvent('download'),
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/api/qx-compare/note-word'),exportButton.click()]);
+    assert.equal(exported.status(),200);assert.equal(download.suggestedFilename(),'合同审查意见.docx');
+    const downloaded=path.join(run,download.suggestedFilename());await download.saveAs(downloaded);
+    const wordText=execFileSync(path.join(payload,'runtime/python/python.exe'),['-X','utf8','-c',
+      "import sys; from docx import Document; print('\\n'.join(p.text for p in Document(sys.argv[1]).paragraphs))",downloaded],{encoding:'utf8',windowsHide:true});
+    assert.ok(wordText.includes(opinion.content)&&wordText.includes(opinion.quote)&&wordText.includes(fixture.sha256));
+    assert.ok(!wordText.includes(fixture.opinions[1].content));
     const shaAfter = digest(fixture.source);
     assert.equal(shaAfter, fixture.sha256);
     const modelCalls = fs.readdirSync(data).filter(file=>/^mock-\d+\.json$/.test(file)).length;
     assert.equal(modelCalls, 0);
     writeJson(path.join(run,'report.json'),{status:'passed',source:path.basename(fixture.source),shaBefore:fixture.sha256,
       shaAfter,caseId:fixture.caseId,freshMcpRead:true,checked,modelCalls,externalBrowserRequestsAllowed:false,
+      export:{firstStatus:409,retryStatus:200,filename:download.suggestedFilename(),sha256:digest(downloaded),savedNote:opinion.noteId},
       controls:['历史侧栏键盘展开和收起','审查选项键盘展开和收起','采购方和重点审查选中状态',
         '上下文键盘展开和收起','返回按钮与 Escape 恢复引文焦点','窄窗五个业务图标可见']});
     console.log('两份已保存意见，两个修订视图，原件摘要和零模型请求全部通过。');
