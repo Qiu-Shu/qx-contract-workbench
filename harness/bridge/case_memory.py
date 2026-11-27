@@ -16,6 +16,7 @@ from urllib import error, parse, request
 from uuid import uuid4
 
 from business_store import CaseStore, encoded, stamp, window
+from schema_recovery import ensure_schema
 
 NOTICE = '案件记忆是经选择保存的派生提示，不是证据；请核对来源原文。'
 MAX_CONTENT = 16000
@@ -123,7 +124,7 @@ class CaseMemoryStore:
             except ValueError:
                 self.configuration_error = '记忆服务配置无效；仅允许本机回环地址。'
         with self.cases.db() as db:
-            db.executescript('''
+            ensure_schema(db, self.cases.db_path, 'case_memory_config', '''
                 CREATE TABLE IF NOT EXISTS case_memory_config(
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1), namespace TEXT NOT NULL,
                     enabled INTEGER NOT NULL DEFAULT 1);
@@ -139,11 +140,11 @@ class CaseMemoryStore:
                 CREATE INDEX IF NOT EXISTS case_memory_case ON case_memories(case_id,created_at);
                 CREATE TABLE IF NOT EXISTS case_memory_banks(
                     bank TEXT PRIMARY KEY,case_id TEXT NOT NULL,revision INTEGER NOT NULL,
-                    endpoint_key TEXT NOT NULL,state TEXT NOT NULL,lease_until REAL NOT NULL);
-            ''')
+                    endpoint_key TEXT NOT NULL,state TEXT NOT NULL,lease_until REAL NOT NULL,
+                    next_ordinal INTEGER NOT NULL DEFAULT 0);
+            ''', legacy_column=('case_memory_banks', 'next_ordinal',
+                                'ALTER TABLE case_memory_banks ADD COLUMN next_ordinal INTEGER NOT NULL DEFAULT 0'))
             db.execute('BEGIN IMMEDIATE')
-            if not any(r['name'] == 'next_ordinal' for r in db.execute('PRAGMA table_info(case_memory_banks)')):
-                db.execute('ALTER TABLE case_memory_banks ADD COLUMN next_ordinal INTEGER NOT NULL DEFAULT 0')
             db.execute('INSERT OR IGNORE INTO case_memory_config VALUES(1,?,1)', (str(uuid4()),))
 
     def _state(self, db, case_id):

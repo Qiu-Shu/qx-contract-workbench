@@ -105,8 +105,10 @@ class MediaStore:
                 if meta[0]['workspace_id'] != actor.workspace_id: raise PermissionError('ACCESS_DENIED')
                 if version<4:
                     if self.readonly: raise PermissionError('RESTORED_READ_ONLY')
-                    for sql in SCHEMAS[4][len(SCHEMAS[version]):]: db.execute(sql)
-                    db.execute('UPDATE media_meta SET schema_version=4')
+                    from schema_recovery import protected_migration
+                    with protected_migration(db, self.path):
+                        for sql in SCHEMAS[4][len(SCHEMAS[version]):]: db.execute(sql)
+                        db.execute('UPDATE media_meta SET schema_version=4')
             meta = db.execute('SELECT * FROM media_meta').fetchall()
             if len(meta) != 1 or meta[0]['schema_version'] != 4:
                 raise ValueError('SCHEMA_MISMATCH')
@@ -123,6 +125,9 @@ class MediaStore:
             connection.execute('PRAGMA foreign_keys=ON')
             if self.readonly: connection.execute('PRAGMA query_only=ON')
             connection.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+            if write:
+                from schema_recovery import require_healthy
+                require_healthy(self.path)
             yield connection
             connection.commit()
         except BaseException:

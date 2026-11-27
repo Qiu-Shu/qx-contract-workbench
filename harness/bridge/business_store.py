@@ -4,6 +4,7 @@ import hashlib
 import json
 from uuid import uuid4
 from store import MaterialStore, REVISION_MODES, check_revision_mode, read_chunks
+from schema_recovery import ensure_schema
 
 
 def stamp():
@@ -24,7 +25,7 @@ class CaseStore(MaterialStore):
         super().__init__(supplied.root if supplied is not None else workspace)
         self.store = supplied if supplied is not None else MaterialStore(self.root)
         with self.db() as db:
-            db.executescript('''
+            ensure_schema(db, self.db_path, 'legal_cases', '''
                 CREATE TABLE IF NOT EXISTS legal_cases(
                     id TEXT PRIMARY KEY,title TEXT NOT NULL,our_role TEXT NOT NULL,
                     created_at TEXT NOT NULL,request_id TEXT UNIQUE);

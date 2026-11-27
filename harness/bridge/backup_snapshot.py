@@ -272,8 +272,17 @@ def readonly_database_uri(path):
 
 def check_database(path):
     with contextlib.closing(sqlite3.connect(readonly_database_uri(path), uri=True)) as db:
-        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
-            fail('BACKUP_DATABASE_INVALID')
+        check_connection(db)
+
+
+def check_connection(db):
+    if [row[0] for row in db.execute('PRAGMA integrity_check')] != ['ok'] or db.execute('PRAGMA foreign_key_check').fetchone():
+        fail('BACKUP_DATABASE_INVALID')
+
+
+def copy_database(source, destination, progress=None):
+    source.backup(destination, pages=256, progress=progress)
+    destination.execute('PRAGMA journal_mode=DELETE')
 
 
 def check_references(root):
@@ -383,8 +392,7 @@ def create_snapshot(source, destination, plan, pg_tools=None):
                         if time.monotonic() > deadline:
                             fail('BACKUP_DATABASE_TIMEOUT')
                     with contextlib.closing(sqlite3.connect(raw / name)) as src, contextlib.closing(sqlite3.connect(target)) as dst:
-                        src.backup(dst, pages=256, progress=progress)
-                        dst.execute('PRAGMA journal_mode=DELETE')
+                        copy_database(src, dst, progress)
                     check_database(target)
                 else:
                     shutil.copyfile(raw / name, target)

@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import stat
+from schema_recovery import ensure_schema, require_healthy
 
 SUPPORTED = {'.txt','.md','.csv','.tsv','.json','.html','.htm','.rtf','.doc','.docx',
              '.pdf','.xls','.xlsx','.ppt','.pptx','.odt','.ods','.odp','.png','.jpg',
@@ -75,7 +76,7 @@ class MaterialStore:
         self.db_path = self.internal / 'index.sqlite'
         if self.db_path.exists(): self.safe(self.db_path, internal=True)
         with self.db() as db:
-            db.executescript('''
+            ensure_schema(db, self.db_path, 'materials', '''
                 CREATE TABLE IF NOT EXISTS materials(
                     path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL,
                     sha256 TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -103,10 +104,15 @@ class MaterialStore:
     @contextmanager
     def db(self):
         if self.db_path.exists(): self.safe(self.db_path, internal=True)
+        require_healthy(self.db_path)
         connection = sqlite3.connect(io_path(self.db_path), timeout=30)
         connection.row_factory = sqlite3.Row
         try:
-            with connection: yield connection
+            with connection:
+                yield connection
+                # A writer may have waited behind a migration on an already-open connection.
+                if connection.in_transaction:
+                    require_healthy(self.db_path)
         finally: connection.close()
 
     def safe(self, value, *, internal=False, must_exist=True):
