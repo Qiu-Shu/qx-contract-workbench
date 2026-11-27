@@ -36,7 +36,7 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 内部候选允许无签名构建。正式分发构建设置 `QX_RELEASE_CHANNEL=production`、`QX_WINDOWS_CERT_SHA1`（当前 Windows 证书存储区签名证书指纹）和 `QX_UPDATE_SIGNING_KEY`，并提供 Windows SDK 的 `signtool.exe`（可用 `QX_SIGNTOOL_PATH` 指定）。制作包和差分前签署桌面 EXE，安装器由 electron-builder 签署。签名后用 Windows 验证证书状态及指纹，然后生成更新元数据。如签名构建中断，先用 `stage.cjs <stage> --refresh` 还原干净候选，再指定新输出目录。
 
-正式发布者设置 `QX_UPDATE_SIGNING_KEY` 为原更新私钥的位置，再构建或运行 `node packaging/update-release.cjs sign <output> packaging/update-notes.txt`。私钥必须匹配 `desktop/update-config.json` 公钥，不能提交或上传。未提供私钥时仅生成 `latest.unsigned.yml`，不能作为自动更新元数据发布。这里的 Ed25519 更新签名不是 Windows Authenticode 证书。
+正式发布者设置 `QX_UPDATE_SIGNING_KEY` 为原更新私钥的位置，再构建或运行 `node packaging/update-release.cjs sign <output> packaging/update-notes.txt`。私钥必须匹配 `desktop/update-config.json` 公钥，不能提交或上传。缺任一签名条件时只生成 `latest.unsigned.yml`。事后签发会重新验证同一安装器的 Authenticode 签名、大小和 SHA-512。这里的 Ed25519 更新签名不是 Windows Authenticode 证书。
 
 正式附件为安装器、`.blockmap`、已签名 `latest.yml` 与 `SHA256SUMS.txt`；Git 标签必须指向对应源码。发布前核对附件摘要、公钥验证和发布标签。
 

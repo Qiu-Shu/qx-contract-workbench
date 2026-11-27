@@ -6,11 +6,14 @@ const yaml=createRequire(load.resolve('app-builder-lib'))('js-yaml');
 const {inventory,hash}=require('./incremental-package.cjs');
 const {verifyRelease}=require('../desktop/update-integrity.cjs');
 async function main(){
-  if(process.argv.length!==5)throw Error('Use check-release.cjs <stage> <release> <new-extraction-directory>');
-  const [stage,release,out]=process.argv.slice(2).map(value=>path.resolve(value));
+  const internal=process.argv.length===6&&process.argv[5]==='--internal';
+  if(process.argv.length!==5&&!internal)throw Error('Use check-release.cjs <stage> <release> <new-extraction-directory> [--internal]');
+  const [stage,release,out]=process.argv.slice(2,5).map(value=>path.resolve(value));
   assert.equal(fs.existsSync(out),false);fs.mkdirSync(out,{recursive:true});
-  const info=yaml.load(fs.readFileSync(path.join(release,'latest.yml'),'utf8'));
-  verifyRelease(info,require('../desktop/update-config.json').publicKey);
+  const metadata=internal?'latest.unsigned.yml':'latest.yml';
+  const info=yaml.load(fs.readFileSync(path.join(release,metadata),'utf8'));
+  if(internal)assert.equal(fs.existsSync(path.join(release,'latest.yml')),false,'Use the normal release verifier for signed updates');
+  else verifyRelease(info,require('../desktop/update-config.json').publicKey);
   assert.equal(info.version,require('./app-template.json').version);
   const name='Qunxing-Workbench-'+info.version+'-Setup.exe';
   assert.equal(info.files[0].url,name);
@@ -24,9 +27,9 @@ async function main(){
   const [candidate,packaged]=await Promise.all([inventory(path.join(stage,'win-unpacked')),inventory(extracted)]);
   assert.equal(candidate.size,packaged.size,'Full installer and delta inputs must have the same files');
   for(const [name,entry] of candidate)assert.deepEqual(packaged.get(name),entry,'Installer payload mismatch: '+name);
-  const files=[];for(const file of [name,name+'.blockmap','latest.yml'])files.push({name:file,sha256:await hash(path.join(release,file)),bytes:fs.statSync(path.join(release,file)).size});
-  fs.writeFileSync(path.join(release,'SHA256SUMS.txt'),files.map(item=>item.sha256+'  '+item.name).join('\n')+'\n');
-  const report={passed:true,version:info.version,originalUpdateSignatureVerified:true,installerSha512Verified:true,fullArchiveMatchesDeltaInput:true,packagedFiles:packaged.size,files};
-  fs.writeFileSync(path.join(release,'release-verification.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
+  const files=[];for(const file of [name,name+'.blockmap',metadata])files.push({name:file,sha256:await hash(path.join(release,file)),bytes:fs.statSync(path.join(release,file)).size});
+  if(!internal)fs.writeFileSync(path.join(release,'SHA256SUMS.txt'),files.map(item=>item.sha256+'  '+item.name).join('\n')+'\n');
+  const report={passed:true,version:info.version,originalUpdateSignatureVerified:!internal,installerSha512Verified:true,fullArchiveMatchesDeltaInput:true,packagedFiles:packaged.size,files};
+  fs.writeFileSync(path.join(release,internal?'internal-verification.json':'release-verification.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

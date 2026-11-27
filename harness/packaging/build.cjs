@@ -85,11 +85,12 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
   nsis:{oneClick:false,allowToChangeInstallationDirectory:true,allowElevation:false,perMachine:false,deleteAppDataOnUninstall:false,runAfterFinish:true,createDesktopShortcut:true,createStartMenuShortcut:true,include:installerInclude,differentialPackage:true,useZip:false},
   npmRebuild:false,
 }}).then(async paths=>{
-  if(certificate)verifyPublisher(path.join(output,`Qunxing-Workbench-${packageInfo.version}-Setup.exe`),certificate);
-  if(process.env.QX_UPDATE_SIGNING_KEY)require('./update-release.cjs').signManifest(output,fs.readFileSync(path.join(__dirname,'update-notes.txt'),'utf8'));
-  else {fs.renameSync(path.join(output,'latest.yml'),path.join(output,'latest.unsigned.yml'));console.log('Manual-install build: no update manifest may be published without the original signing key.');}
+  const updateSigned=Boolean(certificate&&process.env.QX_UPDATE_SIGNING_KEY);
+  if(certificate&&!updateSigned)verifyPublisher(path.join(output,`Qunxing-Workbench-${packageInfo.version}-Setup.exe`),certificate);
+  if(updateSigned)await require('./update-release.cjs').signManifest(output,fs.readFileSync(path.join(__dirname,'update-notes.txt'),'utf8'));
+  else {fs.renameSync(path.join(output,'latest.yml'),path.join(output,'latest.unsigned.yml'));console.log('Internal build: both the Windows publisher and original update signatures are required for distribution.');}
   await writeEvidence({stage,output,version:packageInfo.version,source,inventoryJSON:finalInputs,publisher:certificate,
-    updateSigned:Boolean(process.env.QX_UPDATE_SIGNING_KEY)});
+    updateSigned});
   console.log(JSON.stringify(paths));
 });
 }
