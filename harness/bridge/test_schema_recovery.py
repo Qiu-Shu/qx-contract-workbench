@@ -1,6 +1,7 @@
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from uuid import uuid4
@@ -136,3 +137,99 @@ def test_bank_column_migration_and_retention(tmp_path):
         CaseStore(tmp_path)
     assert len(list(folder.glob('auto-*.sqlite'))) == 3
     assert manual.read_bytes() == b'user backup'
+
+
+def test_failed_commit_keeps_three_previous_successes(tmp_path):
+    from schema_recovery import protected_migration
+    cases = CaseStore(tmp_path)
+    for _ in range(3):
+        with cases.db() as db:
+            db.execute('DROP VIEW legal_read_sources')
+        CaseStore(tmp_path)
+    folder = cases.internal/'schema-recovery'
+    previous = set(folder.glob('auto-*.sqlite'))
+    assert len(previous) == 3
+    class CommitFailure(sqlite3.Connection):
+        def commit(self):
+            raise sqlite3.OperationalError('synthetic commit failure')
+    with closing(sqlite3.connect(cases.db_path, factory=CommitFailure)) as db:
+        db.execute('BEGIN IMMEDIATE')
+        with pytest.raises(sqlite3.OperationalError), protected_migration(db, cases.db_path):
+            db.execute('CREATE TABLE uncommitted(value)')
+    assert set(folder.glob('auto-*.sqlite')) == previous
+    assert len(list(folder.glob('failed-*.sqlite'))) == 1
+
+
+def test_first_case_and_hearing_migrations_snapshot_existing_materials(tmp_path):
+    from hearing import HearingStore
+    from store import MaterialStore
+    materials = MaterialStore(tmp_path)
+    source = tmp_path/'旧资料.txt'
+    source.write_text('旧资料原件', encoding='utf8')
+    materials.register(source.name)
+    cases = CaseStore(tmp_path)
+    cid = cases.create('旧案件')['id']
+    HearingStore(cases)
+    points = sorted((materials.internal/'schema-recovery').glob('auto-*.sqlite'))
+    assert len(points) == 2
+    with closing(sqlite3.connect(points[0])) as db:
+        assert db.execute('SELECT path FROM materials').fetchone() == (source.name,)
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='legal_cases'").fetchone()
+    with closing(sqlite3.connect(points[1])) as db:
+        assert db.execute('SELECT id FROM legal_cases').fetchone() == (cid,)
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='legal_hearings'").fetchone()
+
+
+def test_nested_library_recovery_verifies_its_own_files_and_preserves_a_later_destination(tmp_path, monkeypatch):
+    import backup_snapshot
+    from knowledge import KnowledgeStore
+    from schema_recovery import ensure_schema, permit_retry, recover_copy
+    kb = KnowledgeStore(tmp_path)
+    store = kb.store
+    source = store.root/'合同范本.txt'
+    source.write_text('合成范本', encoding='utf8')
+    store.register(source.name)
+    with pytest.raises(sqlite3.OperationalError), store.db() as db:
+        ensure_schema(db, store.db_path, 'kb_documents', 'CREATE INDEX IF NOT EXISTS bad ON missing(id);')
+    point, = (store.internal/'schema-recovery').glob('failed-*.sqlite')
+    report = recover_copy(point, tmp_path/'checked.sqlite', tmp_path)
+    assert report['materials'] == {'matched': 1, 'changed': 0, 'missing': 0}
+    assert report['records']['kb_documents'] == 0
+    permit_retry(point, tmp_path)
+    KnowledgeStore(tmp_path)
+
+    destination = tmp_path/'other.sqlite'
+    normal_copy = backup_snapshot.copy_database
+    def new_destination(src, dst):
+        normal_copy(src, dst)
+        with closing(sqlite3.connect(destination)) as newer:
+            newer.execute('CREATE TABLE later(id INTEGER)')
+            newer.execute('INSERT INTO later VALUES(17)')
+            newer.commit()
+    monkeypatch.setattr(backup_snapshot, 'copy_database', new_destination)
+    with pytest.raises(FileExistsError):
+        recover_copy(point, destination, tmp_path)
+    with closing(sqlite3.connect(destination)) as db:
+        assert db.execute('SELECT * FROM later').fetchone() == (17,)
+
+
+def test_already_open_writer_rolls_back_after_another_process_marks_failure(tmp_path):
+    cases = CaseStore(tmp_path)
+    script = """
+from pathlib import Path
+import sqlite3, sys
+from schema_recovery import ensure_schema
+from store import MaterialStore
+s = MaterialStore(Path(sys.argv[1]))
+try:
+    with s.db() as db:
+        ensure_schema(db, s.db_path, 'materials', 'CREATE INDEX IF NOT EXISTS bad ON missing(id);')
+except sqlite3.OperationalError:
+    sys.exit(27)
+"""
+    with pytest.raises(ValueError, match='暂停写入'), cases.db() as writer:
+        other = subprocess.run([sys.executable, '-c', script, str(tmp_path)], cwd=Path(__file__).parent, timeout=30)
+        assert other.returncode == 27
+        writer.execute("INSERT INTO legal_cases VALUES('later','不得提交','','',NULL)")
+    with closing(sqlite3.connect(cases.db_path)) as db:
+        assert not db.execute('SELECT * FROM legal_cases').fetchone()

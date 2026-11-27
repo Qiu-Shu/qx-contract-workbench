@@ -21,7 +21,10 @@ MAX_BYTES = 2 * 1024**3
 MAX_FILE = 512 * 1024**2
 MANIFEST = 'backup-manifest.json'
 PG_ROOT = '.local/case-memory-runtime'
-SETTINGS = json.loads((Path(__file__).resolve().parent.parent/'config/backup-settings.json').read_text(encoding='utf-8'))
+
+
+def backup_settings():
+    return json.loads((Path(__file__).resolve().parent.parent/'config/backup-settings.json').read_text(encoding='utf-8'))
 
 
 def fail(code):
@@ -338,7 +341,7 @@ def create_snapshot(source, destination, plan, pg_tools=None):
     policies = ('protect','review-settings','cold-postgres') if has_postgres else ('protect','review-settings')
     directories = set()
     before = inventory(source, plan['scopes'], policies, directories)
-    settings = [s for s in SETTINGS if s['sourcePath'] in before]
+    settings = [s for s in backup_settings() if s['sourcePath'] in before]
     relocated = {s['sourcePath']:s['path'] for s in settings}
     if any(before[name][0] > 1024*1024 for name in relocated):
         fail('BACKUP_SETTINGS_UNSUPPORTED')
@@ -443,7 +446,7 @@ def verify_snapshot(root, pg_tools=None):
     actual = inventory(root, [{'path': p.name, 'policy': 'protect'} for p in root.iterdir()], directories=actual_dirs)
     if set(actual) != set(expected) | {MANIFEST}:
         fail('BACKUP_FILE_SET_MISMATCH')
-    settings = [s for s in SETTINGS if s['path'] in expected]
+    settings = [s for s in backup_settings() if s['path'] in expected]
     if manifest.get('settings',[]) != settings or any(n.startswith('.qx-restore-review/') and n not in {s['path'] for s in settings} for n in expected):
         fail('BACKUP_SETTINGS_MANIFEST_INVALID')
     if 'directories' in manifest:

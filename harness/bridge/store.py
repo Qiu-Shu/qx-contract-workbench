@@ -86,6 +86,8 @@ class MaterialStore:
                     location TEXT NOT NULL, text TEXT NOT NULL,
                     PRIMARY KEY(path,ordinal));
                 CREATE INDEX IF NOT EXISTS chunk_page ON chunks(path,page);
+                CREATE TABLE IF NOT EXISTS parsed_pages(path TEXT,page INTEGER,PRIMARY KEY(path,page));
+                CREATE TABLE IF NOT EXISTS parse_failures(path TEXT,page INTEGER,detail TEXT,PRIMARY KEY(path,page));
                 CREATE TABLE IF NOT EXISTS word_revision_views(
                     id INTEGER PRIMARY KEY, path TEXT NOT NULL, sha256 TEXT NOT NULL, revision_mode TEXT NOT NULL,
                     registered INTEGER NOT NULL, selected INTEGER NOT NULL, status TEXT NOT NULL, warnings TEXT NOT NULL);

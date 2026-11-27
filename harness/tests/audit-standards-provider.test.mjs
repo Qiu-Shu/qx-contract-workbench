@@ -12,7 +12,7 @@ for(const change of ['source correction','disabled memory'])test(`a ${change} be
   const installed=(process.env.QX_TEST_APP||path.resolve(path.dirname(process.execPath),'..')),python=path.join(installed,'runtime/python/python.exe');
   const stage=fileURLToPath(new URL('../',import.meta.url));
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'qx-audit-provider-')),bridge=path.join(root,'provider'),workspace=path.join(root,'synthetic');
-  fs.mkdirSync(bridge,{recursive:true});for(const name of ['case_memory.py','business_store.py','store.py']){const staged=path.join(stage,'bridge',name);fs.copyFileSync(fs.existsSync(staged)?staged:path.join(installed,'bridge',name),path.join(bridge,name));}
+  fs.mkdirSync(bridge,{recursive:true});for(const name of ['case_memory.py','business_store.py','store.py','schema_recovery.py','backup_snapshot.py']){const staged=path.join(stage,'bridge',name);fs.copyFileSync(fs.existsSync(staged)?staged:path.join(installed,'bridge',name),path.join(bridge,name));}
   const env={...process.env,PYTHONIOENCODING:'utf-8',QX_HINDSIGHT_URL:'',QX_HINDSIGHT_TOKEN:'',QX_HINDSIGHT_INSTANCE_ID:''};
   const seed="import json,sys;from business_store import CaseStore;from case_memory import CaseMemoryStore;c=CaseStore(sys.argv[1]);a=c.create('synthetic');n=c.add_note(a['id'],'fact','original synthetic note','test');m=CaseMemoryStore(sys.argv[1]);r=m.add(a['id'],note_id=n['id']);print(json.dumps({'case':a,'note':n['id'],'memory':r['memory']['id']}))";
   const seeded=JSON.parse(execFileSync(python,['-c',seed,workspace],{cwd:bridge,env,encoding:'utf8'}));

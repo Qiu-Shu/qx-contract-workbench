@@ -5,7 +5,7 @@ const env={...process.env,PYTHONIOENCODING:'utf-8',QX_HINDSIGHT_URL:'',QX_HINDSI
 test('actual case records stay in their provider across two relocated Chinese and space paths',async()=>{
   for(const label of ['律所 甲','Second office']){
     const root=fs.mkdtempSync(path.join(os.tmpdir(),label+'-')),bridge=path.join(root,'provider'),workspace=path.join(root,'业务 数据');fs.mkdirSync(bridge,{recursive:true});
-    for(const name of ['case_memory.py','business_store.py','store.py'])fs.copyFileSync(fs.existsSync(path.join(stage,'bridge',name))?path.join(stage,'bridge',name):path.join(installed,'bridge',name),path.join(bridge,name));
+    for(const name of ['case_memory.py','business_store.py','store.py','schema_recovery.py','backup_snapshot.py'])fs.copyFileSync(fs.existsSync(path.join(stage,'bridge',name))?path.join(stage,'bridge',name):path.join(installed,'bridge',name),path.join(bridge,name));
     const seed="import json,sys;from business_store import CaseStore;from case_memory import CaseMemoryStore;c=CaseStore(sys.argv[1]);a=c.create('独立虚构案件');n=c.add_note(a['id'],'fact','虚构交付日期五月十日','虚构电话记录');m=CaseMemoryStore(sys.argv[1]);r=m.add(a['id'],note_id=n['id']);print(json.dumps({'case':a,'note':n['id'],'memory':r['memory']['id']}))";
     const seeded=JSON.parse(execFileSync(python,['-c',seed,workspace],{cwd:bridge,env,encoding:'utf8'}));
     const run=async(action,args)=>{const r=JSON.parse(execFileSync(python,[path.join(bridge,'case_memory.py'),'--workspace',workspace],{input:JSON.stringify({action,args}),env,encoding:'utf8'}));if(!r.ok)throw Object.assign(Error(r.error),{status:r.status});return r.result;};

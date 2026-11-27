@@ -4,6 +4,7 @@ import hashlib
 import json
 from uuid import uuid4
 from business_store import window
+from schema_recovery import ensure_schema
 
 # Stage/role order reused from qx-contract-workbench a26ae24,
 # src/cn_contract/integrations/chiheng.py:21-23. No private engine is loaded.
@@ -36,7 +37,7 @@ class HearingStore:
         self.cases = cases
         self.store = cases.store
         with self.store.db() as db:
-            db.executescript('''
+            ensure_schema(db, self.store.db_path, 'legal_hearings', '''
                 CREATE TABLE IF NOT EXISTS legal_hearings(
                     id TEXT PRIMARY KEY,case_id TEXT NOT NULL,our_role TEXT NOT NULL,
                     focus TEXT NOT NULL,previous_id TEXT NOT NULL,snapshot_json TEXT NOT NULL,

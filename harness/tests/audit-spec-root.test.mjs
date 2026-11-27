@@ -120,7 +120,7 @@ function duplicateProvider(distinctCount=2){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'knowledge-audit-synthetic-'));
   const bridge=path.join(root,'provider'),workspace=path.join(root,'synthetic-data'),python=path.join(installed,'runtime/python/python.exe');
   fs.mkdirSync(bridge,{recursive:true});
-  for(const name of ['case_memory.py','business_store.py','store.py']){
+  for(const name of ['case_memory.py','business_store.py','store.py','schema_recovery.py','backup_snapshot.py']){
     const candidate=path.join(staging,'bridge',name);
     fs.copyFileSync(fs.existsSync(candidate)?candidate:path.join(installed,'bridge',name),path.join(bridge,name));
   }

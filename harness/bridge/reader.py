@@ -110,8 +110,6 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
     if start_page<1 or page_count<1:raise ValueError('页码和批次页数必须为正数。')
     with store.db() as db:
         source,key,record=store.current(path,db)
-        db.execute('CREATE TABLE IF NOT EXISTS parsed_pages(path TEXT,page INTEGER,PRIMARY KEY(path,page))')
-        db.execute('CREATE TABLE IF NOT EXISTS parse_failures(path TEXT,page INTEGER,detail TEXT,PRIMARY KEY(path,page))')
         existing=set(x[0] for x in db.execute('SELECT page FROM parsed_pages WHERE path=?',(key,)))
         if record['status']=='pending' and existing:
             db.execute('DELETE FROM parsed_pages WHERE path=?',(key,));existing=set()

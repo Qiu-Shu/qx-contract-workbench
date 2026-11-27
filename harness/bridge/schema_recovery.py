@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -58,9 +59,6 @@ def protected_migration(db, path):
     try:
         yield
         check_connection(db)
-        points = sorted(p for p in directory.glob('auto-*.sqlite') if re.fullmatch(r'auto-\d{20}-[a-f0-9]{32}\.sqlite', p.name))
-        for old in points[:-3]:
-            old.unlink(missing_ok=True)
         db.commit()
     except BaseException:
         # Failed preimages stay outside normal rotation, even after an operator permits retry.
@@ -69,24 +67,30 @@ def protected_migration(db, path):
         with (directory/'failed.json').open('x', encoding='utf8') as record:
             json.dump({'database': path.name, 'snapshot': failed.name}, record)
         raise
+    # A failed commit must retain the previous three successful recovery points.
+    points = sorted(p for p in directory.glob('auto-*.sqlite') if p.name <= point.name and
+                    re.fullmatch(r'auto-\d{20}-[a-f0-9]{32}\.sqlite', p.name))
+    for old in points[:-3]:
+        old.unlink(missing_ok=True)
 
 
-def ensure_schema(db, path, base, ddl, *, legacy_column=None):
-    # These static module-owned DDL scripts have one terminator per statement and no triggers.
-    statements = [s.strip() for s in ddl.split(';') if s.strip()]
+def ensure_schema(db, path, base, ddl, *, legacy_column=None, backfill=None):
+    # Trigger bodies contain semicolons; their owning module supplies whole statements.
+    statements = [s.strip() for s in ddl.split(';') if s.strip()] if isinstance(ddl, str) else ddl
     names = {re.search(r'IF NOT EXISTS\s+(\w+)', s).group(1) for s in statements}
 
     def pending():
         existing = {r[0] for r in db.execute('SELECT name FROM sqlite_master')}
         old_column = legacy_column and legacy_column[0] in existing and not any(
             row[1] == legacy_column[1] for row in db.execute(f'PRAGMA table_info({legacy_column[0]})'))
-        return base in existing, not names.issubset(existing) or old_column, old_column
+        changes = not names.issubset(existing) or old_column or (backfill and backfill[0](db))
+        return existing, changes, old_column
 
     if not pending()[1]:
         return
     db.execute('BEGIN IMMEDIATE')
     require_healthy(path)
-    previous, changes, old_column = pending()
+    existing, changes, old_column = pending()
     if not changes:
         db.commit()
         return
@@ -96,7 +100,13 @@ def ensure_schema(db, path, base, ddl, *, legacy_column=None):
             db.execute(statement)
         if old_column:
             db.execute(legacy_column[2])
+        if backfill:
+            backfill[1](db)
 
+    # A new module may be adding its first tables to a database with older user records.
+    previous = base in existing or any(
+        db.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone()
+        for table in ('materials', 'chunks', 'legal_cases', 'case_memories', 'kb_documents') if table in existing)
     if previous:
         with protected_migration(db, path):
             apply()
@@ -111,19 +121,24 @@ def recover_copy(snapshot, destination, workspace):
     snapshot, destination, workspace = native_path(snapshot), native_path(destination), native_path(workspace).resolve()
     if not snapshot.is_file() or snapshot.is_symlink():
         raise ValueError('请选择有效的恢复点。')
-    with destination.open('xb'):
+    if destination.exists():
+        raise FileExistsError(destination)
+    if snapshot.parent.resolve() == recovery_directory(workspace/'knowledge/.qx-materials/index.sqlite'):
+        workspace = workspace/'knowledge'
+    temporary = destination.with_name(f'.recover-{uuid4().hex}.sqlite')
+    with temporary.open('xb'):
         pass
     try:
-        with open_db(snapshot, readonly=True) as src, open_db(destination) as recovered:
+        with open_db(snapshot, readonly=True) as src, open_db(temporary) as recovered:
             copy_database(src, recovered)
             check_connection(recovered)
             objects = {r[0] for r in recovered.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             records = {name: recovered.execute(f'SELECT count(*) FROM {name}').fetchone()[0]
                        for name in ('materials', 'legal_cases', 'legal_notes', 'legal_material_links',
-                                    'case_memories', 'media_entities', 'media_revisions') if name in objects}
+                                    'case_memories', 'legal_hearings', 'kb_documents', 'media_entities', 'media_revisions') if name in objects}
             case_orphans = {}
             if 'legal_cases' in objects:
-                for name in ('legal_notes', 'legal_material_links', 'case_memories'):
+                for name in ('legal_notes', 'legal_material_links', 'case_memories', 'legal_hearings'):
                     if name in objects:
                         case_orphans[name] = recovered.execute(f'''SELECT count(*) FROM {name} r
                             LEFT JOIN legal_cases c ON c.id=r.case_id WHERE c.id IS NULL''').fetchone()[0]
@@ -139,18 +154,23 @@ def recover_copy(snapshot, destination, workspace):
                         for block in iter(lambda: stream.read(1 << 20), b''):
                             digest.update(block)
                     references['matched' if digest.hexdigest() == expected else 'changed'] += 1
-            return {'integrity': 'ok', 'schema': sorted(objects), 'records': records,
-                    'orphanCaseReferences': case_orphans, 'materials': references}
-    except BaseException:
-        destination.unlink(missing_ok=True)
-        raise
+        # Publish only a verified copy and keep any file created by another writer.
+        if os.name == 'nt':
+            os.rename(temporary, destination)
+        else:
+            os.link(temporary, destination)
+        return {'integrity': 'ok', 'schema': sorted(objects), 'records': records,
+                'orphanCaseReferences': case_orphans, 'materials': references}
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def permit_retry(snapshot, workspace):
     """After an operator verifies a recovery copy, retry against the live data, never restore in place."""
     from backup_snapshot import check_connection
     workspace, snapshot = native_path(workspace).resolve(), native_path(snapshot).resolve(strict=True)
-    for database in (workspace/'.qx-materials/index.sqlite', workspace/'.qx-media/media.sqlite'):
+    for database in (workspace/'.qx-materials/index.sqlite', workspace/'knowledge/.qx-materials/index.sqlite',
+                     workspace/'.qx-media/media.sqlite'):
         if snapshot.parent != recovery_directory(database):
             continue
         if not database.is_file() or database.resolve() != database:

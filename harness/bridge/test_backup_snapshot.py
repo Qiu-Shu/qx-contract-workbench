@@ -38,7 +38,7 @@ class SnapshotTests(unittest.TestCase):
     def test_embedded_worker_supports_long_internal_paths_without_accepting_device_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path('\\\\?\\'+str(Path(tmp).resolve()))
-            root=base/('a'*100)/('b'*100);root.mkdir(parents=True)
+            root=base/('a'*140)/('b'*140);root.mkdir(parents=True)
             source=root/'source';document=source/'workspace/中文原件.txt';document.parent.mkdir(parents=True)
             document.write_bytes(b'synthetic')
             session=source/'.local/dsh-home/sessions'/('project-'+'x'*80)/'flow-session/session.v3.jsonl'

@@ -13,6 +13,7 @@ import os
 from uuid import UUID
 
 from store import MaterialStore
+from schema_recovery import ensure_schema
 
 
 def now():
@@ -35,34 +36,41 @@ class KnowledgeStore:
         directory.mkdir(exist_ok=True)
         self.store = MaterialStore(directory)
         with self.store.db() as db:
-            db.execute('''CREATE TABLE IF NOT EXISTS kb_documents(
+            documents = '''CREATE TABLE IF NOT EXISTS kb_documents(
                 id TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, title TEXT NOT NULL,
                 category TEXT NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL,
                 state TEXT NOT NULL DEFAULT 'pending', error TEXT NOT NULL DEFAULT '',
-                archived INTEGER NOT NULL DEFAULT 0)''')
-            # Only the opt-in library gets a full-text index, not the case workspace.
+                archived INTEGER NOT NULL DEFAULT 0)'''
+            # Probe the connection's optional FTS5 tokenizer without touching the live schema.
             try:
-                new_fts = not db.execute("SELECT 1 FROM sqlite_master WHERE name='kb_fts'").fetchone()
-                db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(text, tokenize='trigram')")
-                db.executescript('''
-                    CREATE TRIGGER IF NOT EXISTS kb_chunks_insert AFTER INSERT ON chunks BEGIN
-                      INSERT INTO kb_fts(rowid,text) VALUES(new.rowid,new.text); END;
-                    CREATE TRIGGER IF NOT EXISTS kb_chunks_delete AFTER DELETE ON chunks BEGIN
-                      DELETE FROM kb_fts WHERE rowid=old.rowid; END;
-                    CREATE TRIGGER IF NOT EXISTS kb_chunks_update AFTER UPDATE ON chunks BEGIN
-                      DELETE FROM kb_fts WHERE rowid=old.rowid;
-                      INSERT INTO kb_fts(rowid,text) VALUES(new.rowid,new.text); END;
-                ''')
-                db.execute('CREATE TABLE IF NOT EXISTS kb_migrations(name TEXT PRIMARY KEY)')
-                if new_fts or not db.execute("SELECT 1 FROM kb_migrations WHERE name='fts-backfill-v1'").fetchone():
-                    db.execute('''INSERT INTO kb_fts(rowid,text) SELECT c.rowid,c.text FROM chunks c
-                        LEFT JOIN kb_fts f ON f.rowid=c.rowid WHERE f.rowid IS NULL''')
-                    db.execute("INSERT OR IGNORE INTO kb_migrations VALUES('fts-backfill-v1')")
-                self.fts = True
+                db.execute("CREATE VIRTUAL TABLE temp.kb_probe USING fts5(text, tokenize='trigram')")
             except sqlite3.OperationalError as error:
                 if not any(term in str(error) for term in ('no such module', 'no such tokenizer')):
                     raise
                 self.fts = False
+                ensure_schema(db, self.store.db_path, 'kb_documents', (documents,))
+            else:
+                db.execute('DROP TABLE temp.kb_probe')
+                self.fts = True
+                ddl = (documents, "CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(text, tokenize='trigram')",
+                       '''CREATE TRIGGER IF NOT EXISTS kb_chunks_insert AFTER INSERT ON chunks BEGIN
+                           INSERT INTO kb_fts(rowid,text) VALUES(new.rowid,new.text); END''',
+                       '''CREATE TRIGGER IF NOT EXISTS kb_chunks_delete AFTER DELETE ON chunks BEGIN
+                           DELETE FROM kb_fts WHERE rowid=old.rowid; END''',
+                       '''CREATE TRIGGER IF NOT EXISTS kb_chunks_update AFTER UPDATE ON chunks BEGIN
+                           DELETE FROM kb_fts WHERE rowid=old.rowid;
+                           INSERT INTO kb_fts(rowid,text) VALUES(new.rowid,new.text); END''',
+                       'CREATE TABLE IF NOT EXISTS kb_migrations(name TEXT PRIMARY KEY)')
+
+                def missing(connection):
+                    return not connection.execute("SELECT 1 FROM kb_migrations WHERE name='fts-backfill-v1'").fetchone()
+
+                def backfill(connection):
+                    connection.execute('''INSERT INTO kb_fts(rowid,text) SELECT c.rowid,c.text FROM chunks c
+                        LEFT JOIN kb_fts f ON f.rowid=c.rowid WHERE f.rowid IS NULL''')
+                    connection.execute("INSERT OR IGNORE INTO kb_migrations VALUES('fts-backfill-v1')")
+
+                ensure_schema(db, self.store.db_path, 'kb_documents', ddl, backfill=(missing, backfill))
 
     def _document(self, db, document_id, *, allow_archived=False):
         row = db.execute('SELECT * FROM kb_documents WHERE id=?', (str(document_id),)).fetchone()
