@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /harness/packaging
+    schedule:
+      interval: monthly
+    groups:
+      desktop-builder:
+        patterns: ['electron-builder', '@electron/asar']
+  - package-ecosystem: npm
+    directory: /harness
+    schedule:
+      interval: monthly
+    groups:
+      harness:
+        patterns: ['@deepseek-ai/*']
+      electron-updater:
+        patterns: ['electron-updater']
+  - package-ecosystem: npm
+    directory: /harness/cloud-api
+    schedule:
+      interval: monthly
+    groups:
+      personal-auth:
+        patterns: ['better-auth', '@better-auth/*']
+      fastify:
+        patterns: ['fastify']

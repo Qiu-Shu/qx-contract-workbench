@@ -1,0 +1,47 @@
+name: Personal desktop checks
+on:
+  pull_request:
+    paths:
+      - 'harness/desktop/**'
+      - 'harness/package.json'
+      - 'harness/pnpm-lock.yaml'
+      - 'harness/pnpm-workspace.yaml'
+      - 'harness/bridge/**'
+      - 'harness/packaging/**'
+      - '.github/workflows/personal-desktop-ci.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: harness
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.1
+      - run: npm ci --prefix packaging
+      - run: npm exec --yes --package=pnpm@11.25.0 -- pnpm install --frozen-lockfile --ignore-scripts
+      - name: Locate the native Python for Windows job receipts
+        run: |
+          $nativePython = python -c "import sys; print(sys._base_executable)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "QX_TEST_PYTHON=$nativePython" >> $env:GITHUB_ENV
+      - name: Desktop, update input and profile regression
+        run: >
+          node --test
+          desktop/model-credentials.test.cjs desktop/host-recovery.test.cjs desktop/personal-diagnostics.test.cjs
+          desktop/personal-auth.test.cjs desktop/personal-profiles.test.cjs desktop/installed-runtime.test.cjs
+          desktop/installed-maintenance.test.cjs desktop/installed-startup.test.cjs
+          desktop/profile-shutdown.test.cjs desktop/personal-session-storage.test.cjs desktop/test-profile-runtime-stop.test.cjs
+          desktop/integration/business-workflows.test.mjs desktop/integration/contract-source.test.mjs
+          packaging/verify-runtime-manifest.test.cjs packaging/windows-publisher.test.cjs packaging/verify-candidate.test.cjs
+      - name: SQLite migration and recovery
+        run: |
+          python -m pip install pytest==9.0.3 python-docx==1.2.0 pydantic==2.13.5
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:QX_LEGACY_ROOT = (Resolve-Path 'legacy').Path
+          $env:PYTHONPATH = 'bridge;legacy/src'
+          python -m pytest -q bridge/test_schema_recovery.py
