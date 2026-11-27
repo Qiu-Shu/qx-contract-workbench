@@ -139,3 +139,31 @@ Var /GLOBAL qxPatchFrom
     ${EndIf}
   !endif
 !macroend
+
+; On a delta install the old uninstaller never removes its shortcuts. Manual
+; upgrades create the new link; automatic upgrades rename it with its old tooltip.
+!macro qxRefreshRenamedShortcut OLD NEW
+  ${If} "${OLD}" != "${NEW}"
+  ${AndIf} ${FileExists} "${NEW}"
+    ClearErrors
+    CreateShortCut "${NEW}" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+    ${IfNot} ${Errors}
+      WinShell::SetLnkAUMI "${NEW}" "${APP_ID}"
+      Delete "${OLD}"
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
+!macro customInstall
+  ${If} $qxDeltaMode == "1"
+    !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
+      !insertmacro qxRefreshRenamedShortcut $oldStartMenuLink $newStartMenuLink
+    !endif
+    !ifndef DO_NOT_CREATE_DESKTOP_SHORTCUT
+      ${IfNot} ${isNoDesktopShortcut}
+        !insertmacro qxRefreshRenamedShortcut $oldDesktopLink $newDesktopLink
+      ${EndIf}
+    !endif
+  ${EndIf}
+!macroend

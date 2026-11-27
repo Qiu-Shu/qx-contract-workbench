@@ -59,7 +59,7 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
     await customizeInstaller({output:path.dirname(installerInclude),templates:path.join(packageDir('app-builder-lib'),'templates/nsis'),incremental,additionalIncrementals,sevenZip:SEVEN_ZIP,sevenZipLicense});
     console.log('Changes-only installation package: '+JSON.stringify(incremental.stats));return false;
   },config:{
-  appId:'cn.qunxing.harness.workbench',productName:'AI师兄法律助手平台',asar:true,compression:'normal',
+  appId:'cn.qunxing.harness.workbench',productName:packageInfo.productName,asar:true,compression:'normal',
   electronVersion:'44.8.0',
   directories:{output},files:['*.cjs','*.html','*.css','*.js','package.json','update-config.json'],
   publish:require('../desktop/update-config.json').feed,

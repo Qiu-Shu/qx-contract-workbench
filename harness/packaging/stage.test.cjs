@@ -3,6 +3,31 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {copyMediaRegistry}=require('./stage.cjs');
 const {spawnSync}=require('node:child_process');
 
+test('staging replaces both prebuilt Chinese brand strings and matches the development UI patches',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-brand-stage-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const base=path.join(temp,'base'),payload=path.join(temp,'payload');
+  const productName=require('./app-template.json').productName;
+  const labels=[['dsh-client-ui-conversation','"hero.headline": "'],['dsh-client-ui-settings-models','welcomeTitle: "欢迎使用']];
+  for(const [name,prefix] of labels){
+    const relative=`node_modules/@deepseek-ai/${name}/lib/client.js`;
+    for(const dir of [base,payload])fs.mkdirSync(path.dirname(path.join(dir,relative)),{recursive:true});
+    fs.writeFileSync(path.join(base,relative),prefix+'AI师兄法律助手平台"');
+  }
+  const {stageBrandHeadings}=require('./stage.cjs');
+  const generated=stageBrandHeadings(base,payload,productName);
+  assert.deepEqual(stageBrandHeadings(base,payload,productName),generated);
+  for(const [index,[name,prefix]] of labels.entries()){
+    const relative=`node_modules/@deepseek-ai/${name}/lib/client.js`;
+    const updated=fs.readFileSync(path.join(payload,relative),'utf8');
+    assert.equal(updated,prefix+'庭序 律师 AI"');
+    const patch=fs.readFileSync(path.join(__dirname,'../patches',`@deepseek-ai__${name}@0.2.2-alpha.2.patch`),'utf8');
+    assert.ok(patch.split('\n').some(line=>line.startsWith('+')&&line.includes(updated)));
+    assert.equal(generated[index].target,'resources/workbench/'+relative);
+    assert.equal(generated[index].sha256,require('node:crypto').createHash('sha256').update(updated).digest('hex'));
+  }
+});
+
 test('runner overlay includes new backup entry points without shipping development tests',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'qx-runner-overlay-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

@@ -8,7 +8,7 @@ function createBackupWindow({app,BrowserWindow,ipcMain,dialog,controller,onClose
   event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===url);
  function show(){
   if(window&&!window.isDestroyed()){window.show();window.focus();return;}
-  window=new BrowserWindow({width:980,height:880,minWidth:390,minHeight:600,title:'备份与恢复 · AI师兄法律助手平台',
+  window=new BrowserWindow({width:980,height:880,minWidth:390,minHeight:600,title:'备份与恢复 · 庭序 律师 AI',
    show:process.env.QX_DESKTOP_HIDDEN!=='1',autoHideMenuBar:true,backgroundColor:'#f7f8f5',
    webPreferences:{preload:path.join(__dirname,'backup-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));

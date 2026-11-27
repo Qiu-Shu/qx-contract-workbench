@@ -18,7 +18,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='C:/Program Files/Google/Chrome/Application/chrome.exe',headless=True)
     page=browser.new_page(viewport={'width':1320,'height':900})
     errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
-    page.set_content('<html lang="zh-CN"><body><h1>AI师兄法律助手平台</h1><textarea aria-label="未发送内容">这是一段尚未发送的草稿</textarea></body></html>')
+    page.set_content('<html lang="zh-CN"><body><h1>庭序 律师 AI</h1><textarea aria-label="未发送内容">这是一段尚未发送的草稿</textarea></body></html>')
     page.evaluate(bridge);page.evaluate((root/'desktop/preload.cjs').read_text(encoding='utf-8'))
     page.evaluate("__stateChange('recovering')")
     expect(page.get_by_role('status')).to_contain_text('正在恢复')

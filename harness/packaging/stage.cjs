@@ -88,6 +88,18 @@ function copyContentWatchAssets(payload,manifest){
     copySource(path.join(root,relative),target,'resources/workbench/'+relative,manifest);
   }
 }
+function stageBrandHeadings(base,payload,productName){
+  // Both prebuilt UI bundles in the pinned bootstrap already contain the former Chinese name.
+  const previous='AI师兄法律助手平台';
+  return ['dsh-client-ui-conversation','dsh-client-ui-settings-models'].map(name=>{
+    const relative=`node_modules/@deepseek-ai/${name}/lib/client.js`;
+    const original=fs.readFileSync(path.join(base,relative),'utf8');
+    if(original.split(previous).length!==2)throw Error('Unexpected pinned brand heading in '+relative);
+    const updated=original.replace(previous,productName);
+    fs.writeFileSync(path.join(payload,relative),updated);
+    return {target:'resources/workbench/'+relative,sha256:crypto.createHash('sha256').update(updated).digest('hex')};
+  });
+}
 async function main(){
   if(process.platform!=='win32')throw Error('Windows x64 release staging requires Windows');
   if(!process.argv[2])throw Error('Usage: node stage.cjs <new-stage-directory> [verified-0.2.14-installer]');
@@ -132,6 +144,7 @@ async function refresh(stage){
   copyBackupConfiguration(root,payload,manifest);
   overlay(path.join(__dirname,'runtime-overrides'),path.join(payload,'node_modules'),manifest,'resources/workbench/node_modules');
   const skillLabels=copySkillLabels(path.join(root,'config/skill-labels.zh-CN.json'),payload,manifest);
+  const brandHeadings=stageBrandHeadings(path.join(base,'resources/workbench'),payload,require('./app-template.json').productName);
   const toolLabels=require('../scripts/tool-labels.cjs').stageToolLabels(root,payload,manifest);
   for(const name of ['component-install.py','python-tool.py'])copySource(path.join(__dirname,name),path.join(payload,name),'resources/workbench/'+name,manifest);
   copyContentWatchAssets(payload,manifest);
@@ -147,6 +160,7 @@ async function refresh(stage){
   await asar.createPackage(app,path.join(candidate,'resources/app.asar'));
   const generated=[
     skillLabels,
+    ...brandHeadings,
     toolLabels,
     {target:'resources/workbench/config/initialization.json',sha256:await digest(path.join(payload,'config/initialization.json'))},
     {target:'resources/app.asar',sha256:await digest(path.join(candidate,'resources/app.asar'))},
@@ -155,4 +169,4 @@ async function refresh(stage){
   console.log(JSON.stringify({stage,base,candidate,sourceFiles:manifest.length}));
 }
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1});
-module.exports={overlay,digest,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets};
+module.exports={overlay,digest,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};

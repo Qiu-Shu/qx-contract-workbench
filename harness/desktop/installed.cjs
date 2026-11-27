@@ -18,7 +18,7 @@ let data=anchor,selectionError=null;
 try{const selection=resolveDataLocation(anchor);assertRestoreReviewed(selection.data);data=selection.data;}
 catch(error){selectionError=error.code||'LOCATION_RECORD_INVALID';}
 fs.mkdirSync(path.join(data,'.local'),{recursive:true});
-app.setName('AI师兄法律助手平台');
+app.setName('庭序 律师 AI');
 // Encryption uses Electron's profile key; UI and background must share this path.
 app.setPath('userData',path.join(data,'.local','desktop-data'));
 process.env.QX_WORKBENCH_ROOT=data;
@@ -122,7 +122,7 @@ async function enter(){
 function showSetup(){
   if(maintenance||selectionError){backupWindow?.show();return;}
   if(setupWindow&&!setupWindow.isDestroyed()){setupWindow.show();setupWindow.focus();return;}
-  setupWindow=new BrowserWindow({width:700,height:720,minWidth:460,minHeight:620,title:'API 设置 · AI师兄法律助手平台',
+  setupWindow=new BrowserWindow({width:700,height:720,minWidth:460,minHeight:620,title:'API 设置 · 庭序 律师 AI',
     show:process.env.QX_DESKTOP_HIDDEN!=='1',
     autoHideMenuBar:true,backgroundColor:'#f7f8f5',webPreferences:{preload:path.join(__dirname,'setup-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
   setupWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));

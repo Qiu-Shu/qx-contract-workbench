@@ -9,7 +9,7 @@ const {pathToFileURL}=require('node:url');
 const root=resolve(process.env.QX_WORKBENCH_ROOT||resolve(__dirname,'..'));
 const userData=resolve(process.env.QX_DESKTOP_DATA||join(root,'.local','desktop-data'));
 mkdirSync(userData,{recursive:true});
-app.setName('AI师兄法律助手平台');
+app.setName('庭序 律师 AI');
 app.setPath('userData',userData);
 const runtimePath=join(root,'.local','runtime.json');
 function runtimeUrl(){
@@ -126,7 +126,7 @@ async function pasteCopiedFiles(event,request){
 }
 async function createWindow(){
   const url=runtimeUrl();origin=url.origin;
-  window=new BrowserWindow({width:1320,height:920,minWidth:800,minHeight:600,title:'AI师兄法律助手平台',
+  window=new BrowserWindow({width:1320,height:920,minWidth:800,minHeight:600,title:'庭序 律师 AI',
     backgroundColor:'#ffffff',show:false,autoHideMenuBar:false,
     webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,
       additionalArguments:[`--qx-origin=${origin}`,`--qx-unavailable=${unavailableUrl}`]}});
@@ -147,7 +147,7 @@ async function createWindow(){
   window.on('unresponsive',()=>global.qxDesktopLog?.('window_unresponsive'));
   window.on('close',function(event){if(global.qxBackupBusy?.()&&!replacingWindows.has(this))event.preventDefault();});
   window.on('responsive',()=>global.qxDesktopLog?.('window_responsive'));
-  window.webContents.on('page-title-updated',event=>{event.preventDefault();window.setTitle('AI师兄法律助手平台');});
+  window.webContents.on('page-title-updated',event=>{event.preventDefault();window.setTitle('庭序 律师 AI');});
   window.once('ready-to-show',()=>{if(process.env.QX_DESKTOP_HIDDEN!=='1'&&!global.qxIsMaintenance?.())window.show();});
   window.webContents.on('will-navigate',(event,target)=>{if(new URL(target).origin!==origin){event.preventDefault();if(/^https?:/.test(target))void shell.openExternal(target);}});
   window.webContents.setWindowOpenHandler(({url})=>{
@@ -217,6 +217,6 @@ else{
     catch{return {languages:['zh-CN','zh'],preference:'zh'};}
   });
   ipcMain.on('qx:locale-change',(event,locale)=>{if(owns(event)&&typeof locale==='string'&&/^[a-z]{2}(?:-[A-Za-z]+)?$/.test(locale))void writeFile(join(userData,'locale.json'),JSON.stringify({locale}));});
-  global.qxMainReady=app.whenReady().then(createWindow).catch(()=>{dialog.showErrorBox('工作台暂未打开','请先启动本机服务，再重新打开AI师兄法律助手平台。');app.quit();});
+  global.qxMainReady=app.whenReady().then(createWindow).catch(()=>{dialog.showErrorBox('工作台暂未打开','请先启动本机服务，再重新打开庭序 律师 AI。');app.quit();});
   app.on('window-all-closed',()=>app.quit());
 }

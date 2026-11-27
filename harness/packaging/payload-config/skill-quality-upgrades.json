@@ -1,6 +1,6 @@
 {
   "version": "skill-quality-v6",
-  "fileRevision": 4,
+  "fileRevision": 5,
   "sourceBaseline": "Recorded 0.2.9 and 0.2.10 defaults; bounded remedy drafts, cross-source candidates and source-context preservation; future upgrade only",
   "resources": [
     {
@@ -31,16 +31,25 @@
     {
       "path": ".dsh/skills/judge-background-dossier/SKILL.md",
       "previousSha256": [
-        "28672913842c1fa8bc8aa91e107ed32a7eeaad3743e8c326f774557d58fb21b1"
+        "28672913842c1fa8bc8aa91e107ed32a7eeaad3743e8c326f774557d58fb21b1",
+        "faecd39bf1ac31f3c4e768ea957287697a539a7b4e7481a7747d16877bab52c3"
       ],
-      "sha256": "faecd39bf1ac31f3c4e768ea957287697a539a7b4e7481a7747d16877bab52c3"
+      "sha256": "28a86610c64650588a9a547deaa09d906fcf539b9bef67bb4058bf628fdbaa3b"
     },
     {
       "path": ".dsh/skills/judge-background-dossier/references/format.md",
       "previousSha256": [
-        "d5bcb21a73677bfa45d64e755310b0a1f54c3ce3b1bceee1178f9c4574952553"
+        "d5bcb21a73677bfa45d64e755310b0a1f54c3ce3b1bceee1178f9c4574952553",
+        "5f959f70d8081e4634b2be26be876aec06ece31e890922f86e4be24c7c6fae8f"
       ],
-      "sha256": "5f959f70d8081e4634b2be26be876aec06ece31e890922f86e4be24c7c6fae8f"
+      "sha256": "2c231c5810325c60a5dc39609539bd2fa38ea9deecd81fa3733d6a5934087e11"
+    },
+    {
+      "path": ".dsh/skills/judge-background-dossier/安装说明.txt",
+      "previousSha256": [
+        "357a1c6535e48138db09ac6480d7f927e673157acc8e038e2ba33a4bdc0c1d73"
+      ],
+      "sha256": "f27ca2adbc10e264d10107918bc05adaec8f733f3a3bf67bad3590b0934c3b18"
     },
     {
       "path": ".dsh/skills/bb-browser/SKILL.md",
@@ -1652,7 +1661,7 @@
         "0920c65829665541e164a5b62150ca86190b2f0ad7e7b18decf353b90cd1a04c",
         "685f2c7ff8238bdfdde1caf8072f065fd24c7cb97ab7dfbb22d1ee4a4481fed7"
       ],
-      "sha256": "685f2c7ff8238bdfdde1caf8072f065fd24c7cb97ab7dfbb22d1ee4a4481fed7"
+      "sha256": "37a8890066f2b70dfe2e6d5237c1a5b9279d4e8d7db8513b917c1370b3a65b19"
     },
     {
       "path": ".dsh/skills/qx-mock-hearing/references/method.md",

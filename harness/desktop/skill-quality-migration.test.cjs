@@ -161,3 +161,18 @@ test('hearing ledger instructions upgrade only the previous shipped text',()=>{
   }
  }
 });
+
+test('the shipped Chinese installation guide upgrades while other non-manifest paths remain invalid',t=>{
+ const f=fixture(t),guide='.dsh/skills/judge-background-dossier/安装说明.txt';
+ const item={path:guide,previousSha256:[sha('旧版')],sha256:sha('新版')};
+ for(const [dir,body] of [[path.join(f.data,'workspace'),'旧版'],[path.join(f.payload,'workspace-seed'),'新版']]){
+  const file=path.join(dir,guide);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,body);
+ }
+ f.spec.files.push(item);
+ for(const bad of [guide.replace('judge-background-dossier','custom'),guide.replace('安装说明','说明')]){
+  item.path=bad;fs.writeFileSync(f.manifest,JSON.stringify(f.spec));assert.throws(()=>f.run(),/Invalid Skill quality upgrade entry/);
+ }
+ item.path=guide;fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ assert.ok(f.run().changedFiles.includes(guide));assert.equal(fs.readFileSync(path.join(f.data,'workspace',guide),'utf8'),'新版');
+ assert.equal(f.run().status,'already-applied');
+});

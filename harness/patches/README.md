@@ -5,7 +5,7 @@
 固定用于 Harness `0.2.2-alpha.2`，由 `pnpm patchedDependencies` 管理，执行 `pnpm install` 时自动应用。
 
 - `dsh-client-ui-settings-models`：中文首次使用弹窗改为工作台介绍、四项法律业务及资料/微信入口；按钮为“开始使用”。
-- `dsh-client-ui-conversation`：中文首页标题改为“AI师兄法律助手平台”，标签改为“法律助手”，输入提示改为法律需求与资料。
+- `dsh-client-ui-conversation`：中文首页标题改为“庭序 律师 AI”，标签改为“法律助手”，输入提示改为法律需求与资料。
 
 - `dsh-client-ui-workspace`：增加 `sidebar.workspaces.business` 列表插槽，四业务入口位于原生工作区上方，保留原生会话树。
 - `dsh-client-ui-chat`：保留附件预览补丁，增加 `conversation.chat.assistant.business` 链式插槽；未注册业务展示时直接返回原消息组件。原生复制遇到完整接待标记时只复制客户回复，不含内部参考。

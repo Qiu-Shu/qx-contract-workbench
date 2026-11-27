@@ -7,8 +7,8 @@ settings:
 patchedDependencies:
   '@deepseek-ai/dsh-client-ui-attachment@0.2.2-alpha.2': 4d5a9ad2f194c72b9f6a14d27ca5663043702c7638701a3d9a2c804895ac3431
   '@deepseek-ai/dsh-client-ui-chat@0.2.2-alpha.2': 3bd46da47ae67334fae721ab7bdf100fb4ec795431d33abe39ba6108379c6e3a
-  '@deepseek-ai/dsh-client-ui-conversation@0.2.2-alpha.2': c12c09a2193d895bee24ca7d2c14c1d16ed760d4bcdb68eba45dd0a10de7475b
-  '@deepseek-ai/dsh-client-ui-settings-models@0.2.2-alpha.2': 76ab111317e3e1803249b993c09d2e68b90ed15db58112477c2b20402ca8da72
+  '@deepseek-ai/dsh-client-ui-conversation@0.2.2-alpha.2': 9718e0e280e2650b79b5c18fdedc108bfa29aef8a5796d763f7f4753a7d7fde5
+  '@deepseek-ai/dsh-client-ui-settings-models@0.2.2-alpha.2': 59d769f26ee53cd96012fc61220c92ae218dd2812decd7385e9069e0ead8c964
   '@deepseek-ai/dsh-client-ui-skill@0.2.2-alpha.2': 99c25f8689709e8a6b43b6c559256f5c5147af2eb6b49720e583d43e8091bd38
   '@deepseek-ai/dsh-client-ui-tool@0.2.2-alpha.2': 766dea197c064a0e2be38929e17fa7ba1aa9e2f763cea060695e1ce42bc09232
   '@deepseek-ai/dsh-client-ui-workspace@0.2.2-alpha.2': 48e90ec96529de7d4e97b9c9046b38df190c310c3f1012c2f51a289993d8c935
@@ -4972,7 +4972,7 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.0.6-alpha.1(@deepseek-ai/cordis-plugin-include@1.0.11-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.0.7-alpha.1)
 
-  '@deepseek-ai/dsh-client-ui-conversation@0.2.2-alpha.2(patch_hash=c12c09a2193d895bee24ca7d2c14c1d16ed760d4bcdb68eba45dd0a10de7475b)(@deepseek-ai/cordis@4.0.6-alpha.1)':
+  '@deepseek-ai/dsh-client-ui-conversation@0.2.2-alpha.2(patch_hash=9718e0e280e2650b79b5c18fdedc108bfa29aef8a5796d763f7f4753a7d7fde5)(@deepseek-ai/cordis@4.0.6-alpha.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.0.6-alpha.1(@deepseek-ai/cordis-plugin-include@1.0.11-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.0.7-alpha.1)
       '@deepseek-ai/schemastery': 3.18.6-alpha.1
@@ -5092,7 +5092,7 @@ snapshots:
       '@deepseek-ai/cordis': 4.0.6-alpha.1(@deepseek-ai/cordis-plugin-include@1.0.11-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.0.7-alpha.1)
       '@deepseek-ai/schemastery': 3.18.6-alpha.1
 
-  '@deepseek-ai/dsh-client-ui-settings-models@0.2.2-alpha.2(patch_hash=76ab111317e3e1803249b993c09d2e68b90ed15db58112477c2b20402ca8da72)(@deepseek-ai/cordis@4.0.6-alpha.1)':
+  '@deepseek-ai/dsh-client-ui-settings-models@0.2.2-alpha.2(patch_hash=59d769f26ee53cd96012fc61220c92ae218dd2812decd7385e9069e0ead8c964)(@deepseek-ai/cordis@4.0.6-alpha.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.0.6-alpha.1(@deepseek-ai/cordis-plugin-include@1.0.11-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.0.7-alpha.1)
       '@deepseek-ai/schemastery': 3.18.6-alpha.1
@@ -7508,7 +7508,7 @@ snapshots:
       '@deepseek-ai/dsh-client-ui-brand-official': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-chat': 0.2.2-alpha.2(patch_hash=3bd46da47ae67334fae721ab7bdf100fb4ec795431d33abe39ba6108379c6e3a)(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-commands': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
-      '@deepseek-ai/dsh-client-ui-conversation': 0.2.2-alpha.2(patch_hash=c12c09a2193d895bee24ca7d2c14c1d16ed760d4bcdb68eba45dd0a10de7475b)(@deepseek-ai/cordis@4.0.6-alpha.1)
+      '@deepseek-ai/dsh-client-ui-conversation': 0.2.2-alpha.2(patch_hash=9718e0e280e2650b79b5c18fdedc108bfa29aef8a5796d763f7f4753a7d7fde5)(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-cordis': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-deliverables': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-directory-picker-browse': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
@@ -7534,7 +7534,7 @@ snapshots:
       '@deepseek-ai/dsh-client-ui-settings-account': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-settings-agent-loop': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-settings-general': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
-      '@deepseek-ai/dsh-client-ui-settings-models': 0.2.2-alpha.2(patch_hash=76ab111317e3e1803249b993c09d2e68b90ed15db58112477c2b20402ca8da72)(@deepseek-ai/cordis@4.0.6-alpha.1)
+      '@deepseek-ai/dsh-client-ui-settings-models': 0.2.2-alpha.2(patch_hash=59d769f26ee53cd96012fc61220c92ae218dd2812decd7385e9069e0ead8c964)(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-settings-plugin-inventory': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-settings-plugins': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)
       '@deepseek-ai/dsh-client-ui-settings-session-log': 0.2.2-alpha.2(@deepseek-ai/cordis@4.0.6-alpha.1)

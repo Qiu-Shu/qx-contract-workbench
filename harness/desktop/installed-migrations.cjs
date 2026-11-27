@@ -230,13 +230,13 @@ function atomicWrite(file,contents){
 }
 
 // Call after initial seeding, before launching dsh. Never inspect case files or history.
-function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{version,ids,withInstructions=false,providerOverride=false,sectionHeading=HEADING}){
+function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{version,ids,withInstructions=false,providerOverride=false,sectionHeading=HEADING,renameBrand=false}){
   data=path.resolve(data);
   const migrationRoot=path.join(data,'.local/migrations');
   const marker=path.join(migrationRoot,`${version}.json`);
   const patch=path.join(data,'.local/dsh-home/profiles/web/cordis.patch.yml');
   const instructions=path.join(data,'workspace/AGENTS.md');
-  for(const target of [marker,patch,...(withInstructions?[instructions]:[])])assertNoLinks(data,target);
+  for(const target of [marker,patch,...(withInstructions||renameBrand?[instructions]:[])])assertNoLinks(data,target);
   if(fs.existsSync(marker)){
     if(JSON.parse(fs.readFileSync(marker,'utf8')).version!==version)throw new Error('Invalid installed migration marker.');
     return {status:'already-applied',changedFiles:[]};
@@ -246,7 +246,7 @@ function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{v
   const section=withInstructions?knowledgeSection(seedInstructions||'',sectionHeading):null;
   if(withInstructions&&!section)throw new Error('Portable instructions are missing the knowledge section.');
   const originalConfig=fs.readFileSync(patch,'utf8');
-  const originalInstructions=withInstructions?fs.readFileSync(instructions,'utf8'):null;
+  const originalInstructions=withInstructions||renameBrand?fs.readFileSync(instructions,'utf8'):null;
   let current,json=true;
   try{current=JSON.parse(originalConfig.replace(/^\uFEFF/,''));}
   catch{
@@ -266,6 +266,38 @@ function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{v
     }
   }
   const changes=[];
+  if(renameBrand){
+    const old='AI师兄法律助手平台',brand='庭序 律师 AI';
+    const instructionsText=originalInstructions.replace(/^(\uFEFF?)# AI师兄法律助手平台(?=\r?\n|$)/,'$1# '+brand);
+    if(instructionsText!==originalInstructions)changes.push({file:instructions,name:'AGENTS.md',original:originalInstructions,contents:instructionsText,relative:'workspace/AGENTS.md'});
+    const prompt=desired.get('system-prompt')?.config?.personaPrefix;
+    const persona=desired.get('preset-qunxing')?.config?.plugins?.find(plugin=>plugin.id==='persona')?.config?.prefix;
+    let contents=originalConfig,changed=false;
+    const parse=json?text=>JSON.parse(text.replace(/^\uFEFF/,'')):yaml.load;
+    function update(config,key,shipped){
+      if(!shipped?.includes(brand)||config?.[key]!==shipped.replace(brand,old))return;
+      config[key]=shipped;changed=true;
+      // Match by parsed value so comments and even identical text in other presets stay untouched.
+      for(const match of contents.matchAll(new RegExp(old,'g'))){
+        const candidate=contents.slice(0,match.index)+brand+contents.slice(match.index+old.length);
+        try{if(isDeepStrictEqual(parse(candidate),current)){contents=candidate;return;}}
+        catch{/* An unrelated YAML key or anchor may contain the same text. */}
+      }
+      // Escaped scalar spellings need serialization. The transaction keeps the byte-exact original.
+      contents=json?JSON.stringify(current,null,2)+'\n':yaml.dump(current,{noRefs:true,lineWidth:-1});
+    }
+    function visit(entries){
+      for(const entry of entries){
+        if(entry?.id==='system-prompt')update(entry.config,'personaPrefix',prompt);
+        if(entry?.id==='preset-qunxing'&&Array.isArray(entry.config?.plugins)){
+          for(const plugin of entry.config.plugins)if(plugin?.id==='persona')update(plugin.config,'prefix',persona);
+        }
+        if(Array.isArray(entry?.insert))visit(entry.insert);
+      }
+    }
+    visit(current);
+    if(changed)changes.push({file:patch,name:'cordis.patch.yml',original:originalConfig,contents,relative:'.local/dsh-home/profiles/web/cordis.patch.yml'});
+  }
   if(additions.length){
     const next=[...current,...additions];let contents;
     if(json)contents=JSON.stringify(next,null,2)+'\n';
@@ -303,6 +335,12 @@ function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{v
 
 function migrateInstalledKnowledge(options){
   return migrateInstalled(options,{version:'knowledge-v1',ids:['qx-knowledge-ui','qx-knowledge'],withInstructions:true});
+}
+function migrateInstalledBrand(options){
+  const defaults=findIds(options.portableConfig);
+  if(!defaults.get('system-prompt')?.config?.personaPrefix?.includes('庭序 律师 AI')||
+     !defaults.get('preset-qunxing')?.config?.plugins?.some(plugin=>plugin.id==='persona'&&plugin.config?.prefix?.includes('庭序 律师 AI')))return {status:'deferred',changedFiles:[]};
+  return migrateInstalled(options,{version:'tingxu-brand-v1',ids:[],renameBrand:true});
 }
 function migrateInstalledPrivacy(options){
   return migrateInstalled(options,{version:'upload-privacy-v1',ids:['qx-upload-privacy']});
@@ -443,7 +481,8 @@ function migrateInstalledSkillQuality(options){
     defaults[row.path]=row.previousSha256;targets[row.path]=row.sha256;
   }
   for(const row of spec.files){
-    if(!/^\.dsh\/skills\/[a-z0-9-]+\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+$/.test(row.path)||row.path.split('/').some(p=>p==='..'||p==='.')||defaults[row.path]||
+    const isInstallGuide=row.path==='.dsh/skills/judge-background-dossier/安装说明.txt';
+    if((!isInstallGuide&&!/^\.dsh\/skills\/[a-z0-9-]+\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+$/.test(row.path))||row.path.split('/').some(p=>p==='..'||p==='.')||defaults[row.path]||
       !Array.isArray(row.previousSha256)||!row.previousSha256.length||!row.previousSha256.every(h=>/^[a-f0-9]{64}$/.test(h))||!/^[a-f0-9]{64}$/.test(row.sha256))throw new Error('Invalid Skill quality upgrade entry.');
     defaults[row.path]=row.previousSha256;targets[row.path]=row.sha256;
   }
@@ -500,4 +539,4 @@ function migrateSkillFiles({data,payload},{version,defaults,targets={}}){
   return {status:pending.length?'deferred':'applied',backupDirectory,changedFiles,preservedCustom};
 }
 
-module.exports={migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots};
+module.exports={migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots};

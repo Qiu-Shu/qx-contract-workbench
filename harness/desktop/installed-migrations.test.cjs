@@ -143,3 +143,31 @@ test('privacy replacement failure leaves exact backup and no success marker, the
   assert.equal(migrateInstalledPrivacy({data:f.data,portableConfig:privacyConfig}).status,'applied');
   assert.deepEqual(JSON.parse(fs.readFileSync(f.patch,'utf8')),privacyConfig);
 });
+
+test('brand upgrade refreshes both shipped personas and only the first workspace heading',t=>{
+  const old='AI师兄法律助手平台',brand='庭序 律师 AI';
+  const defaults=require('../packaging/payload-config/portable.json');
+  const prompt=defaults.find(row=>row.id==='system-prompt').config.personaPrefix;
+  const preset=defaults.flatMap(row=>row.insert||[]).find(row=>row.id==='preset-qunxing');
+  const persona=preset.config.plugins.find(row=>row.id==='persona').config.prefix;
+  assert.ok(prompt.includes(brand)&&persona.includes(brand));
+  const comment='# '+prompt.replace(brand,old)+'\r\n';
+  const config=yaml.dump([
+    {id:'system-prompt',config:{personaPrefix:prompt.replace(brand,old)}},
+    {insert:[{id:'preset-qunxing',config:{plugins:[{id:'persona',config:{prefix:persona.replace(brand,old)}}]}}]},
+    {id:'system-prompt',config:{personaPrefix:'我的 '+old+' 自定义提示'}},
+    {id:'custom',config:{note:persona.replace(brand,old)}},
+  ],{lineWidth:-1}).replaceAll('\n','\r\n');
+  const source=comment+config;
+  const notes='\uFEFF# '+old+'\r\n\r\n我给 '+old+' 的个人规则\r\n';
+  const f=fixture(t,source,notes);
+  const run=()=>require('./installed-migrations.cjs').migrateInstalledBrand({data:f.data,portableConfig:defaults,yaml});
+  const first=run();
+  assert.equal(fs.readFileSync(f.patch,'utf8'),comment+config.replace(prompt.replace(brand,old),prompt).replace(persona.replace(brand,old),persona));
+  assert.equal(fs.readFileSync(f.agents,'utf8'),notes.replace(old,brand));
+  assert.equal(fs.readFileSync(path.join(first.backupDirectory,'AGENTS.md'),'utf8'),notes);
+  assert.equal(fs.readFileSync(path.join(first.backupDirectory,'cordis.patch.yml'),'utf8'),source);
+  assert.equal(run().status,'already-applied');
+  const custom=fixture(t,JSON.stringify([{id:'system-prompt',config:{personaPrefix:'自定义 '+old}}]),'# 本所自用\n# '+old+'\n');
+  assert.deepEqual(require('./installed-migrations.cjs').migrateInstalledBrand({data:custom.data,portableConfig:defaults}).changedFiles,[]);
+});

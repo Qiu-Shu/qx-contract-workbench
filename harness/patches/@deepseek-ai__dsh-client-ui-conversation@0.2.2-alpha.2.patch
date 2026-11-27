@@ -1,5 +1,5 @@
 diff --git a/lib/client.js b/lib/client.js
-index 00c292ffb96b65c10f1d4dc8cce194e5ee0b5654..206fce1ec5d791099471c7bc3c03f19754ca68b3 100644
+index 00c292ffb96b65c10f1d4dc8cce194e5ee0b5654..29b8a923ead915458db87d02bdd725866fe96c94 100644
 --- a/lib/client.js
 +++ b/lib/client.js
 @@ -16426,7 +16426,7 @@ window.__ModuleLoader__.load({
@@ -17,7 +17,7 @@ index 00c292ffb96b65c10f1d4dc8cce194e5ee0b5654..206fce1ec5d791099471c7bc3c03f197
  			"settings.enter.steer": "插话发送",
 -			"hero.headline": "探索未至之境",
 -			"hero.preview": "预览版",
-+			"hero.headline": "AI师兄法律助手平台",
++			"hero.headline": "庭序 律师 AI",
 +			"hero.preview": "法律助手",
  			"hero.chooseWorkspace": "选择工作区",
  			"session.hierarchy": "会话层级",
