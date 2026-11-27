@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "target": {
+    "os": "win32",
+    "arch": "x64"
+  },
+  "components": [
+    {
+      "name": "Electron",
+      "version": "44.8.0",
+      "source": "legacy-installer",
+      "file": "QunxingWorkbench.exe",
+      "sha256": "4ae292f6ae703f84ad277261c1350b47528763639ca219d56c877f714344acc7",
+      "license": "LICENSE.electron.txt",
+      "required": [
+        "LICENSES.chromium.html",
+        "resources.pak"
+      ]
+    },
+    {
+      "name": "Node.js",
+      "version": "24.22.1",
+      "source": "upstream-artifact",
+      "file": "resources/workbench/runtime/node.exe",
+      "sha256": "d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5",
+      "license": "resources/workbench/runtime/LICENSE.node.txt",
+      "url": "https://nodejs.org/dist/v24.22.1/win-x64/node.exe",
+      "cache": "node-v24.22.1-win-x64.exe",
+      "required": []
+    },
+    {
+      "name": "CPython (documents)",
+      "version": "3.12.14",
+      "source": "legacy-installer",
+      "file": "resources/workbench/runtime/python/python.exe",
+      "sha256": "3c48fbdcc2ed5c55290e39bef50bd6b1da76f43f3069a4a2624d0b8876a605f5",
+      "license": "resources/workbench/runtime/python/LICENSE.txt",
+      "required": [
+        "resources/workbench/runtime/python/python312.dll"
+      ]
+    },
+    {
+      "name": "CPython (desktop helpers)",
+      "version": "3.14.8",
+      "source": "legacy-installer",
+      "file": "resources/workbench/runtime/windows/python.exe",
+      "sha256": "7ac317d47616d50bfa8bd21565910202506fe3ad10d36b8fe1df47b071c23bb9",
+      "license": "resources/workbench/runtime/windows/LICENSE.txt",
+      "required": [
+        "resources/workbench/runtime/windows/python314.dll"
+      ]
+    },
+    {
+      "name": "CPython (Scrapling)",
+      "version": "3.12.14",
+      "source": "legacy-installer",
+      "file": "resources/workbench/runtime/scrapling/python.exe",
+      "sha256": "3c48fbdcc2ed5c55290e39bef50bd6b1da76f43f3069a4a2624d0b8876a605f5",
+      "license": "resources/workbench/runtime/scrapling/LICENSE.txt",
+      "required": [
+        "resources/workbench/runtime/scrapling/python312._pth"
+      ]
+    },
+    {
+      "name": "@deepseek-ai/dsh",
+      "version": "0.2.2-alpha.2",
+      "source": "legacy-installer",
+      "file": "resources/workbench/node_modules/@deepseek-ai/dsh/lib/bin.js",
+      "sha256": "b6640801a5a65aae9f53ca21bcce3b2ea28bd9e9554c939c1ff7c4448d91fa18",
+      "license": "resources/workbench/node_modules/@deepseek-ai/dsh/LICENSE",
+      "required": []
+    },
+    {
+      "name": "@deepseek-ai/libreoffice-kit-win32-x64",
+      "version": "0.1.5",
+      "source": "legacy-installer",
+      "file": "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/bin/libreoffice-kit.exe",
+      "sha256": "4b60b337f493421cd3b8690c9706494df620d6ba265b99c0cc6ab22b88cb6fd7",
+      "license": "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/licenses/LibreOffice-MPL-2.0.txt",
+      "required": [
+        "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/licenses/LibreOffice-third-party.html",
+        "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/prebuilds.json"
+      ]
+    },
+    {
+      "name": "bb-browser",
+      "version": "0.14.2",
+      "source": "legacy-installer",
+      "file": "resources/workbench/node_modules/bb-browser/dist/cli.js",
+      "sha256": "72e9ec031a5fdf272d091d561b85a4a9a39aec8c7e0d458429cdc7ed8b506f59",
+      "license": "resources/workbench/node_modules/bb-browser/LICENSE",
+      "required": [
+        "resources/workbench/browser/node_modules/bb-browser/dist/cli.js"
+      ]
+    }
+  ],
+  "patches": [
+    {
+      "package": "@deepseek-ai/dsh-mcp-client",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/index.js"
+    },
+    {
+      "package": "@deepseek-ai/dsh-otel",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/index.js"
+    },
+    {
+      "package": "@deepseek-ai/dsh-otel",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/reporters.js"
+    }
+  ]
+}
