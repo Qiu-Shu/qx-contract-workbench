@@ -2,12 +2,9 @@ name: Personal desktop checks
 on:
   pull_request:
     paths:
-      - 'harness/desktop/**'
-      - 'harness/package.json'
-      - 'harness/pnpm-lock.yaml'
-      - 'harness/pnpm-workspace.yaml'
-      - 'harness/bridge/**'
-      - 'harness/packaging/**'
+      - 'harness/**'
+      - '!harness/cloud-api/**'
+      - '!harness/docs/**'
       - '.github/workflows/personal-desktop-ci.yml'
 permissions:
   contents: read
@@ -36,7 +33,8 @@ jobs:
           desktop/personal-auth.test.cjs desktop/personal-profiles.test.cjs desktop/installed-runtime.test.cjs
           desktop/installed-maintenance.test.cjs desktop/installed-startup.test.cjs
           desktop/profile-shutdown.test.cjs desktop/personal-session-storage.test.cjs desktop/test-profile-runtime-stop.test.cjs
-          desktop/integration/business-workflows.test.mjs desktop/integration/contract-source.test.mjs
+          desktop/integration/business-workflows.test.mjs desktop/integration/contract-source.test.mjs desktop/integration/note-source.test.mjs
+          packaging/mac/mac.test.cjs packaging/skill-labels.test.cjs tests/legal-research-skills.test.cjs
           packaging/verify-runtime-manifest.test.cjs packaging/windows-publisher.test.cjs packaging/verify-candidate.test.cjs
       - name: SQLite migration and recovery
         run: |
