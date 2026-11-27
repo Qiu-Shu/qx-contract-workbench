@@ -1,0 +1,38 @@
+[
+  {
+    "id": "electron",
+    "version": "44.8.0",
+    "archive": "electron.zip",
+    "url": "https://github.com/electron/electron/releases/download/v44.8.0/electron-v44.8.0-darwin-arm64.zip",
+    "sha256": "ccd9ba800d39d403375211d8f8da528469ebae3213cce4ec72b42e4dcc847513",
+    "binary": "Electron.app/Contents/MacOS/Electron",
+    "license": "LICENSES.chromium.html"
+  },
+  {
+    "id": "node",
+    "version": "24.22.1",
+    "archive": "node.tar.gz",
+    "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz",
+    "sha256": "89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc0a7",
+    "binary": "node-v24.22.1-darwin-arm64/bin/node",
+    "license": "node-v24.22.1-darwin-arm64/LICENSE"
+  },
+  {
+    "id": "python",
+    "version": "3.12.14",
+    "archive": "python.tar.gz",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260901/cpython-3.12.14%2B20260901-aarch64-apple-darwin-install_only.tar.gz",
+    "sha256": "3ee3ee547cedfeb7c2b16b2b7156039f7b470bb8f857e226fd3d2eb11db83c76",
+    "binary": "python/bin/python3.12",
+    "license": "python/lib/python3.12/LICENSE.txt"
+  },
+  {
+    "id": "office",
+    "version": "0.1.5",
+    "archive": "office.tgz",
+    "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.1.5.tgz",
+    "sha256": "450ddd31ebd6968539d79feb5942643ace75e16e855007c145048a453ce10056",
+    "binary": "package/bin/libreoffice-kit",
+    "license": "package/licenses/LibreOffice-MPL-2.0.txt"
+  }
+]

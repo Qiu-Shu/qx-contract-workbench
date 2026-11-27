@@ -1,0 +1,7 @@
+# First-party bridge requirements and the checked-in document reader baseline.
+mcp==2.2.0
+python-docx==1.2.0
+langextract==1.7.1
+docxtpl==0.20.2
+-c ../../bridge/candidate-constraints.txt
+-r ../../../sources/attachment-runtime-20261102.requirements.txt
