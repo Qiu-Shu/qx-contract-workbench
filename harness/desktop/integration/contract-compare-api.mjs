@@ -72,13 +72,24 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
       const note=await savedReviewFromSession(ctx,current,args);
       const exporter=ctx.tools.executable?.('mcp__qx_legal__export_case');
       if(!exporter)throw comparisonError('Word 导出工具尚未就绪，可稍后重试。',503);
+      let expectedDigest=note.content_sha256;
+      if(!expectedDigest&&typeof note.content==='string'&&!(note.start||note.next_start)&&
+        (note.content_chars===undefined||note.content_chars===Array.from(note.content).length)){
+        expectedDigest=createHash('sha256').update(note.content).digest('hex');
+      }
+      if(!/^[a-f0-9]{64}$/.test(expectedDigest))throw comparisonError('历史卡片只保留了部分正文。请重新读取这份意见后导出。',409);
       let receipt;
       try{
         receipt=unpackKnowledgeResult(await exporter.execute({case_id:note.case_id,note_ids:[note.id],
-          audience:'internal',filename:'合同审查意见.docx'},{signal:AbortSignal.timeout(120000)}));
+          audience:'internal',filename:'合同审查意见.docx',expected_note:{id:note.id,kind:note.kind,
+            content_sha256:expectedDigest,citations:note.citations||[],warnings:note.warnings||[],source:note.source||''}
+        },{signal:AbortSignal.timeout(120000)}));
       }catch{throw comparisonError('Word 导出未完成。请核对这份意见是否仍为当前记录，并检查磁盘后重试。',409);}
-      if(receipt?.case_id!==note.case_id||receipt.note_ids?.length!==1||receipt.note_ids[0]!==note.id||
-        !/^drafts\/[^/\\]+\.docx$/i.test(receipt.relative_path))throw comparisonError('无法核对本次导出的审查意见。',409);
+      if(!receipt)throw comparisonError('Word 导出未完成，请核对当前记录及磁盘后重试。',409);
+      if(receipt.case_id!==note.case_id||receipt.note_ids?.length!==1||receipt.note_ids[0]!==note.id||
+        receipt.note_versions?.length!==1||receipt.note_versions[0]?.id!==note.id||
+        receipt.note_versions[0].sha256!==expectedDigest||
+        !/^drafts\/[^/\\]+\.docx$/i.test(receipt.relative_path))throw comparisonError('导出记录与卡片版本不符，请重新读取意见。',409);
       const file=await confinedPath(materialWorkspace||current.root,receipt.relative_path);
       const bytes=await readFile(file.path);
       if(createHash('sha256').update(bytes).digest('hex')!==receipt.sha256)throw comparisonError('Word 已有变化，请重新导出。',409);

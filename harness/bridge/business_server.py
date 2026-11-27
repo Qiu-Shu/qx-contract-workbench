@@ -3,7 +3,6 @@ import argparse
 from datetime import date, timedelta
 from pathlib import Path
 import re
-import hashlib
 
 from mcp.server.mcpserver import MCPServer
 from store import MaterialStore
@@ -156,7 +155,7 @@ def generate_judge_dossier(spec: JudgeDossier, filename: str = '法官背调与�
 @mcp.tool()
 @friendly_errors
 def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: str = 'internal',
-                note_ids: list[str] | None = None) -> dict:
+                note_ids: list[str] | None = None, expected_note: dict | None = None) -> dict:
     """从已保存当前记录生成真实Word。internal含来源；client仅客户回复，默认最新一条，不夹内部底稿。
 
     note_ids可指定当前笔记；更正后的旧记录可get_case(include_history=True)回查，但不默认导出。
@@ -171,6 +170,13 @@ def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: 
         if any(identifier not in by_id for identifier in note_ids):
             raise ValueError('所选笔记不在本案当前记录中，请回读后选择。')
         notes = [by_id[identifier] for identifier in dict.fromkeys(note_ids)]
+    if expected_note is not None:
+        if not note_ids or len(notes) != 1:
+            raise ValueError('所核对的意见须为单条已保存笔记。')
+        note = notes[0]
+        identity = {key: note[key] for key in ('id', 'kind', 'source', 'citations', 'warnings', 'content_sha256')}
+        if identity != expected_note:
+            raise ValueError('材料引用或意见正文已变化，请重新读取意见后导出。')
     if audience == 'client':
         if note_ids is not None and any(note['kind'] != 'client_reply' for note in notes):
             raise ValueError('客户版只能导出client_reply，内部底稿不会夹入。')
@@ -206,7 +212,6 @@ def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: 
     title = '客户回复' if audience == 'client' else page['case']['title'] + ' · 工作稿'
     result = material_server.write_word_draft(filename, title, '\n\n'.join(sections))
     return {**result, 'case_id': case_id, 'audience': audience,
-            'sha256': hashlib.sha256(cases.safe(result['path']).read_bytes()).hexdigest(),
             'note_ids': [note['id'] for note in notes],
             'note_versions': [{'id': note['id'], 'sha256': text_sha256(note['content'])} for note in notes]}
 

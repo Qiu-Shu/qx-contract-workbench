@@ -1,5 +1,9 @@
 """Actual Word exports from synthetic temporary cases; no model or live workspace."""
 from docx import Document
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
+import threading
 import pytest
 
 import business_server as api
@@ -79,3 +83,34 @@ def test_export_uses_one_current_record_snapshot_despite_correction(cases, monke
     text = word_text(api.export_case(cid, filename='snapshot.docx'))
     assert all(f'任务{number}唯一标记' in text for number in range(105))
     assert ('旧日期记录' in text) != ('新日期记录' in text)
+
+
+def test_card_refuses_restored_same_id_with_different_content_or_sources_before_writing(cases):
+    from mcp.server.mcpserver.exceptions import ToolError
+    cid = cases.create('独立恢复')['id']
+    note = cases.add_note(cid, 'review', '意见正文')
+    expected = {k: note[k] for k in ('id', 'kind', 'source', 'citations', 'warnings', 'content_sha256')}
+    for column, replacement in [('source', '另一条来源'), ('content', '恢复后不同正文')]:
+        with cases.db() as db:
+            db.execute(f'UPDATE legal_notes SET {column}=? WHERE id=?', (replacement, note['id']))
+        with pytest.raises(ToolError, match='已变化'):
+            api.export_case(cid, note_ids=[note['id']], expected_note=expected)
+        assert not (cases.root/'drafts').exists()
+        with cases.db() as db:
+            db.execute(f'UPDATE legal_notes SET {column}=? WHERE id=?', (note[column], note['id']))
+    assert note['content'] in word_text(api.export_case(cid, note_ids=[note['id']], expected_note=expected))
+
+
+def test_concurrent_same_filename_exports_each_keep_their_own_receipt(cases):
+    cid = cases.create('并行导出')['id']
+    notes = [cases.add_note(cid, 'review', marker) for marker in ('方案甲', '方案乙', '方案丙', '方案丁')]
+    barrier = threading.Barrier(len(notes))
+    def export(note):
+        barrier.wait(timeout=10)
+        return api.export_case(cid, '同名.docx', note_ids=[note['id']])
+    with ThreadPoolExecutor(max_workers=len(notes)) as pool:
+        receipts = list(pool.map(export, notes))
+    assert len({receipt['path'] for receipt in receipts}) == len(notes)
+    for note, receipt in zip(notes, receipts):
+        assert note['content'] in word_text(receipt)
+        assert receipt['sha256'] == sha256(Path(receipt['path']).read_bytes()).hexdigest()

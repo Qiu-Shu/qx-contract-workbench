@@ -1,6 +1,6 @@
 """MCP stdio bridge; use the existing project Python runtime."""
 import argparse
-import hashlib
+from io import BytesIO
 from pathlib import Path
 import json
 import os
@@ -8,9 +8,7 @@ import subprocess
 import sys
 import sqlite3
 from functools import wraps
-from tempfile import NamedTemporaryFile
 from typing import Literal
-from uuid import uuid4
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -94,30 +92,11 @@ def search_materials(query:str,path:str|None=None,offset:int=0,limit:int=10)->di
 @friendly_errors
 def write_word_draft(filename:str,title:str,content:str)->dict:
     """把拟好的文字生成工作区drafts目录内的真实Word草稿。不会覆盖原文件；filename须为.docx文件名。"""
-    from docx import Document
-    from docx.shared import Pt
-    if Path(filename).name!=filename or any(c in filename for c in '/\\:') or not filename.lower().endswith('.docx'):
-        raise ValueError('filename 必须为简单的 .docx 文件名。')
-    directory=store.root/'drafts';directory.mkdir(exist_ok=True)
-    store.safe(directory,internal=True)
-    target=store.safe(directory/filename,must_exist=False)
-    if target.exists():target=store.safe(directory/(target.stem+'-'+uuid4().hex[:8]+'.docx'),must_exist=False)
+    from docx_delivery import _publish
     from word_render import document_from_text
-    document=document_from_text(title,content)
-    temporary=None
-    try:
-        with NamedTemporaryFile(dir=directory,prefix='.qx-word-',suffix='.tmp',delete=False) as stream:
-            temporary=Path(stream.name);document.save(stream)
-        # Windows rename fails if the destination appeared concurrently; no overwrite.
-        if target.exists():raise OSError('destination exists')
-        os.rename(temporary,target)
-    except OSError:
-        raise ValueError('Word 写入未完成，请检查磁盘空间和目录权限。') from None
-    finally:
-        if temporary is not None and temporary.exists():
-            store.safe(temporary).unlink()
-    return {'path':str(target),'relative_path':target.relative_to(store.root).as_posix(),
-            'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),
+    output = BytesIO()
+    document_from_text(title,content).save(output)
+    return {**_publish(store, filename, output.getvalue()),
             'status':'draft','notice':'已生成Word草稿，请核对事实、引文与金额。'}
 
 

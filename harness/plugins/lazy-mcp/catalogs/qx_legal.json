@@ -717,6 +717,19 @@
             ],
             "default": null,
             "title": "Note Ids"
+          },
+          "expected_note": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Note"
           }
         },
         "required": [

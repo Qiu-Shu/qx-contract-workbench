@@ -29,6 +29,14 @@ class WordRevisionToolTests(unittest.IsolatedAsyncioTestCase):
                     live = next(item.input_schema for item in (await session.list_tools()).tools if item.name == tool)
                     self.assertIn('revision_mode', shipped['properties'])
                     self.assertEqual(shipped['properties']['revision_mode'], live['properties']['revision_mode'])
+                    if name == 'qx_legal':
+                        expected = next(item['inputSchema'] for item in catalog['tools'] if item['name'] == 'export_case')
+                        live_export = next(item.input_schema for item in (await session.list_tools()).tools if item.name == 'export_case')
+                        self.assertEqual(expected, live_export)
+                        note = await call(legal, 'record_case_note', case_id=case, kind='review', content='合成审查意见')
+                        version = {key: note[key] for key in ('id', 'kind', 'source', 'citations', 'warnings', 'content_sha256')}
+                        result = await call(legal, 'export_case', case_id=case, note_ids=[note['id']], expected_note=version)
+                        self.assertEqual(result['note_versions'], [{'id': note['id'], 'sha256': version['content_sha256']}])
                 ledger = []
                 for mode, clause in clauses.items():
                     material = await call(materials, 'read_material', path=filename, revision_mode=mode)

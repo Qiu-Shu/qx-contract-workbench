@@ -151,8 +151,11 @@ def _publish(store, filename, data):
         for _ in range(20):
             target = store.safe(directory / filename, must_exist=False)
             try:
-                # Linking a completed temp file publishes atomically and never overwrites, on Windows and POSIX.
-                os.link(temporary, target)
+                # Windows rename and POSIX link publish without clobbering an existing draft.
+                if os.name == 'nt':
+                    os.rename(temporary, target)
+                else:
+                    os.link(temporary, target)
                 return {'path': str(target), 'relative_path': target.relative_to(store.root).as_posix(),
                         'bytes': len(data), 'sha256': sha256(data).hexdigest()}
             except FileExistsError:

@@ -301,7 +301,7 @@ class CaseStore(MaterialStore):
             value[field] = json.loads(value[field])
         value.pop('request_json', None)
         content = value['content'];value['content'] = content[start:start+limit]
-        value.update(content_chars=len(content), start=start,
+        value.update(content_chars=len(content), content_sha256=hashlib.sha256(content.encode('utf8')).hexdigest(), start=start,
                      next_start=start+limit if start+limit < len(content) else None,
                      review_status='unverified')
         return value
