@@ -1,12 +1,13 @@
+const {runtimePaths}=require('./platform-runtime.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const net=require('node:net');
 const http=require('node:http');
-const {randomBytes}=require('node:crypto');
+const {randomBytes,randomUUID}=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {createSupervisor,createEventLog,observeHarnessOutput}=require('./host-recovery.cjs');
 const {createCaseMemoryRuntime}=require('./case-memory-runtime.cjs');
-const {assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,launcherOwnsPipe,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
+const {confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,launcherOwnsPipe,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
 const {migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
 const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
 
@@ -83,7 +84,7 @@ async function initializePreparedRestore(payload,data){
   const lease=await require('./installed-stop.cjs').claimLauncher(data);
   try{
     const {verifyPreparedRestore}=require(path.join(payload,'desktop-runner/restore-activation.cjs'));
-    const receipt=await verifyPreparedRestore({root:data,python:path.join(payload,'runtime/python/python.exe')});
+    const receipt=await verifyPreparedRestore({root:data,python:runtimePaths(payload).python});
     if(receipt.phase!=='prepared'||path.resolve(receipt.data).toLowerCase()!==data.toLowerCase())throw Object.assign(Error('BACKUP_RESTORE_NOT_PREPARED'),{code:'BACKUP_RESTORE_NOT_PREPARED'});
     initialize(payload,data,PREPARED_RESTORE);
     const initialized=JSON.parse(fs.readFileSync(path.join(data,'.local/initialized-payload.json'),'utf8'));
@@ -146,31 +147,69 @@ async function runHost({payload,data,store,app}){
   });
   await new Promise((resolve,reject)=>{control.once('error',reject);control.listen(0,'127.0.0.1',resolve)});
   const controlUrl=`http://127.0.0.1:${control.address().port}/stop`;
+  const unixCleanups=new Set();
+  let groupsConfirmed=true;
+  function stopUnixGroup(child){
+    if(child.groupCleanup)return child.groupCleanup;
+    const group=-child.pid;
+    const cleanup=(async()=>{
+      try{process.kill(group,'SIGTERM');}catch(error){return error.code==='ESRCH';}
+      for(let i=0;i<50;i++){
+        try{process.kill(group,0);if(i===25)process.kill(group,'SIGKILL');}
+        catch(error){return error.code==='ESRCH';}
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      return false;
+    })();
+    child.groupCleanup=cleanup;unixCleanups.add(cleanup);
+    cleanup.then(ok=>{if(!ok)groupsConfirmed=false;unixCleanups.delete(cleanup);});
+    return cleanup;
+  }
   const kill=child=>{
-    if(process.platform!=='win32'){child.kill();return;}
-    const killer=spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});
-    killer.once('error',()=>child.kill());killer.once('exit',code=>{if(code&&processAlive(child.pid))child.kill()});
+    if(!child?.pid){groupsConfirmed=false;return;}
+    if(process.platform!=='win32'){void stopUnixGroup(child);return;}
+    // The wrapper observes EOF, terminates its kernel job and waits for its descendants.
+    child.stdin.end();
   };
   const result=await store.withSecret(async secret=>{
     let memoryRuntime;
     try{memoryRuntime=await createCaseMemoryRuntime({data,payload,secret});}catch{events('case_memory_unavailable');}
     supervisor=createSupervisor({log:events,kill,onStopped:()=>{void (async()=>{
-      let code=0;try{await memoryRuntime?.stop();}catch{code=1;events('case_memory_shutdown_unconfirmed');}
-      control.close();app.exit(code);
+      await Promise.all(unixCleanups);
+      let confirmed=groupsConfirmed&&confirmedJob(data,true);
+      try{await memoryRuntime?.stop();}catch{confirmed=false;events('case_memory_shutdown_unconfirmed');}
+      writeJson(path.join(local,'host-state.json'),{phase:'stopped',hostPid:null,launcherPid:process.pid,
+        shutdownReceiptRequired:true,shutdownConfirmed:confirmed,time:new Date().toISOString()});
+      control.close();app.exit(confirmed?0:1);
     })();},
       onState:state=>{
         if(state.phase!=='running')readyUrl=null;
-        writeJson(path.join(local,'host-state.json'),{...state,launcherPid:process.pid,time:new Date().toISOString()});
+        writeJson(path.join(local,'host-state.json'),{...state,shutdownReceiptRequired:true,launcherPid:process.pid,time:new Date().toISOString()});
         writeJson(runtimePath,{url:readyUrl,hostPid:state.hostPid,launcherPid:process.pid,port,controlUrl,controlToken,controlProtocol:1});
       },start:onReady=>{
       const serviceStartedAt=Date.now();
-      const child=spawn(path.join(payload,'runtime/node.exe'),[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port',String(port)],{
-        cwd:path.join(data,'workspace'),windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
+      const runtime=runtimePaths(payload);
+      const windows=process.platform==='win32';
+      const args=[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port',String(port)];
+      const descriptor=path.join(local,'host-job.json');
+      const id=randomUUID();
+      if(windows){
+        if(!confirmedJob(data,true))throw Error('Previous runtime shutdown is unconfirmed');
+        writeJson(descriptor,{id,wrapperPid:null});
+        args.unshift('-u',path.join(payload,'bridge/host_job.py'),path.join(local,'host-job-'+id+'.json'),runtime.node);
+      }
+      const child=spawn(windows?runtime.python:runtime.node,args,{
+        cwd:path.join(data,'workspace'),detached:process.platform!=='win32',windowsHide:true,stdio:[windows?'pipe':'ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
           DSH_HOME:path.join(local,'dsh-home'),DEEPSEEK_API_KEY:secret,DSH_TELEMETRY_MODE:'OFF',
           PATH:path.join(payload,'runtime')+path.delimiter+(process.env.PATH||''),
-          PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),
-          BB_BROWSER_NODE:path.join(payload,'runtime/node.exe'),BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),
+          PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),
+          BB_BROWSER_NODE:runtimePaths(payload).node,BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),
         }});
+      if(windows){
+        if(child.pid)writeJson(descriptor,{id,wrapperPid:child.pid});
+        child.stdin.on('error',()=>{}); // The job may have exited just before the stop request.
+      }
+      if(!windows)child.once('close',()=>{if(child.pid)void stopUnixGroup(child);});
       observeHarnessOutput(child,port,url=>{
         readyUrl=url;onReady();events('service_listening',{elapsedMs:Date.now()-serviceStartedAt});
       },events);

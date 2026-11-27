@@ -110,3 +110,19 @@ test('lost case creation or cleanup response resumes the same handoff after rest
   reopened.saveDraft('source',save);
   assert.equal(reopened.handoffTarget('source',draft_hash),null);
 });
+
+test('the first saved checkpoint binds a legacy workflow to its profile and survives a later generation',t=>{
+  const previousId=process.env.QX_PROFILE_ID,previousGeneration=process.env.QX_CONTEXT_GENERATION;
+  t.after(()=>{
+    if(previousId===undefined)delete process.env.QX_PROFILE_ID;else process.env.QX_PROFILE_ID=previousId;
+    if(previousGeneration===undefined)delete process.env.QX_CONTEXT_GENERATION;else process.env.QX_CONTEXT_GENERATION=previousGeneration;
+  });
+  const dir=mkdtempSync(join(tmpdir(),'qx-scope-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=new WorkflowStore(dir);
+  delete process.env.QX_PROFILE_ID; store.update('contract',{mode:'contract',revision:0});
+  process.env.QX_PROFILE_ID='profile-a';process.env.QX_CONTEXT_GENERATION='3';
+  const saved=store.update('contract',{party:'甲',revision:1}).runScope;
+  assert.equal(saved.profileId,'profile-a');assert.equal(saved.contextGeneration,3);assert.equal(saved.sessionId,'contract');assert.ok(saved.runId);
+  process.env.QX_CONTEXT_GENERATION='5';
+  assert.deepEqual(store.update('contract',{review:'full',revision:2}).runScope,saved);
+});

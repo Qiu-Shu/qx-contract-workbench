@@ -1,3 +1,4 @@
+const {runtimePaths}=require('./platform-runtime.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
@@ -162,7 +163,7 @@ async function createCaseMemoryRuntime({data,payload,python,secret='',model=proc
   });}
   async function install(){
     setPhase('installing');
-    python=python||path.join(payload,'runtime/python/python.exe');
+    python=python||runtimePaths(payload).python;
     if(!fs.existsSync(interpreter))await execute(python,['-m','venv',venv]);
     const requirements=path.join(root,'requirements.in'),report=path.join(root,'dependency-plan.json'),lock=path.join(root,'requirements.lock');
     fs.writeFileSync(requirements,REQUIREMENTS);

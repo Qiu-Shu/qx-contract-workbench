@@ -71,7 +71,7 @@ const policy={
   '.local/content-watch/run.lock':'runtime',
   '.local/restore-original':'protect','.local/restore-pending.json':'protect','.local/migrations':'protect',
   '.local/restore-activation.json':'runtime','.local/restore-prepared-manifest.json':'runtime',
-  '.local/backup-runtime':'rebuild','.local/data-location.json':'runtime',
+  '.local/backup-runtime':'rebuild','.local/data-location.json':'runtime','.local/personal-profiles.json':'reauthorize',
   '.local/case-memory-runtime/database':'cold-postgres','.local/case-memory-runtime/instance.json':'cold-postgres',
   '.local/case-memory-runtime/pg0':'rebuild','.local/case-memory-runtime/models':'rebuild',
   '.local/case-memory-runtime/venv':'rebuild','.local/case-memory-runtime/service.py':'rebuild',

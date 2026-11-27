@@ -9,11 +9,12 @@
 <form id="setup-form">
 <label for="api-key">DeepSeek API Key</label>
 <div class="input-row"><input id="api-key" type="password" autocomplete="off" spellcheck="false" maxlength="512" required aria-describedby="key-note" placeholder="粘贴你的 API Key"><button type="button" id="reveal" aria-pressed="false">显示</button></div>
-<p id="key-note" class="note">密钥使用 Windows 加密后保存在这台电脑，仅用于连接 DeepSeek。</p>
+<p id="key-note" class="note">密钥使用系统加密后保存在这台电脑，仅用于连接 DeepSeek。</p>
 <button type="button" id="get-key" class="link">前往 DeepSeek 创建 API Key</button>
 <p id="status" role="status" aria-live="polite"></p>
 <button id="submit" type="submit" class="primary">验证并进入工作台</button>
 </form>
 <footer>验证只查询账户状态，不提交模型任务。以后可在“工作台 → API 设置”中更换密钥。</footer>
+  <button type="button" id="open-account" class="link" hidden>个人账号</button>
   <button type="button" id="open-backup" class="link">备份与恢复已有资料</button>
 </main><script src="setup.js"></script></body></html>

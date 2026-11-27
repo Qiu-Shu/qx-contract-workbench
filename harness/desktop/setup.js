@@ -5,6 +5,9 @@ document.querySelector('#reveal').onclick=event=>{
 };
 document.querySelector('#get-key').onclick=()=>window.setup.openKeys();
 document.querySelector('#open-backup').onclick=()=>window.setup.openBackup();
+const account=document.querySelector('#open-account');
+window.setup.accountAvailable().then(available=>{account.hidden=!available;});
+account.onclick=()=>window.setup.openAccount();
 form.onsubmit=async event=>{
   event.preventDefault();submit.disabled=true;key.disabled=true;status.textContent='正在验证账户并启动工作台…';
   try{const result=await window.setup.save(key.value);status.textContent=result.message||'';if(result.ok)key.value='';}

@@ -1,3 +1,4 @@
+const {runtimePaths}=require('./platform-runtime.cjs');
 const {app,BrowserWindow,ipcMain,shell,safeStorage,dialog}=require('electron');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -13,16 +14,32 @@ const {readHostState,inspectHost,stopInstalledHost,restartRuntime}=require('./in
 const {createHostMonitor,createEventLog,hostStartupPending}=require('./host-recovery.cjs');
 
 const payload=process.env.QX_PAYLOAD_ROOT||path.join(process.resourcesPath,'workbench');
-const anchor=process.env.QX_INSTALL_DATA||path.join(app.getPath('appData'),'QunxingHarness');
+const installAnchor=process.env.QX_INSTALL_DATA||path.join(app.getPath('appData'),'QunxingHarness');
+const {openProfiles}=require('./personal-profiles.cjs');
+let profiles;
+try{profiles=openProfiles(installAnchor);}
+catch{app.whenReady().then(()=>{dialog.showErrorBox('工作区索引未能读取','请保留原资料和个人工作区索引，检查磁盘后重新打开。');app.quit();});}
+if(profiles)startDesktop();
+function startDesktop(){
+const active=profiles.active();
+const anchor=active?.root||installAnchor;
 let data=anchor,selectionError=null;
 try{const selection=resolveDataLocation(anchor);assertRestoreReviewed(selection.data);data=selection.data;}
 catch(error){selectionError=error.code||'LOCATION_RECORD_INVALID';}
 fs.mkdirSync(path.join(data,'.local'),{recursive:true});
 app.setName('庭序 律师 AI');
-// Encryption uses Electron's profile key; UI and background must share this path.
+// Each profile keeps its own Electron key provider, browser data and BYOK.
+fs.mkdirSync(path.join(data,'.local','desktop-data'),{recursive:true});
 app.setPath('userData',path.join(data,'.local','desktop-data'));
+app.setPath('sessionData',path.join(data,'.local','desktop-data'));
+global.qxInstalledUserData=true;
 process.env.QX_WORKBENCH_ROOT=data;
-process.env.QX_INSTALL_DATA=anchor;
+process.env.QX_INSTALL_DATA=installAnchor;
+if(profiles){
+  const scope=profiles.scope('');
+  process.env.QX_PROFILE_ID=scope.profileId;
+  process.env.QX_CONTEXT_GENERATION=String(scope.contextGeneration);
+}
 process.env.QX_DESKTOP_DATA=path.join(data,'.local','desktop-data');
 const store=createModelCredentialStore({dataParent:path.join(data,'.local','desktop-data'),safeStorage});
 let setupWindow,starting=false,mainLoaded=false,quitting=false,connection,desktopLease,backupController,backupWindow;
@@ -66,13 +83,13 @@ async function ensureHost(manual=false){
         startupState('starting');spawned=true;
         const result=await store.withSecret(secret=>{
           if(maintenance||selectionError)throw Object.assign(Error('Maintenance active'),{code:'BACKUP_MAINTENANCE_REQUIRED'});
-          const child=spawn(path.join(payload,'runtime/node.exe'),[path.join(payload,'desktop-runner/installed-host.cjs')],{
+          const child=spawn(runtimePaths(payload).node,[path.join(payload,'desktop-runner/installed-host.cjs')],{
             detached:true,stdio:'ignore',windowsHide:true,
             env:{...process.env,QX_PAYLOAD_ROOT:payload,QX_INSTALL_DATA:data,DEEPSEEK_API_KEY:secret}});
           child.unref();child.once('error',error=>{failed=true;log('launcher_spawn_error',{errorName:error.name,errorCode:error.code})});
           child.once('exit',(code,signal)=>{failed=true;log('launcher_observed_exit',{code,signal})});
         });
-        if(result.status!=='saved')throw Error('Windows 暂时无法读取加密配置，请重新填写 API Key。');
+        if(result.status!=='saved')throw Error('系统暂时无法读取加密配置，请重新填写 API Key。');
       }
     }
     startupState('connecting');
@@ -161,6 +178,8 @@ else{
   global.qxOpenBackup=()=>backupWindow?.show();
   app.on('second-instance',()=>{if(maintenance||backupWindow?.isOpen())backupWindow?.show();else if(setupWindow){setupWindow.show();setupWindow.focus()}});
   ipcMain.handle('qx:setup-keys',event=>{if(owns(event))void shell.openExternal('https://platform.deepseek.com/api_keys')});
+  ipcMain.handle('qx:setup-account-ready',event=>owns(event)&&Boolean(global.qxAccount));
+  ipcMain.handle('qx:setup-account',event=>{if(owns(event))void global.qxAccount?.show()});
   ipcMain.handle('qx:setup-backup',event=>{if(owns(event))backupWindow?.show();});
   ipcMain.handle('qx:setup-save',async(event,key)=>{
     if(!owns(event)||starting||maintenance||selectionError||backupController?.isBusy())return {ok:false,message:'正在维护或处理其他操作，请稍候。'};
@@ -168,20 +187,21 @@ else{
     try{
       const checked=await validateKey(key);if(!checked.ok)return checked;
       const result=await store.save(key);
-      if(result.status!=='saved')return {ok:false,message:'Windows 未能加密保存密钥，请检查当前账户权限后重试。'};
+      if(result.status!=='saved')return {ok:false,message:'系统未能加密保存密钥，请检查当前账户权限后重试。'};
       await stopInstalledHost(data);
       await enter();return {ok:true};
     }catch{return {ok:false,message:'密钥已保存，但工作台启动未完成。请重新打开；如仍失败，查看资料目录中的 .local/host-events.jsonl。'};}
     finally{starting=false;}
   });
   app.whenReady().then(async()=>{
-    try{desktopLease=await claimLauncher(path.join(anchor,'.local','desktop-instance'));}
+    try{desktopLease=await claimLauncher(path.join(installAnchor,'.local','desktop-instance'));}
     catch{app.quit();return;}
+    if(!openProfiles(installAnchor).isCurrentScope(profiles.scope(''))){app.relaunch();app.quit();return;}
     const setMaintenance=value=>{
       maintenance=value;
       for(const win of BrowserWindow.getAllWindows()){
         if(win.isDestroyed()||win===backupWindow?.getWindow())continue;
-        win.setEnabled(!value);if(value)win.hide();
+        win.setEnabled(!value);if(value)win.hide();else win.show();
       }
     };
     backupController=createBackupController({anchor,data,payload,selectionError,
@@ -204,15 +224,34 @@ else{
         for(const win of BrowserWindow.getAllWindows())if(!win.isDestroyed()){win.setEnabled(true);win.show();}
       },
     });
+    if(!selectionError){
+      const {installPersonalAccount}=require('./personal-auth.cjs');
+      let accountHandoffPaused=false;
+      global.qxAccount=installPersonalAccount({app,dialog,profiles,safeStorage,data,
+        stop:async()=>{
+          if(starting||quitting||maintenance||backupController.isBusy())throw Error('PROFILE_SWITCH_BUSY');
+          accountHandoffPaused=true;setMaintenance(true);
+          try{await stopInstalledHost(data,{confirmedTree:true});}
+          catch(error){accountHandoffPaused=false;setMaintenance(false);throw error;}
+        },
+        restart:()=>{relaunching=true;app.relaunch();app.quit();},
+        recover:()=>{if(accountHandoffPaused&&!relaunching){accountHandoffPaused=false;setMaintenance(false);}},
+      });
+    }
     global.qxBackupBusy=()=>backupController.isBusy()&&!relaunching;
     if(selectionError){backupWindow.show();return;}
     // Updating is optional: failure to initialize it must never block the existing workbench.
     if(app.isPackaged){
       try{
-        const {StrictNsisUpdater,validateFeed}=require('./update-download.cjs');
-        const {createUpdateController,createInstallHandoff}=require('./updates.cjs');
+        const {createInstallHandoff}=require('./updates.cjs');
+        const isMac=process.platform==='darwin';
+        const createUpdateController=isMac?require('./mac-updates.cjs').createMacUpdateController:require('./updates.cjs').createUpdateController;
         const config=require('./update-config.json');
-        const updater=new StrictNsisUpdater(validateFeed(config.feed));
+        let updater;
+        if(!isMac){
+          const {StrictNsisUpdater,validateFeed}=require('./update-download.cjs');
+          updater=new StrictNsisUpdater(validateFeed(config.feed));
+        }
         const handoff=createInstallHandoff({isStarting:()=>starting||maintenance||backupController.isBusy(),setStarting:value=>{starting=value},
           stop:()=>stopInstalledHost(data),restore:enter});
         global.qxUpdates=createUpdateController({updater,version:app.getVersion(),publicKey:config.publicKey,
@@ -237,4 +276,5 @@ else{
       }finally{starting=false;void connection.tick()}
     }else showSetup();
   }).catch(()=>{dialog.showErrorBox('工作台暂未启动','无法初始化本机配置，请检查用户目录权限。');app.quit()});
+}
 }

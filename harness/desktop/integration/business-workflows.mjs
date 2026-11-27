@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync,writeFileSync,renameSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 
@@ -24,6 +24,12 @@ export class WorkflowStore{
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
   write(id,state){
+    // A persisted business workflow keeps the identity of its original runtime.
+    // Opening a historical result in a later generation must not replay it.
+    const profileId=process.env.QX_PROFILE_ID, generation=Number(process.env.QX_CONTEXT_GENERATION);
+    if(!state.runScope && profileId && Number.isSafeInteger(generation) && generation>=0){
+      state={...state,runScope:{runId:randomUUID(),profileId,contextGeneration:generation,sessionId:id}};
+    }
     const file=join(this.directory,identifier(id)+'.json'),temporary=file+'.tmp';
     writeFileSync(temporary,JSON.stringify(state));renameSync(temporary,file);return state;
   }

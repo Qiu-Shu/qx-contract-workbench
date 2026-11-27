@@ -1,3 +1,4 @@
+const {runtimePaths}=require('./platform-runtime.cjs');
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const locations=require('./data-location.cjs'),runtime=require('./backup-runtime.cjs');
 function fail(code){throw Object.assign(Error(code),{code});}
@@ -18,7 +19,7 @@ function createBackupController(options){
  async function state(){return {data,previousData:previous(),maintenance,stopped,busy,engineReady:invoke.engineReady(),selected:{...selected},review,prepared,credentialStatus:await options.credentialStatus(),error,message,lastResult};}
  const target=kind=>{if(!selected[kind])fail('BACKUP_PATH_REQUIRED');const parent=locations.normalized(selected[kind]);if(!fs.statSync(parent).isDirectory())fail('BACKUP_INVALID_PATH');return parent;};
  const newFolder=(kind,name)=>path.join(target(kind),name+'-'+new Date().toISOString().slice(0,10)+'-'+randomUUID().slice(0,8));
- const configuration=()=>({data,python:path.join(payload,'runtime/python/python.exe'),restic:runtime.enginePath(anchor),pgTools:runtime.findPgTools(data,payload)});
+ const configuration=()=>({data,python:runtimePaths(payload).python,restic:runtime.enginePath(anchor),pgTools:runtime.findPgTools(data,payload)});
  async function perform(operation){
   if(busy)return {ok:false};busy=true;error='';message='';
   try{await operation();return {ok:true};}

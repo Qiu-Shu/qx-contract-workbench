@@ -36,6 +36,8 @@ async function hostProcessAlive(record){
     const info=JSON.parse(stdout);
     if(!info.ExecutablePath||!info.CommandLine)return true;
     const args=Array.from(info.CommandLine.matchAll(/"([^"]*)"|(\S+)/g),match=>match[1]??match[2]);
+    if(path.basename(info.ExecutablePath).toLowerCase()==='python.exe')
+      return args[1]==='-u' && args[2]?.replaceAll('\\\\','/').endsWith('/bridge/host_job.py');
     return path.basename(info.ExecutablePath).toLowerCase()==='node.exe'&&
       args[1]?.replaceAll('\\','/').toLowerCase().endsWith('/@deepseek-ai/dsh/lib/bin.js')&&
       JSON.stringify(args.slice(2))===JSON.stringify(['web','--no-open','--host','127.0.0.1','--port',String(port)]);
@@ -45,9 +47,11 @@ function readHostRecord(data){try{return JSON.parse(fs.readFileSync(path.join(da
 function readHostState(data){try{return JSON.parse(fs.readFileSync(path.join(data,'.local/host-state.json'),'utf8'))}catch{return null}}
 function hostPipe(data){
   let canonical=path.resolve(data);try{canonical=fs.realpathSync.native(canonical)}catch{}
+  if(process.platform!=='win32')return path.join(require('node:os').tmpdir(),'qx-'+createHash('sha256').update(canonical).digest('hex').slice(0,24)+'.sock');
   return '\\\\.\\pipe\\qx-host-'+createHash('sha256').update(canonical.toLowerCase()).digest('hex').slice(0,24);
 }
 function hostPipes(data){
+  if(process.platform!=='win32')return [hostPipe(data)];
   const legacy='\\\\.\\pipe\\qx-host-'+createHash('sha256').update(data.toLowerCase()).digest('hex').slice(0,24);
   return [...new Set([hostPipe(data),legacy])];
 }
@@ -104,9 +108,30 @@ async function stopRuntime(runtime,data){
   }
   throw Error('Background stop timed out');
 }
-async function stopInstalledHost(data){
+// The launcher holds the workspace lease whenever it creates/retires this record.
+function confirmedJob(data,retire=false){
+  const local=path.join(data,'.local'),file=path.join(local,'host-job.json');
+  let descriptor;
+  try{descriptor=JSON.parse(fs.readFileSync(file,'utf8'));}
+  catch(error){if(error.code==='ENOENT')return true;return false;}
+  if(!descriptor || !/^[0-9a-f-]{36}$/.test(descriptor.id)||!Number.isInteger(descriptor.wrapperPid))return false;
+  const receipt=path.join(local,'host-job-'+descriptor.id+'.json');
+  try{
+    const result=JSON.parse(fs.readFileSync(receipt,'utf8'));
+    if(result.schema!==1||result.wrapperPid!==descriptor.wrapperPid||result.treeEmpty!==true||!Number.isInteger(result.hostPid))return false;
+    if(retire){fs.unlinkSync(file);fs.unlinkSync(receipt);}
+    return true;
+  }catch{return false;}
+}
+async function stopInstalledHost(data,{confirmedTree=false}={}){
   const runtime=await readControl(data);
+  if(runtime && confirmedTree && !readHostState(data)?.shutdownReceiptRequired)throw Error('请重新打开新版后再切换工作区。');
   if(runtime)await stopRuntime(runtime,data);
   if(await hostProcessAlive(readHostRecord(data))||await launcherOwnsPipe(data))throw Error('Background control unavailable');
+  const state=readHostState(data);
+  if(confirmedTree && (!confirmedJob(data) || (!state && readHostRecord(data))))throw Error('缺少完整的后台停机回执，未切换工作区。');
+  if(confirmedTree && (runtime || state?.shutdownReceiptRequired) &&
+    (state?.phase!=='stopped'||state.shutdownConfirmed!==true||(runtime && state.launcherPid!==runtime.launcherPid)))
+    throw Error('后台子进程尚未确认全部停止，未切换工作区。');
 }
-module.exports={assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,readControl,restartRuntime,stopRuntime,stopInstalledHost};
+module.exports={confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,readControl,restartRuntime,stopRuntime,stopInstalledHost};

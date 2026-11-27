@@ -10,7 +10,7 @@ const root=resolve(process.env.QX_WORKBENCH_ROOT||resolve(__dirname,'..'));
 const userData=resolve(process.env.QX_DESKTOP_DATA||join(root,'.local','desktop-data'));
 mkdirSync(userData,{recursive:true});
 app.setName('庭序 律师 AI');
-app.setPath('userData',userData);
+if(!global.qxInstalledUserData)app.setPath('userData',userData);
 const runtimePath=join(root,'.local','runtime.json');
 function runtimeUrl(){
   let value=process.env.QX_HARNESS_URL;
@@ -89,6 +89,15 @@ const clipboardScript=[
   'ConvertTo-Json -InputObject $paths -Compress',
 ].join('\n');
 function clipboardFiles(){
+  if(process.platform==='darwin'){
+    const script="ObjC.import('AppKit'); const rows=$.NSPasteboard.generalPasteboard.pasteboardItems; const out=[]; for(let i=0;i<rows.count;i++){const url=ObjC.unwrap(rows.objectAtIndex(i).stringForType('public.file-url')); if(typeof url==='string')out.push(url);} JSON.stringify(out);";
+    return new Promise((resolve,reject)=>execFile('/usr/bin/osascript',['-l','JavaScript','-e',script],
+      {timeout:8000,maxBuffer:8*1024*1024},(error,output)=>{
+        if(error)return reject(Error('暂时无法读取复制的文件，请直接拖入。'));
+        try{resolve(JSON.parse(output).map(value=>require('node:url').fileURLToPath(value)));}
+        catch{reject(Error('暂时无法识别复制的文件，请直接拖入。'));}
+      }));
+  }
   // This function has no timer or startup caller; only a real paste invokes it.
   return new Promise((resolve,reject)=>execFile('powershell.exe',
     ['-NoProfile','-NonInteractive','-STA','-Command',clipboardScript],
@@ -161,6 +170,7 @@ async function createWindow(){
   ownSession.setPermissionRequestHandler((wc,permission,callback,details)=>callback(wc===window.webContents&&details.isMainFrame&&new URL(details.requestingUrl).origin===origin&&permission==='clipboard-sanitized-write'));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'工作台',submenu:[{label:'手机微信',click:showWechat},
+      ...(global.qxAccount?[{label:'个人账号',click:()=>void global.qxAccount.show()}]:[]),
       ...(global.qxOpenApiSettings?[{label:'API 设置',click:()=>global.qxOpenApiSettings()}]:[]),
       ...(global.qxOpenBackup?[{label:'备份与恢复',click:()=>global.qxOpenBackup()}]:[]),
       {label:'打开材料文件夹',click:()=>void shell.openPath(join(root,'workspace'))},

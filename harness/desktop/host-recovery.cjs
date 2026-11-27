@@ -73,7 +73,7 @@ const exitReasons=new Set(['clean-exit','abnormal-exit','killed','crashed','oom'
 const errorCodes=new Set(['ENOENT','EACCES','EPERM','EADDRINUSE','ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOSPC',
   'HOST_EXITED','SERVICE_UNAVAILABLE','STARTUP_TIMEOUT','PAGE_LOAD_FAILED','BACKUP_MAINTENANCE_REQUIRED']);
 const phases=new Set(['checking','connecting','starting','opening','failed','initialized','unchanged','connected','ready',
-  'recovering','disconnected','stopping','stopped','running','idle']);
+  'recovering','disconnected','stopping','stopped','running','idle','page-ready','page-empty','page-loading','load-timeout']);
 
 function diagnosticReport(data,appVersion){
   const events=[];
