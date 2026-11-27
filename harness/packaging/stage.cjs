@@ -20,9 +20,19 @@ async function download(url,file,sha){
     if(!url)throw Error('Place the pinned local installer in QX_RELEASE_CACHE: '+path.basename(file));
     const temp=fs.mkdtempSync(path.join(path.dirname(file),'.download-')),partial=path.join(temp,'artifact');
     try{
-      const response=await fetch(url,{signal:AbortSignal.timeout(900000)});
-      if(!response.ok)throw Error('Download failed: '+response.status);
-      await pipeline(response.body,fs.createWriteStream(partial,{flags:'wx'}));
+      let response;
+      try{response=await fetch(url,{signal:AbortSignal.timeout(900000)})}
+      catch(error){
+        if(process.platform!=='win32'||!['UND_ERR_CONNECT_TIMEOUT','ENETUNREACH','EHOSTUNREACH'].includes(error.cause?.code))throw error;
+        // Windows' configured network route can reach release storage when a direct Node socket cannot.
+        execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+          "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri $env:QX_BUILD_INPUT_URL -OutFile $env:QX_BUILD_INPUT_FILE -TimeoutSec 900"],
+          {env:{...process.env,QX_BUILD_INPUT_URL:url,QX_BUILD_INPUT_FILE:partial},windowsHide:true,timeout:910000,stdio:'pipe'});
+      }
+      if(response){
+        if(!response.ok)throw Error('Download failed: '+response.status);
+        await pipeline(response.body,fs.createWriteStream(partial,{flags:'wx'}));
+      }
       if(await digest(partial)!==sha)throw Error('Download checksum mismatch: '+path.basename(file));
       if(!fs.existsSync(file))fs.renameSync(partial,file);
     }finally{fs.rmSync(temp,{recursive:true,force:true})}
