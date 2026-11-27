@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const {createHash} = require('node:crypto');
 const {hash} = require('./incremental-package.cjs');
 
 function inside(root, relative) {
@@ -29,7 +30,9 @@ function verifyPatchInputs(patches, modules) {
   for (const patch of patches) {
     const directory = inside(modules,patch.package);
     const pkg = JSON.parse(fs.readFileSync(path.join(directory,'package.json'),'utf8'));
-    if (pkg.name !== patch.package || pkg.version !== patch.version || !fs.statSync(inside(directory,patch.path),{throwIfNoEntry:false})?.isFile())
+    const file = inside(directory,patch.path);
+    const inputSha256 = fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
+    if (pkg.name !== patch.package || pkg.version !== patch.version || inputSha256 !== patch.inputSha256)
       throw Error('Unexpected runtime patch input: '+patch.package+'/'+patch.path);
   }
 }

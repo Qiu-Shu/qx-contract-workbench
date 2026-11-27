@@ -24,6 +24,11 @@
       "file": "resources/workbench/runtime/node.exe",
       "sha256": "d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5",
       "license": "resources/workbench/runtime/LICENSE.node.txt",
+      "licenseArtifact": {
+        "url": "https://raw.githubusercontent.com/nodejs/node/v24.22.1/LICENSE",
+        "cache": "node-v24.22.1-LICENSE",
+        "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace"
+      },
       "url": "https://nodejs.org/dist/v24.22.1/win-x64/node.exe",
       "cache": "node-v24.22.1-win-x64.exe",
       "required": []
@@ -98,17 +103,20 @@
     {
       "package": "@deepseek-ai/dsh-mcp-client",
       "version": "0.2.2-alpha.2",
-      "path": "lib/index.js"
+      "path": "lib/index.js",
+      "inputSha256": "64dfc9127a47d9d453d72022b47d3b8d8a5c82cad756ac1114b09faf1a956120"
     },
     {
       "package": "@deepseek-ai/dsh-otel",
       "version": "0.2.2-alpha.2",
-      "path": "lib/index.js"
+      "path": "lib/index.js",
+      "inputSha256": "0728ddddf76c16193fc92a76d67863d4c0879e1d369e4b6ec4ded78efde53c70"
     },
     {
       "package": "@deepseek-ai/dsh-otel",
       "version": "0.2.2-alpha.2",
-      "path": "lib/reporters.js"
+      "path": "lib/reporters.js",
+      "inputSha256": null
     }
   ]
 }

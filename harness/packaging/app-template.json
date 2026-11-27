@@ -1,12 +1,12 @@
 {
   "name": "qunxing-harness-desktop",
-  "version": "0.2.20",
+  "version": "0.2.21",
   "private": true,
   "productName": "庭序 律师 AI",
   "description": "庭序 律师 AI",
   "author": "庭序 律师 AI项目",
   "main": "installed.cjs",
   "dependencies": {
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.12"
   }
 }

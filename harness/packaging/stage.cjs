@@ -7,10 +7,26 @@ const {pipeline}=require('node:stream/promises');
 const {execFileSync}=require('node:child_process');
 const {load,sevenZip}=require('./toolchain.cjs');
 const lock=require('./bootstrap.lock.json');
+const runtime=require('./runtime-manifest.json');
+const {verifyRuntimeManifest,verifyPatchInputs}=require('./verify-runtime-manifest.cjs');
+const upstreamInputs=runtime.components.filter(c=>c.source==='upstream-artifact').flatMap(c=>[
+  {file:c.file,url:c.url,cache:c.cache,sha256:c.sha256},
+  {file:c.license,...c.licenseArtifact},
+]);
 const root=path.resolve(__dirname,'..');
 const digest=file=>new Promise((resolve,reject)=>{const hash=crypto.createHash('sha256');fs.createReadStream(file).on('data',chunk=>hash.update(chunk)).on('error',reject).on('end',()=>resolve(hash.digest('hex')));});
 async function download(url,file,sha){
-  if(!fs.existsSync(file)){const response=await fetch(url,{signal:AbortSignal.timeout(600000)});if(!response.ok)throw Error('Download failed: '+response.status);await pipeline(response.body,fs.createWriteStream(file,{flags:'wx'}));}
+  if(!fs.existsSync(file)){
+    if(!url)throw Error('Place the pinned local installer in QX_RELEASE_CACHE: '+path.basename(file));
+    const temp=fs.mkdtempSync(path.join(path.dirname(file),'.download-')),partial=path.join(temp,'artifact');
+    try{
+      const response=await fetch(url,{signal:AbortSignal.timeout(900000)});
+      if(!response.ok)throw Error('Download failed: '+response.status);
+      await pipeline(response.body,fs.createWriteStream(partial,{flags:'wx'}));
+      if(await digest(partial)!==sha)throw Error('Download checksum mismatch: '+path.basename(file));
+      if(!fs.existsSync(file))fs.renameSync(partial,file);
+    }finally{fs.rmSync(temp,{recursive:true,force:true})}
+  }
   if(await digest(file)!==sha)throw Error('Bootstrap checksum mismatch: '+path.basename(file));
 }
 const excluded=name=>['node_modules','.git','.local','__pycache__','tests'].includes(name)||/\.(test\.(?:mjs|cjs|js)|pyc|pyo|log)$/.test(name);
@@ -37,7 +53,7 @@ function copyDesktopRunners(sourceRoot,payload,manifest){
   fs.mkdirSync(runner,{recursive:true});
   for(const name of ['case-memory-runtime.cjs','host-recovery.cjs','installed-host.cjs','installed-migrations.cjs',
     'installed-runtime.cjs','installed-stop.cjs','directory-lease.cjs','stop-installed.cjs','backup-preparation.cjs','local-backup.cjs',
-    'restore-activation.cjs','restore-pending.cjs','data-location.cjs'])
+    'restore-activation.cjs','restore-pending.cjs','data-location.cjs','personal-profiles.cjs','platform-runtime.cjs'])
     copySource(path.join(sourceRoot,'desktop',name),path.join(runner,name),'resources/workbench/desktop-runner/'+name,manifest);
 }
 function copyDesktopApp(sourceRoot,app,manifest){
@@ -47,7 +63,7 @@ function copyDesktopApp(sourceRoot,app,manifest){
     .filter(entry=>entry.isFile()&&fs.existsSync(path.join(desktop,entry.name))).map(entry=>entry.name));
   // The immutable bootstrap predates these files; enumerating that app alone would omit them.
   for(const name of ['directory-lease.cjs','backup.html','backup.css','backup.js','backup-preload.cjs','backup-controller.cjs',
-    'backup-window.cjs','backup-runtime.cjs','data-location.cjs'])names.add(name);
+    'backup-window.cjs','backup-runtime.cjs','data-location.cjs','personal-profiles.cjs','personal-auth.cjs','personal-session-storage.cjs','platform-runtime.cjs'])names.add(name);
   for(const name of names){
     const source=path.join(desktop,name),stat=fs.lstatSync(source);
     if(stat.isSymbolicLink()||!stat.isFile())throw Error('Desktop app source must be a regular file: '+name);
@@ -101,33 +117,35 @@ function stageBrandHeadings(base,payload,productName){
   });
 }
 async function main(){
-  if(process.platform!=='win32')throw Error('Windows x64 release staging requires Windows');
+  await verifyRuntimeManifest(runtime,{os:process.platform,arch:process.arch});
   if(!process.argv[2])throw Error('Usage: node stage.cjs <new-stage-directory> [verified-0.2.14-installer]');
   const stage=path.resolve(process.argv[2]);
   if(process.argv[3]==='--refresh'){await refresh(stage);return;}
   if(fs.existsSync(stage))throw Error('Use a new stage directory; existing files are never deleted');
   fs.mkdirSync(stage,{recursive:true});
-  const installer=process.argv[3]?path.resolve(process.argv[3]):path.join(stage,'bootstrap.exe');
+  const cache=path.resolve(process.env.QX_RELEASE_CACHE||path.join(stage,'downloads'));fs.mkdirSync(cache,{recursive:true});
+  const installer=process.argv[3]?path.resolve(process.argv[3]):path.join(cache,path.basename(new URL(lock.url).pathname));
   await download(lock.url,installer,lock.sha256);
-  const archiveTool=path.join(stage,'7zip.exe');await download(lock.sevenZip.url,archiveTool,lock.sevenZip.sha256);
+  const archiveTool=path.join(cache,path.basename(new URL(lock.sevenZip.url).pathname));await download(lock.sevenZip.url,archiveTool,lock.sevenZip.sha256);
   const tools=path.join(stage,'extractor');
   execFileSync(await sevenZip(),['x',archiveTool,'-o'+tools,'-y','7z.exe','7z.dll'],{windowsHide:true,stdio:'pipe'});
   const seven=path.join(tools,'7z.exe'),container=path.join(stage,'container'),base=path.join(stage,'base');
   execFileSync(seven,['x',installer,'-o'+container,'-y','$PLUGINSDIR/app-64.7z'],{windowsHide:true,stdio:'pipe'});
   execFileSync(seven,['x',path.join(container,'$PLUGINSDIR/app-64.7z'),'-o'+base,'-y','-bso0','-bsp0'],{windowsHide:true,stdio:'pipe'});
-  const candidate=path.join(stage,'win-unpacked');fs.cpSync(base,candidate,{recursive:true});
+  const upstream=new Set(upstreamInputs.map(c=>path.join(base,c.file)));
+  const candidate=path.join(stage,'win-unpacked');fs.cpSync(base,candidate,{recursive:true,filter:source=>!upstream.has(source)});
   await refresh(stage);
 }
 async function refresh(stage){
   const base=path.join(stage,'base'),candidate=path.join(stage,'win-unpacked');
-  if(!fs.existsSync(path.join(base,'resources/app.asar'))||!fs.existsSync(path.join(candidate,'resources/workbench/runtime/node.exe')))throw Error('Not a release stage');
+  if(!fs.existsSync(path.join(base,'resources/app.asar'))||!fs.existsSync(path.join(candidate,'resources/workbench/runtime')))throw Error('Not a release stage');
   await require('./verify-stage.cjs').verifyBase(stage);
   for(const item of lock.upgradeBases||[]){
     if(!/^\d+\.\d+\.\d+$/.test(item.version))throw Error('Invalid upgrade baseline');
     const destination=path.join(stage,'upgrade-bases',item.version);
     if(!fs.existsSync(destination)){
       const cache=path.resolve(process.env.QX_RELEASE_CACHE||path.join(stage,'downloads'));fs.mkdirSync(cache,{recursive:true});
-      const installer=path.join(cache,path.basename(new URL(item.url).pathname));
+      const installer=path.join(cache,item.localArtifact||path.basename(new URL(item.url).pathname));
       await download(item.url,installer,item.sha256);
       const seven=path.join(stage,'extractor/7z.exe'),container=path.join(stage,'upgrade-containers',item.version);
       execFileSync(seven,['x',installer,'-o'+container,'-y','$PLUGINSDIR/app-64.7z'],{windowsHide:true,stdio:'pipe'});
@@ -135,38 +153,66 @@ async function refresh(stage){
     }
   }
   await require('./verify-stage.cjs').verifyUpgradeBases(stage);
-  const payload=path.join(candidate,'resources/workbench'),app=path.join(stage,'app'),asar=load('@electron/asar');
-  asar.extractAll(path.join(base,'resources/app.asar'),app);
-  const manifest=[];
-  for(const folder of ['bridge','plugins','legacy','workspace-seed'])overlay(path.join(root,folder),path.join(payload,folder),manifest,'resources/workbench/'+folder);
-  copyMediaRegistry(path.join(root,'sources/media-source-registry.json'),payload,manifest);
-  overlay(path.join(__dirname,'payload-config'),path.join(payload,'config'),manifest,'resources/workbench/config');
-  copyBackupConfiguration(root,payload,manifest);
-  overlay(path.join(__dirname,'runtime-overrides'),path.join(payload,'node_modules'),manifest,'resources/workbench/node_modules');
-  const skillLabels=copySkillLabels(path.join(root,'config/skill-labels.zh-CN.json'),payload,manifest);
-  const brandHeadings=stageBrandHeadings(path.join(base,'resources/workbench'),payload,require('./app-template.json').productName);
-  const toolLabels=require('../scripts/tool-labels.cjs').stageToolLabels(root,payload,manifest);
-  for(const name of ['component-install.py','python-tool.py'])copySource(path.join(__dirname,name),path.join(payload,name),'resources/workbench/'+name,manifest);
-  copyContentWatchAssets(payload,manifest);
-  copyDesktopRunners(root,payload,manifest);
-  copyDesktopApp(root,app,manifest);
-  copySource(path.join(__dirname,'app-template.json'),path.join(app,'package.json'),'app.asar/package.json',manifest);
-  for(const target of ['desktop/integration','node_modules/@qunxing/desktop-session'])overlay(path.join(root,'desktop/integration'),path.join(payload,target),manifest,'resources/workbench/'+target);
-  // The initialization identifier is generated from source, never hashed into itself.
-  const previousId=manifest.findIndex(item=>item.target==='resources/workbench/config/initialization.json');
-  if(previousId>=0)manifest.splice(previousId,1);
-  const fingerprint=crypto.createHash('sha256').update(JSON.stringify(manifest)).update(fs.readFileSync(path.join(app,'package.json'))).digest('hex');
-  fs.writeFileSync(path.join(payload,'config/initialization.json'),JSON.stringify({schema:1,id:fingerprint})+'\n');
-  await asar.createPackage(app,path.join(candidate,'resources/app.asar'));
-  const generated=[
-    skillLabels,
-    ...brandHeadings,
-    toolLabels,
-    {target:'resources/workbench/config/initialization.json',sha256:await digest(path.join(payload,'config/initialization.json'))},
-    {target:'resources/app.asar',sha256:await digest(path.join(candidate,'resources/app.asar'))},
-  ];
-  fs.writeFileSync(path.join(stage,'source-manifest.json'),JSON.stringify({version:require('./app-template.json').version,bootstrap:lock,files:manifest,generated},null,2)+'\n');
-  console.log(JSON.stringify({stage,base,candidate,sourceFiles:manifest.length}));
+  const payload=path.join(candidate,'resources/workbench'),asar=load('@electron/asar');
+  const cache=path.resolve(process.env.QX_RELEASE_CACHE||path.join(stage,'downloads'));fs.mkdirSync(cache,{recursive:true});
+  const upstream=[];
+  // A previous signed build may have replaced the Electron executable in this staging tree.
+  fs.copyFileSync(path.join(base,'QunxingWorkbench.exe'),path.join(candidate,'QunxingWorkbench.exe'));
+  for(const component of upstreamInputs){
+    const file=path.join(cache,component.cache);
+    await download(component.url,file,component.sha256);
+    fs.copyFileSync(file,path.join(candidate,component.file));
+    upstream.push({target:component.file,sha256:component.sha256});
+  }
+  await verifyRuntimeManifest(runtime,{os:process.platform,arch:process.arch},candidate);
+  // Each refresh starts with a clean ASAR tree. A prior cloud build may contain optional auth assets.
+  const app=fs.mkdtempSync(path.join(stage,'app-input-'));
+  try {
+    asar.extractAll(path.join(base,'resources/app.asar'),app);
+    await require('./stage-updater.cjs').stageUpdater(app,cache,download);
+    const manifest=[];
+    for(const folder of ['bridge','plugins','legacy','workspace-seed'])overlay(path.join(root,folder),path.join(payload,folder),manifest,'resources/workbench/'+folder);
+    copyMediaRegistry(path.join(root,'sources/media-source-registry.json'),payload,manifest);
+    overlay(path.join(__dirname,'payload-config'),path.join(payload,'config'),manifest,'resources/workbench/config');
+    copyBackupConfiguration(root,payload,manifest);
+    verifyPatchInputs(runtime.patches,path.join(base,'resources/workbench/node_modules'));
+    for(const patch of runtime.patches){
+      const relative=patch.package+'/'+patch.path;
+      copySource(path.join(__dirname,'runtime-overrides',relative),path.join(payload,'node_modules',relative),'resources/workbench/node_modules/'+relative,manifest);
+    }
+    const skillLabels=copySkillLabels(path.join(root,'config/skill-labels.zh-CN.json'),payload,manifest);
+    const brandHeadings=stageBrandHeadings(path.join(base,'resources/workbench'),payload,require('./app-template.json').productName);
+    const toolLabels=require('../scripts/tool-labels.cjs').stageToolLabels(root,payload,manifest);
+    for(const name of ['component-install.py','python-tool.py'])copySource(path.join(__dirname,name),path.join(payload,name),'resources/workbench/'+name,manifest);
+    copyContentWatchAssets(payload,manifest);
+    copyDesktopRunners(root,payload,manifest);
+    copyDesktopApp(root,app,manifest);
+    await require('../desktop/stage-personal-auth.cjs').stagePersonalAuth(app,manifest,{origin:process.env.QX_PERSONAL_API_ORIGIN});
+    copySource(path.join(__dirname,'app-template.json'),path.join(app,'package.json'),'app.asar/package.json',manifest);
+    for(const target of ['desktop/integration','node_modules/@qunxing/desktop-session'])overlay(path.join(root,'desktop/integration'),path.join(payload,target),manifest,'resources/workbench/'+target);
+    // The initialization identifier is generated from source, never hashed into itself.
+    const previousId=manifest.findIndex(item=>item.target==='resources/workbench/config/initialization.json');
+    if(previousId>=0)manifest.splice(previousId,1);
+    const fingerprint=crypto.createHash('sha256').update(JSON.stringify(manifest)).update(fs.readFileSync(path.join(app,'package.json'))).digest('hex');
+    fs.writeFileSync(path.join(payload,'config/initialization.json'),JSON.stringify({schema:1,id:fingerprint})+'\n');
+    await asar.createPackage(app,path.join(candidate,'resources/app.asar'));
+    require('./stage-updater.cjs').verifyPackagedUpdater(path.join(candidate,'resources/app.asar'));
+    fs.mkdirSync(path.join(stage,'app'),{recursive:true});
+    fs.copyFileSync(path.join(app,'package.json'),path.join(stage,'app/package.json'));
+    const generated=[
+      ...upstream,
+      skillLabels,
+      ...brandHeadings,
+      toolLabels,
+      {target:'resources/workbench/config/initialization.json',sha256:await digest(path.join(payload,'config/initialization.json'))},
+      {target:'resources/app.asar',sha256:await digest(path.join(candidate,'resources/app.asar'))},
+    ];
+    fs.writeFileSync(path.join(stage,'source-manifest.json'),JSON.stringify({version:require('./app-template.json').version,bootstrap:lock,runtime,updater:require('./updater-artifacts.json'),files:manifest,generated},null,2)+'\n');
+    console.log(JSON.stringify({stage,base,candidate,sourceFiles:manifest.length}));
+  } finally {
+    fs.rmSync(app,{recursive:true,force:true});
+  }
+
 }
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1});
-module.exports={overlay,digest,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};
+module.exports={overlay,digest,download,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};

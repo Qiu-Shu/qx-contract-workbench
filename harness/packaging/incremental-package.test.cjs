@@ -4,6 +4,22 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 
+test('a change after baseline verification cannot enter the differential payload',async t=>{
+  const {inventory,prepareIncrementalPackage}=require('./incremental-package.cjs');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'qx-verified-delta-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const oldDir=path.join(root,'old'),newDir=path.join(root,'new');
+  for(const [directory,value] of [[oldDir,'older'],[newDir,'candidate']]){
+    await fs.mkdir(path.join(directory,'resources'),{recursive:true});
+    await fs.writeFile(path.join(directory,'resources/app.asar'),value);
+  }
+  const verifiedOld=await inventory(oldDir),verifiedNew=await inventory(newDir);
+  await fs.writeFile(path.join(oldDir,'resources/app.asar'),'stale source');
+  const toolsDir=await require('./hdiffpatch-tools.cjs').ensureHdiffTools();
+  await assert.rejects(prepareIncrementalPackage({oldDir,newDir,verifiedOld,verifiedNew,
+    fromVersion:'0.2.20',toVersion:'0.2.21',output:path.join(root,'patch'),toolsDir}),/changed after verification/);
+});
+
 test('builds a changes-only directory patch and leaves both release trees untouched',async()=>{
   const {prepareIncrementalPackage}=require('./incremental-package.cjs');
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'qx-incremental-package-'));

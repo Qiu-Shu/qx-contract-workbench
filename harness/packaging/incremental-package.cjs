@@ -29,13 +29,13 @@ async function run(file,args){
     child.once('error',reject);child.once('close',code=>code===0?resolve():reject(Error('HDiffPatch packaging failed ('+code+'): '+log)));
   });
 }
-async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,output,toolsDir}){
+async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,output,toolsDir,verifiedOld,verifiedNew}){
   for(const version of [fromVersion,toVersion])if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('Invalid release version');
   for(const [name,digest] of Object.entries(TOOL_HASHES))if(await hash(path.join(toolsDir,name))!==digest)throw Error('HDiffPatch tool checksum mismatch');
   await fs.mkdir(output,{recursive:true});
   const patchFile=path.join(output,'changes.hdiff'),planFile=path.join(output,'plan.json');
   for(const file of [patchFile,planFile]){try{await fs.access(file);throw Error('Use a new incremental output directory')}catch(error){if(error.code!=='ENOENT')throw error}}
-  const [oldFiles,newFiles]=await Promise.all([inventory(oldDir),inventory(newDir)]);
+  const [oldFiles,newFiles]=await Promise.all([verifiedOld||inventory(oldDir),verifiedNew||inventory(newDir)]);
   const marker='resources/app.asar';
   if(!oldFiles.has(marker)||!newFiles.has(marker))throw Error('Application marker missing');
   const changes=[];let unchangedFiles=0,unchangedBytes=0;
@@ -52,6 +52,7 @@ async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,ou
       if(!exists)continue;
       const destination=path.join(target,change.path);await fs.mkdir(path.dirname(destination),{recursive:true});
       await fs.copyFile(path.join(source,change.path),destination);
+      if(await hash(destination)!==exists)throw Error('Delta input changed after verification: '+change.path);
     }
   }
   await run(path.join(toolsDir,'hdiffz.exe'),['-s-64','-c-zstd-3','-C-xxh128',oldChanges,newChanges,patchFile]);

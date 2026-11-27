@@ -1,4 +1,6 @@
-# 0.2.19 Windows 安装包
+# Windows x64 安装与候选构建
+
+当前源码生成 0.2.21 本地候选。0.2.20 是已在本机正式使用的手动安装版。保留 0.2.14～0.2.19 的固定升级路径，并加入本机 0.2.20 基线。构建时在 `QX_RELEASE_CACHE` 提供 `Qunxing-Workbench-0.2.20-Setup.exe`；其固定摘要和解包树摘要在 `bootstrap.lock.json`，该文件尚无公开下载地址。私有构建环境应从受控制品库取得同一份字节。此候选的原生验收状态见 [个人版任务记录](../docs/personal-launch/STATUS.md)。
 
 0.2.19 已发布，完成本机升级与公开下载核验，沿用原更新签名身份。[下载页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19) · [发布记录](../docs/2026-11-15-0.2.19发布.md)。
 
@@ -20,13 +22,19 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 `stage.cjs` 下载并核验 `bootstrap.lock.json` 固定的官方 0.2.14 安装包和 7-Zip。也可在第二参数提供已下载的官方安装包；仍必须通过摘要校验。它提取基线、复制候选目录，然后叠加本仓库应用代码、默认 Skill、配置和三处第三方依赖修补，生成 ASAR 与 `source-manifest.json`。新建阶段拒绝覆盖已有目录；源码更改后可用 `node packaging/stage.cjs <stage> --refresh`，随后使用新的输出目录构建。
 
-**重建边界：** 此流程重建本项目应用代码对应的发行包，第三方 Node/Python/Electron/Office/browser 依赖复用已校验官方 0.2.14 二进制。不是对全部第三方组件的源码编译；不会读取开发者安装目录或用户资料。`legacy/` 为当前运行所需旧业务模块快照，仓库根旧工程不参与本入口。
+**运行时来源。** `runtime-manifest.json` 登记当前 Windows x64 组件、必需路径、许可证和摘要。Node 24.22.1 直接使用 nodejs.org 的 Windows x64 可执行文件及同版本上游许可证，缓存名分别为 `node-v24.22.1-win-x64.exe` 和 `node-v24.22.1-LICENSE`。Electron、三套 Python 布局、Harness、Office 和浏览器依赖继续使用已固定摘要的 0.2.14 制品。三处覆盖限定上游包版本及原始文件摘要。OTel 的 reporters.js 只可添加到原先没有该文件的基线。MCP 覆盖保持工具调用兼容，两个 OTel 文件限定反馈日志传输。上游版本更换时须使用本机 MCP 与日志回归后重新核定。开发者安装目录和用户数据不属于构建输入。
+
+**更新依赖。** ASAR 内的 electron-updater 6.8.12 和 builder-util-runtime 9.7.1 从各自 npm 制品重新提取，校验 `updater-artifacts.json` 的摘要，构建时再从 ASAR 回读实际版本。开发安装使用同版本的 pnpm 锁。这个上游补丁覆盖差分下载的跨来源重定向和旧 blockmap 处理。[上游发布说明](https://github.com/electron-userland/electron-builder/releases/tag/electron-updater%406.8.12)
+
+**Python 候选。** 用 Astral 20260929 Windows x64 CPython 3.12.14 的 install_only 包（SHA-256 `28728baf30b65e263f0b25c5a85be8226e7ab0d212fbadd6a8f0f796139fa804`），配合现有文档依赖实际完成了合成 Word 模板导出回读与 PDF 打开。Windows 桌面辅助工具使用 3.14，Scrapling 有独立的 `._pth` 和原生依赖。当前发布布局继续保留三套现有环境，切换来源前须分别验证这些入口、共享包和随包许可。[上游分发说明](https://gregoryszorc.com/docs/python-build-standalone/main/running.html)
 
 构建工具固定版本在 `packaging/package-lock.json`。可通过 `QX_BUILD_MODULES` 指向已安装的构建依赖目录，`QX_BUILD_CACHE` 指定工具缓存；默认使用项目内目录。`QX_HDIFFPATCH_DIR` 如有指定也会核验摘要。历史 Python 打包入口已转发到新入口。
 
 额外升级基线记录于同一锁文件的 `upgradeBases`，暂存时按摘要下载、解包，并校验整个目录。`QX_RELEASE_CACHE` 可指向存放官方安装器的缓存目录，文件名保持发布名；复用前仍验证摘要。0.2.17 候选以原始字节归档在 v0.2.18 附件 `Qunxing-Workbench-0.2.17-baseline-archive.exe`，仅作重建基线；普通用户不要选择该文件安装。构建时为每个已固定基线生成独立差异，安装时按实际程序标记摘要选择对应计划，以兼容注册表已更新而文件事务未完成的中断恢复；路径由暂存与实际安装目录推导。
 
 ## 签名与发布
+
+内部候选允许无签名构建。正式分发构建设置 `QX_RELEASE_CHANNEL=production`、`QX_WINDOWS_CERT_SHA1`（当前 Windows 证书存储区签名证书指纹）和 `QX_UPDATE_SIGNING_KEY`，并提供 Windows SDK 的 `signtool.exe`（可用 `QX_SIGNTOOL_PATH` 指定）。制作包和差分前签署桌面 EXE，安装器由 electron-builder 签署。签名后用 Windows 验证证书状态及指纹，然后生成更新元数据。如签名构建中断，先用 `stage.cjs <stage> --refresh` 还原干净候选，再指定新输出目录。
 
 正式发布者设置 `QX_UPDATE_SIGNING_KEY` 为原更新私钥的位置，再构建或运行 `node packaging/update-release.cjs sign <output> packaging/update-notes.txt`。私钥必须匹配 `desktop/update-config.json` 公钥，不能提交或上传。未提供私钥时仅生成 `latest.unsigned.yml`，不能作为自动更新元数据发布。这里的 Ed25519 更新签名不是 Windows Authenticode 证书。
 

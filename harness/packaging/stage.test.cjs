@@ -36,7 +36,7 @@ test('runner overlay includes new backup entry points without shipping developme
   require('./stage.cjs').copyBackupConfiguration(source,payload,manifest);
   const runner=path.join(payload,'desktop-runner');
   for(const name of ['backup-preparation.cjs','local-backup.cjs','directory-lease.cjs','installed-stop.cjs','installed-runtime.cjs',
-    'restore-activation.cjs','restore-pending.cjs','data-location.cjs']){
+    'restore-activation.cjs','restore-pending.cjs','data-location.cjs','personal-profiles.cjs','platform-runtime.cjs']){
     assert.deepEqual(fs.readFileSync(path.join(runner,name)),fs.readFileSync(path.join(source,'desktop',name)));
     assert.equal(manifest.filter(item=>item.target==='resources/workbench/desktop-runner/'+name).length,1);
   }
@@ -50,7 +50,7 @@ test('desktop overlay adds maintenance files absent from the old app and records
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
   const source=path.join(temp,'source'),desktop=path.join(source,'desktop'),app=path.join(temp,'app'),manifest=[];
   fs.mkdirSync(desktop,{recursive:true});fs.mkdirSync(app);
-  const added=['directory-lease.cjs','backup.html','backup.css','backup.js','backup-preload.cjs','backup-controller.cjs','backup-window.cjs','backup-runtime.cjs','data-location.cjs'];
+  const added=['directory-lease.cjs','backup.html','backup.css','backup.js','backup-preload.cjs','backup-controller.cjs','backup-window.cjs','backup-runtime.cjs','data-location.cjs','personal-profiles.cjs','personal-auth.cjs','personal-session-storage.cjs','platform-runtime.cjs'];
   for(const name of ['main.cjs',...added])fs.writeFileSync(path.join(desktop,name),'synthetic current '+name);
   fs.writeFileSync(path.join(desktop,'backup-ui.test.cjs'),'must not ship');
   fs.writeFileSync(path.join(desktop,'check-synthetic.cjs'),'must not ship');

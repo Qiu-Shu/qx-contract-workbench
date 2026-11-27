@@ -37,6 +37,12 @@
       "url": "https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.19/Qunxing-Workbench-0.2.19-Setup.exe",
       "sha256": "02ee7592e5107364197633bcf971b1815472ec5a750d1c0537fc62f56e251b51",
       "treeSha256": "434562729bd4855ff5c60ad2dcaa33b801106b9a7e8bb7fb894a33843121bd0d"
+    },
+    {
+      "version": "0.2.20",
+      "localArtifact": "Qunxing-Workbench-0.2.20-Setup.exe",
+      "sha256": "2a1703efe53764b7f9250d7d7b1f2c51a7554b5b290a1ea58e45f01b5bc7a926",
+      "treeSha256": "1bfdcc741f58a9e3aef825e9f3a734fdd57a4cc5f1b4dff8cbbff3bb1fe2af77"
     }
   ]
 }

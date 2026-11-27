@@ -23,8 +23,15 @@ let appOutDir=prepackaged;
 const installerInclude=path.join(shim,'nsis','qx-installer-include.nsh');
 const thirdParty=path.join(__dirname,'vendor/hdiffpatch');
 async function main(){
-await require('./verify-stage.cjs').verifyBase(stage);
-await require('./verify-stage.cjs').verifyUpgradeBases(stage);
+const {publisher,verifyPublisher,signApplication}=require('./windows-publisher.cjs');
+const certificate=publisher();
+const {sourceRevision,writeEvidence}=require('./release-evidence.cjs');
+const source=sourceRevision();
+if(process.env.QX_RELEASE_CHANNEL==='production'&&!source.clean)throw Error('Production requires a clean identifiable source commit');
+const verifiedBase=await require('./verify-stage.cjs').verifyBase(stage);
+const verifiedUpgrades=await require('./verify-stage.cjs').verifyUpgradeBases(stage);
+await require('./verify-runtime-manifest.cjs').verifyRuntimeManifest(require('./runtime-manifest.json'),{os:process.platform,arch:process.arch},prepackaged);
+require('./stage-updater.cjs').verifyPackagedUpdater(path.join(prepackaged,'resources/app.asar'));
 const SEVEN_ZIP=await sevenZip();
 const sevenZipLicense=path.resolve(SEVEN_ZIP,'../../LICENSE.txt');
 if(prepackaged){
@@ -44,8 +51,15 @@ fs.writeFileSync(path.join(stage,'app/package-lock.json'),JSON.stringify({name:p
     if(version!=='0.2.2-alpha.2')throw Error('Bundled Harness failed its startup check');
     execFileSync(path.join(bundled,'runtime/node.exe'),[path.resolve(__dirname,'../scripts/check_office_preview.mjs'),bundled],{windowsHide:true,timeout:30000,stdio:'pipe'});
     console.log('Packaged Node and Harness startup verified.');
-    await require('./verify-stage.cjs').verifySources(stage);
-    const finalInputs=JSON.stringify([...await inventory(appOutDir)]);
+    const verifiedCandidate=await require('./verify-stage.cjs').verifySources(stage,verifiedBase);
+    // A prepackaged tree skips electron-builder's normal application signing hook.
+    // Sign before hashing the archive and generating deltas so that both ship the same executable.
+    if(certificate){
+      const executable=path.join(appOutDir,'QunxingWorkbench.exe');
+      signApplication(executable,certificate);
+      verifiedCandidate.set('QunxingWorkbench.exe',{sha256:await require('./incremental-package.cjs').hash(executable),size:fs.statSync(executable).size});
+    }
+    const finalInputs=JSON.stringify([...verifiedCandidate]);
 
 await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
   // This hook runs after the final archive inputs are prepared, before NSIS reads
@@ -53,9 +67,10 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
   effectiveOptionComputed:async()=>{
     if(!appOutDir)throw Error('Final application tree missing');
     if(JSON.stringify([...await inventory(appOutDir)])!==finalInputs)throw Error('Candidate changed while archiving; use a fresh stage/output and do not run tests inside the candidate during packaging');
-    const incremental=await prepareIncrementalPackage({oldDir:baseDir,newDir:appOutDir,fromVersion:baseVersion,toVersion:packageInfo.version,output:path.join(output,'incremental'),toolsDir:await ensureHdiffTools(SEVEN_ZIP)});
+    const toolsDir=await ensureHdiffTools(SEVEN_ZIP);
+    const incremental=await prepareIncrementalPackage({oldDir:baseDir,newDir:appOutDir,fromVersion:baseVersion,toVersion:packageInfo.version,output:path.join(output,'incremental'),toolsDir,verifiedOld:verifiedBase,verifiedNew:verifiedCandidate});
     const additionalIncrementals=[];
-    for(const base of require('./bootstrap.lock.json').upgradeBases||[])additionalIncrementals.push(await prepareIncrementalPackage({oldDir:path.join(stage,'upgrade-bases',base.version),newDir:appOutDir,fromVersion:base.version,toVersion:packageInfo.version,output:path.join(output,'from-'+base.version,'incremental'),toolsDir:await ensureHdiffTools(SEVEN_ZIP)}));
+    for(const base of require('./bootstrap.lock.json').upgradeBases||[])additionalIncrementals.push(await prepareIncrementalPackage({oldDir:path.join(stage,'upgrade-bases',base.version),newDir:appOutDir,fromVersion:base.version,toVersion:packageInfo.version,output:path.join(output,'from-'+base.version,'incremental'),toolsDir,verifiedOld:verifiedUpgrades.get(base.version),verifiedNew:verifiedCandidate}));
     await customizeInstaller({output:path.dirname(installerInclude),templates:path.join(packageDir('app-builder-lib'),'templates/nsis'),incremental,additionalIncrementals,sevenZip:SEVEN_ZIP,sevenZipLicense});
     console.log('Changes-only installation package: '+JSON.stringify(incremental.stats));return false;
   },config:{
@@ -63,12 +78,18 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
   electronVersion:'44.8.0',
   directories:{output},files:['*.cjs','*.html','*.css','*.js','package.json','update-config.json'],
   publish:require('../desktop/update-config.json').feed,
-  win:{executableName:'QunxingWorkbench',target:[{target:'nsis',arch:['x64']}],signAndEditExecutable:false,artifactName:'Qunxing-Workbench-${version}-Setup.${ext}'},
+  forceCodeSigning:Boolean(certificate),
+  win:{executableName:'QunxingWorkbench',target:[{target:'nsis',arch:['x64']}],
+    ...(certificate?{signtoolOptions:{certificateSha1:certificate,signingHashAlgorithms:['sha256']}}:{signAndEditExecutable:false}),
+    artifactName:'Qunxing-Workbench-${version}-Setup.${ext}'},
   nsis:{oneClick:false,allowToChangeInstallationDirectory:true,allowElevation:false,perMachine:false,deleteAppDataOnUninstall:false,runAfterFinish:true,createDesktopShortcut:true,createStartMenuShortcut:true,include:installerInclude,differentialPackage:true,useZip:false},
   npmRebuild:false,
-}}).then(paths=>{
+}}).then(async paths=>{
+  if(certificate)verifyPublisher(path.join(output,`Qunxing-Workbench-${packageInfo.version}-Setup.exe`),certificate);
   if(process.env.QX_UPDATE_SIGNING_KEY)require('./update-release.cjs').signManifest(output,fs.readFileSync(path.join(__dirname,'update-notes.txt'),'utf8'));
   else {fs.renameSync(path.join(output,'latest.yml'),path.join(output,'latest.unsigned.yml'));console.log('Manual-install build: no update manifest may be published without the original signing key.');}
+  await writeEvidence({stage,output,version:packageInfo.version,source,inventoryJSON:finalInputs,publisher:certificate,
+    updateSigned:Boolean(process.env.QX_UPDATE_SIGNING_KEY)});
   console.log(JSON.stringify(paths));
 });
 }

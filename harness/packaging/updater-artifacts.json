@@ -1,0 +1,14 @@
+{
+  "electron-updater": {
+    "version": "6.8.12",
+    "sha256": "6579e1927646ee1ad48735f5b490dd91b744f25aa2e52d1cf76021e862fb3480",
+    "url": "https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.12.tgz",
+    "license": "LICENSE"
+  },
+  "builder-util-runtime": {
+    "version": "9.7.1",
+    "sha256": "4113b4ffbefe0391eee1933c3755ad81451a49ecb60c9ecf2b24e76b6d2910f2",
+    "url": "https://registry.npmjs.org/builder-util-runtime/-/builder-util-runtime-9.7.1.tgz",
+    "license": "LICENSE"
+  }
+}

@@ -31,9 +31,12 @@ test('dependency overlays reject an unrecognized input package version', t => {
   const pkg = path.join(dir,'example');
   fs.mkdirSync(pkg);
   fs.writeFileSync(path.join(pkg,'runtime.js'),'example');
-  const patch = {package:'example',version:'1.0.0',path:'runtime.js'};
+  const patch = {package:'example',version:'1.0.0',path:'runtime.js',inputSha256:createHash('sha256').update('example').digest('hex')};
   fs.writeFileSync(path.join(pkg,'package.json'),JSON.stringify({name:'example',version:'2.0.0'}));
   assert.throws(()=>verifyPatchInputs([patch],dir),/patch input/);
   fs.writeFileSync(path.join(pkg,'package.json'),JSON.stringify({name:'example',version:'1.0.0'}));
   verifyPatchInputs([patch],dir);
+  fs.writeFileSync(path.join(pkg,'runtime.js'),'unrecognized input');
+  assert.throws(()=>verifyPatchInputs([patch],dir),/patch input/);
+  verifyPatchInputs([{...patch,path:'new.js',inputSha256:null}],dir);
 });
