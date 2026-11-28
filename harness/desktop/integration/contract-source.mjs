@@ -154,6 +154,11 @@ export async function savedReviewFromSession(ctx, scope, args) {
   return note;
 }
 
+function readSourceTable(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE name='legal_read_sources' AND type='view'").get()?'legal_read_sources':
+    '(SELECT r.link_id,r.read_id,c.ordinal,c.page,c.location,c.text,NULL AS revision_mode,NULL AS warnings FROM legal_read_receipts r JOIN legal_material_chunks c USING(link_id,ordinal))';
+}
+
 export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
   if (!Number.isSafeInteger(args.row) || args.row < 0) throw comparisonError('请选择一项材料依据。');
   const note=await savedReviewFromSession(ctx,scope,args);
@@ -183,6 +188,11 @@ export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
       .all(saved.link_id,note.case_id,saved.path,saved.version,saved.sha256,...(mode?[mode]:[]),saved.chunk-1,saved.chunk+1);
     const chunk=chunks.find(c=>c.ordinal===saved.chunk && (saved.location===undefined||c.location===saved.location) &&
       (saved.page===undefined||c.page===saved.page));
+    if(chunk && saved.read_id!==undefined && (typeof saved.read_id!=='string'||
+        !db.prepare(`SELECT 1 FROM ${readSourceTable(db)} WHERE read_id=? AND link_id=? AND ordinal=?
+          AND revision_mode IS ? AND page IS ? AND location=? AND text=?`)
+          .get(saved.read_id,saved.link_id,chunk.ordinal,mode??null,chunk.page,chunk.location,chunk.text)))
+      throw comparisonError('该读取回执与保存的材料片段不符。',409);
     // Older notes pinned just the ordinal. Any supplied character offsets use Python's Unicode code points.
     const codePoints=chunk && (saved.start!==undefined||saved.end!==undefined)?Array.from(chunk.text):null;
     if (!chunk || !chunk.text.includes(quote) || (codePoints &&
@@ -215,9 +225,7 @@ export async function locateDossierSource(ctx, scope, materialWorkspace, args) {
   try {
     const index = await confinedPath(root, '.qx-materials/index.sqlite', {internal:true});
     db = new DatabaseSync(index.path, {readOnly:true});
-    const unified=db.prepare("SELECT 1 FROM sqlite_master WHERE name='legal_read_sources' AND type='view'").get();
-    const sources=unified?'legal_read_sources':
-      '(SELECT r.link_id,r.read_id,c.ordinal,c.page,c.location,c.text,NULL AS revision_mode,NULL AS warnings FROM legal_read_receipts r JOIN legal_material_chunks c USING(link_id,ordinal))';
+    const sources=readSourceTable(db);
     chunk = db.prepare(`SELECT r.ordinal,r.page,r.location,r.text,r.revision_mode,r.warnings FROM ${sources} r JOIN legal_material_links l USING(link_id)
       WHERE r.read_id=? AND l.case_id=? AND l.path=? AND l.sha256=? AND l.version=? AND r.ordinal=? AND r.location=?`)
       .get(item.read_id, dossier.case_id, item.path, item.sha256, item.version, item.chunk, item.location);

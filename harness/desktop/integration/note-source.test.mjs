@@ -111,7 +111,8 @@ test('saved PDF and text citations locate the pinned archive after replacement o
   t.after(async()=>{db.close();await rm(root,{recursive:true,force:true});});
   db.exec(`CREATE TABLE legal_notes(id TEXT,case_id TEXT,kind TEXT,citations TEXT);
     CREATE TABLE legal_material_links(link_id TEXT,case_id TEXT,path TEXT,sha256 TEXT,version INTEGER);
-    CREATE TABLE legal_material_chunks(link_id TEXT,ordinal INTEGER,page INTEGER,location TEXT,text TEXT);`);
+    CREATE TABLE legal_material_chunks(link_id TEXT,ordinal INTEGER,page INTEGER,location TEXT,text TEXT);
+    CREATE TABLE legal_read_receipts(link_id TEXT,ordinal INTEGER,read_id TEXT);`);
   const case_id='case-a',pdf={path:'合同.pdf',link_id:'pdf-v1',version:1,sha256:'a'.repeat(64),status:'matched',
     chunk:8,page:3,location:'pdf:page:3:chars:0-11',quote:'验收付款',start:2,end:6};
   const txt={path:'补充.txt',link_id:'txt-v2',version:2,sha256:'b'.repeat(64),status:'matched',
@@ -148,6 +149,12 @@ test('saved PDF and text citations locate the pinned archive after replacement o
   }
   scope.binding.project='case-b';await assert.rejects(locate(0),{status:403});scope.binding.project=case_id;
   pdf.read_id='forged-history';await assert.rejects(locate(0),{status:409});delete pdf.read_id;
+  pdf.read_id='other-file-receipt';save();
+  db.prepare('INSERT INTO legal_read_receipts VALUES(?,?,?)').run(txt.link_id,txt.chunk,pdf.read_id);
+  await assert.rejects(locate(0),{status:409},'even a stored note cannot relabel a receipt from another file');
+  pdf.read_id='pdf-receipt';save();
+  db.prepare('INSERT INTO legal_read_receipts VALUES(?,?,?)').run(pdf.link_id,pdf.chunk,pdf.read_id);
+  assert.equal((await locate(0)).archived,true);
   for(const changed of [{status:'unverified'},{revision_mode:'original'},{start:3,end:7},{page:4},{sha256:'f'.repeat(64)}]){
     note.citations[0]={...pdf,...changed};save();await assert.rejects(locate(0),{status:409});
   }
