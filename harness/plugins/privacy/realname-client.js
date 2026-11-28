@@ -179,21 +179,22 @@ window.qxInstallRealnameExport = function(ctx, React) {
   }, PreviewEntry));
   const style = document.createElement('style');
   style.textContent = `
-    .qx-rn-dialog,.qx-rn-entry{font:13px/1.6 var(--dsw-font,"Microsoft YaHei",system-ui,sans-serif);color:var(--dsw-alias-label-primary,#29251f)}
-    .qx-rn-dialog{box-sizing:border-box;padding:0;width:min(540px,calc(100vw - 28px));max-height:min(82vh,720px);border:1px solid var(--border-color,#cec7ba);border-radius:10px;background:var(--dsw-alias-bg-base,#fff)}
-    .qx-rn-dialog[open]{display:flex;flex-direction:column}.qx-rn-dialog::backdrop{background:rgb(27 24 19 / 42%)}
+    .qx-rn-dialog,.qx-rn-entry{font:13px/1.6 var(--qx-ui-font);color:var(--qx-ui-text)}
+    .qx-rn-dialog{box-sizing:border-box;padding:0;width:min(540px,calc(100vw - 28px));max-height:min(82vh,720px);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-md);background:var(--qx-ui-bg)}
+    .qx-rn-dialog[open]{display:flex;flex-direction:column}.qx-rn-dialog::backdrop{background:var(--qx-ui-backdrop)}
     .qx-rn-dialog *{box-sizing:border-box}.qx-rn-dialog header,.qx-rn-dialog footer,.qx-rn-body{padding:16px 20px}
-    .qx-rn-dialog h2{font-size:19px;margin:0;font-weight:650}.qx-rn-file,.qx-rn-summary{color:var(--dsw-alias-label-secondary,#635d53)}
-    .qx-rn-file{margin:3px 0 0;overflow-wrap:anywhere}.qx-rn-body{overflow:auto;border-block:1px solid var(--border-color,#ded8ce)}
-    .qx-rn-summary,.qx-rn-body [role=alert]{margin:0}.qx-rn-body [role=alert]{color:var(--dsw-alias-danger,#993816)}
+    .qx-rn-dialog h2{font-size:19px;margin:0;font-weight:650}.qx-rn-file,.qx-rn-summary{color:var(--qx-ui-muted)}
+    .qx-rn-file{margin:3px 0 0;overflow-wrap:anywhere}.qx-rn-body{overflow:auto;border-block:1px solid var(--qx-ui-border)}
+    .qx-rn-summary,.qx-rn-body [role=alert]{margin:0}.qx-rn-body [role=alert]{color:var(--qx-ui-danger)}
     .qx-rn-dialog fieldset{min-width:0;border:0;padding:0;margin:18px 0 0}.qx-rn-dialog legend{font-weight:650;padding:0;overflow-wrap:anywhere}
     .qx-rn-context{font-size:14px;line-height:1.7;margin:5px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
-    .qx-rn-context mark{color:#4e371d;background:#eee4d2;font-weight:650}
-    .qx-rn-dialog label{display:grid;grid-template-columns:9em minmax(0,1fr);align-items:center;gap:8px;margin:6px 0;color:var(--dsw-alias-label-secondary,#635d53)}
-    .qx-rn-entry,.qx-rn-dialog button,.qx-rn-dialog select,.qx-rn-dialog input{font:inherit;color:inherit;border:1px solid var(--border-color,#bfb7a9);border-radius:5px;background:var(--dsw-alias-bg-base,#fff);min-height:34px;padding:4px 9px}
-    .qx-rn-entry,.qx-rn-dialog button{white-space:nowrap;cursor:pointer}.qx-rn-entry:hover:enabled,.qx-rn-dialog button:hover:enabled{background:var(--surface-hover,#ece9e3)}
-    .qx-rn-dialog footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}.qx-rn-dialog .qx-rn-primary{background:#eee4d2;color:#4e371d;border-color:#a58a5c}
-    .qx-rn-dialog :disabled,.qx-rn-entry:disabled{opacity:.58;cursor:default}.qx-rn-dialog :focus-visible,.qx-rn-entry:focus-visible{outline:2px solid #967943;outline-offset:2px}
+    .qx-rn-context mark{color:var(--qx-ui-text);background:var(--qx-ui-highlight);font-weight:650}
+    .qx-rn-dialog label{display:grid;grid-template-columns:9em minmax(0,1fr);align-items:center;gap:8px;margin:6px 0;color:var(--qx-ui-muted)}
+    .qx-rn-entry,.qx-rn-dialog button,.qx-rn-dialog select,.qx-rn-dialog input{font:inherit;color:inherit;border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);min-height:34px;padding:4px 9px}
+    .qx-rn-entry,.qx-rn-dialog button{white-space:nowrap;cursor:pointer}.qx-rn-entry:hover:enabled,.qx-rn-dialog button:hover:enabled{background:var(--qx-ui-hover)}
+    .qx-rn-dialog footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}.qx-rn-dialog .qx-rn-primary{background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);border-color:var(--qx-ui-primary)}
+    .qx-rn-dialog .qx-rn-primary:hover:enabled{background:var(--qx-ui-primary-hover)}
+    .qx-rn-dialog :disabled,.qx-rn-entry:disabled{opacity:.58;cursor:default}.qx-rn-dialog :focus-visible,.qx-rn-entry:focus-visible{outline:2px solid var(--qx-ui-focus);outline-offset:2px}
     @media(max-width:450px){.qx-rn-dialog header,.qx-rn-dialog footer,.qx-rn-body{padding:12px 15px}.qx-rn-dialog label{grid-template-columns:minmax(0,1fr);gap:3px}}
   `;
   document.head.append(style);

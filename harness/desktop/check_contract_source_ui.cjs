@@ -133,7 +133,7 @@ async function verify(context, url, run, width, height, replay) {
   await context.route('**/*.js*', async route => {
     if (new URL(route.request().url()).origin !== url.origin) return route.abort();
     const response = await route.fetch();
-    const marker = "return {inject:['sessions','uiWorkspace','slots','sidebarRight'],apply(ctx){";
+    const marker = "ctx.effect(()=>installReconnect(ctx),'qunxing: reconnect in place');";
     const body = (await response.text()).replace(marker, marker+'window.__qxTest=ctx;');
     await route.fulfill({response, body});
   });

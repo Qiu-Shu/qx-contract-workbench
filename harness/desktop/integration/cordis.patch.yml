@@ -1,0 +1,4 @@
+# The Electron shell uses DSH's web profile. Load its bundled browser in the
+# right dock before user profile overrides are applied.
+- id: ui-sidebar-browser
+  disabled: false

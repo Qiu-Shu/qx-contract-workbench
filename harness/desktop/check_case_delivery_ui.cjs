@@ -94,7 +94,7 @@ async function verify(page, url, fixture, run, python) {
     if (request.pathname === '/api/qx-account/balance') return route.fulfill({json:{status:'unavailable',balances:[]}});
     if (route.request().resourceType()==='script' || request.href.includes('.js')) {
       const response = await route.fetch();
-      const marker = "return {inject:['sessions','uiWorkspace','slots','sidebarRight'],apply(ctx){";
+      const marker = "ctx.effect(()=>installReconnect(ctx),'qunxing: reconnect in place');";
       const body = (await response.text()).replace(marker,marker+'window.__qxReplay=ctx;');
       return route.fulfill({response,body});
     }

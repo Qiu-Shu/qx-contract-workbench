@@ -31,7 +31,7 @@ with sync_playwright() as p:
                 report['nativeExtension_'+package]=True
         if "id:'@qunxing/desktop-session'" in body:
             report['currentBundle']='guided business conversations' in body
-            marker="return {inject:['sessions','uiWorkspace','slots','sidebarRight'],apply(ctx){"
+            marker="ctx.effect(()=>installReconnect(ctx),'qunxing: reconnect in place');"
             assert marker in body
             body=body.replace(marker,marker+'window.__qxTest=ctx;')
             route.fulfill(response=response,body=body)

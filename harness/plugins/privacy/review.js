@@ -4,23 +4,23 @@
   let queue=Promise.resolve(),activeCancel,disposed=false;
   const style=document.createElement('style');
   style.textContent=`
-  .qx-review{position:fixed;z-index:9000;inset:56px 0 0 auto;width:min(1180px,100vw);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#243248);border-left:1px solid var(--dsw-alias-border-default,#bdc7d2);font:14px/1.65 system-ui,sans-serif;box-sizing:border-box}
-  .qx-review *{box-sizing:border-box}.qx-review header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 24px 14px;border-bottom:1px solid #d7dfe8}
-  .qx-review h2{font-size:20px;line-height:1.4;margin:0 0 4px}.qx-review p{margin:6px 0;overflow-wrap:anywhere}.qx-review small{font-size:12px;color:var(--dsw-alias-label-secondary,#526071);overflow-wrap:anywhere}
+  .qx-review{position:fixed;z-index:9000;inset:56px 0 0 auto;width:min(1180px,100vw);display:flex;flex-direction:column;background:var(--qx-ui-bg);color:var(--qx-ui-text);border-left:1px solid var(--qx-ui-border);font:14px/1.65 var(--qx-ui-font);box-sizing:border-box}
+  .qx-review *{box-sizing:border-box}.qx-review header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 24px 14px;border-bottom:1px solid var(--qx-ui-border)}
+  .qx-review h2{font-size:20px;line-height:1.4;margin:0 0 4px}.qx-review p{margin:6px 0;overflow-wrap:anywhere}.qx-review small{font-size:12px;color:var(--qx-ui-muted);overflow-wrap:anywhere}
   .qx-review-body{overflow:auto;flex:1;padding:16px 24px;min-height:0}.qx-review label{display:block}.qx-review label:has(input){display:flex;align-items:center;gap:8px;margin:10px 0}
   .qx-review-comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}.qx-review-pane{min-width:0}.qx-review-pane>label{font-weight:600;margin-bottom:8px}
   .qx-review-editor{position:relative;height:clamp(220px,47vh,520px);isolation:isolate}
   /* The visible pre and the textarea hit-test layer must wrap mixed CJK/Latin text identically. */
   .qx-review-editor .qx-review-text{text-autospace:no-autospace}
-  .qx-review .qx-review-text{display:block;width:100%;height:clamp(220px,47vh,520px);margin:0;padding:12px;font:14px/1.8 system-ui,sans-serif;letter-spacing:normal;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8;overflow:auto;scrollbar-gutter:stable;border:1px solid #899aae;border-radius:6px;background:var(--dsw-alias-bg-base,#fff);color:inherit}
+  .qx-review .qx-review-text{display:block;width:100%;height:clamp(220px,47vh,520px);margin:0;padding:12px;font:14px/1.8 var(--qx-ui-font);letter-spacing:normal;white-space:pre-wrap;overflow-wrap:break-word;tab-size:8;overflow:auto;scrollbar-gutter:stable;border:1px solid var(--qx-ui-border-strong);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);color:inherit}
   .qx-review-editor .qx-review-highlight{position:absolute;inset:0;height:100%;pointer-events:none;scrollbar-color:transparent transparent;border-color:transparent}
-  .qx-review-editor textarea.qx-review-text{position:relative;height:100%;resize:none;background:transparent;color:transparent;caret-color:var(--dsw-alias-label-primary,#243248)}
-  .qx-review-editor textarea::selection{background:rgba(49,93,150,.24);color:transparent}.qx-review [data-original]{background:var(--dsw-alias-bg-hover,#f3f6f9)}
-  .qx-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.qx-review button{font:inherit;line-height:1.4;min-height:36px;padding:7px 12px;border:1px solid #899aae;border-radius:6px;color:inherit;background:var(--dsw-alias-bg-base,#fff);cursor:pointer}
-  .qx-review button:hover{background:var(--dsw-alias-bg-hover,#edf3f9)}.qx-review button:disabled{opacity:.55;cursor:default}.qx-review :focus-visible{outline:2px solid #3563a5;outline-offset:3px}
-  .qx-review mark{background:#fbe4a5;color:#463500}.qx-review [role=status]{min-height:24px;color:var(--dsw-alias-label-secondary,#526071)}.qx-review [data-error=true]{color:#aa3324}
-  .qx-review footer{padding:12px 24px 18px;border-top:1px solid #d7dfe8;background:var(--dsw-alias-bg-base,#fff)}.qx-review footer button{width:100%;background:#315d96;color:white;border-color:#315d96}.qx-review footer button:hover{background:#254b7d}
-  .qx-review ::selection{background:#cfe1f6;color:#173858}.qx-review input{accent-color:#315d96}.qx-review footer small{display:block;margin-bottom:10px}
+  .qx-review-editor textarea.qx-review-text{position:relative;height:100%;resize:none;background:transparent;color:transparent;caret-color:var(--qx-ui-text)}
+  .qx-review-editor textarea::selection{background:var(--qx-ui-selection);color:transparent}.qx-review [data-original]{background:var(--qx-ui-subtle)}
+  .qx-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.qx-review button{font:inherit;line-height:1.4;min-height:36px;padding:7px 12px;border:1px solid var(--qx-ui-border-strong);border-radius:var(--qx-ui-radius-sm);color:inherit;background:var(--qx-ui-bg);cursor:pointer}
+  .qx-review button:hover{background:var(--qx-ui-hover)}.qx-review button:disabled{opacity:.55;cursor:default}.qx-review :focus-visible{outline:2px solid var(--qx-ui-focus);outline-offset:3px}
+  .qx-review mark{background:var(--qx-ui-highlight);color:var(--qx-ui-text)}.qx-review [role=status]{min-height:24px;color:var(--qx-ui-muted)}.qx-review [data-error=true]{color:var(--qx-ui-danger)}
+  .qx-review footer{padding:12px 24px 18px;border-top:1px solid var(--qx-ui-border);background:var(--qx-ui-bg)}.qx-review footer button{width:100%;background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);border-color:var(--qx-ui-primary)}.qx-review footer button:hover{background:var(--qx-ui-primary-hover)}
+  .qx-review ::selection{background:var(--qx-ui-selection);color:var(--qx-ui-text)}.qx-review input{accent-color:var(--qx-ui-accent)}.qx-review footer small{display:block;margin-bottom:10px}
   @media(max-width:760px){.qx-review{inset:0;width:100vw}.qx-review header,.qx-review-body,.qx-review footer{padding-left:16px;padding-right:16px}.qx-review-comparison{grid-template-columns:minmax(0,1fr)}.qx-review .qx-review-text,.qx-review-editor{height:240px}.qx-review-editor .qx-review-text{height:100%}}
   @media(forced-colors:active){.qx-review-highlight{display:none!important}.qx-review-editor textarea.qx-review-text{color:CanvasText;background:Canvas}.qx-review-editor textarea::selection{background:Highlight;color:HighlightText}}
   `;

@@ -1,0 +1,418 @@
+/* Read-only projection over the resident session. This feature never retrieves sources itself. */
+window.qxCreateEvidenceAutoOpen=function(options){
+  return {update(sessionId,count){
+    if(!count||options.current()!==sessionId||options.handled.has(sessionId))return;
+    // Consume the first opportunity even when another resource owns the user's attention.
+    options.handled.add(sessionId);
+    const kind=options.activeKind();
+    // A fresh dock has no tab. A collapsed dock with a tab has already been used.
+    if(options.narrow()||(!options.expanded()&&kind)||(kind&&kind!=='guide'&&kind!=='qx-evidence')||options.occupied?.(sessionId))return;
+    options.preserveFocus(()=>options.open(sessionId));
+  }};
+};
+
+function qxEvidenceQuotedText(text){
+  const matches=[...new Set([...String(text).matchAll(/“([^”\n]+)”|「([^」\n]+)」|"([^"\n]+)"/g)].map(match=>match[1]??match[2]??match[3]))];
+  return matches.length===1?matches[0]:'';
+}
+window.qxEvidenceExactQuote=function(text,source){
+  if(source.status!=='read-text'||!source.text)return '';
+  const quote=qxEvidenceQuotedText(text),at=source.text.indexOf(quote);
+  return quote&&at>=0&&source.text.indexOf(quote,at+1)<0?quote:'';
+};
+
+window.qxReadEvidenceDocument=async function(source,{fetch,current,signal}){
+  const match=/^KB:([0-9a-f-]{36}):(\d+):([0-9a-f]{12}):([0-9a-f]{16})$/.exec(source.reference||'');
+  if(source.recorded!==true||source.type!=='document'||!match||source.documentId!==match[1]||source.sha256?.slice(0,12)!==match[3])throw Error('引用信息不完整，请重新检索资料。');
+  if(current()!==source.sessionId)throw Error('对话已切换，请回原对话核对。');
+  const response=await fetch('/api/qx-knowledge/citation?reference='+encodeURIComponent(source.reference),{credentials:'same-origin',headers:{'x-qx-knowledge':'1'},signal});
+  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('资料服务暂不可用，请稍后重试。');
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'原文核对未完成，请重新检索资料。');
+  if(current()!==source.sessionId||signal?.aborted)throw Error('对话已切换，请回原对话核对。');
+  if(data.citation!==source.reference||data.document_id!==source.documentId||data.sha256!==source.sha256||data.ordinal!==Number(match[2])||typeof data.text!=='string')throw Error('资料版本与引用不一致，请重新检索。');
+  return data;
+};
+
+window.qxReadEvidenceMaterial=async function(source,{fetch,current,signal}){
+  const material=source.material;
+  if(!source.recorded||!Number.isSafeInteger(source.asOfSeq)||!material?.location||!material.citationContext)throw Error('材料标注不完整。');
+  if(current()!==source.sessionId)throw Error('对话已切换。');
+  const response=await fetch('/api/qx-compare/message-source',{method:'POST',credentials:'same-origin',signal,
+    headers:{'content-type':'application/json','x-qx-compare':'1'},body:JSON.stringify({sessionId:source.sessionId,
+      messageSeq:source.asOfSeq,location:material.location,citationContext:material.citationContext})});
+  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('材料核对服务暂不可用。');
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'当前案件材料无法核对。');
+  if(current()!==source.sessionId||signal?.aborted)throw Error('对话已切换。');
+  if(data.reference?.sha256!==source.sha256||data.reference?.location!==material.location||data.text!==source.text||
+    (material.version!=null&&data.reference.version!==material.version)||
+    (data.reference.revision_mode!=null&&material.revisionMode!=null&&data.reference.revision_mode!==material.revisionMode))throw Error('材料内容或版本与读取记录不一致。');
+  return data;
+};
+
+// Each answer owns the source view captured at its settlement. Keep a later read available as a separate record.
+window.qxEvidenceRows=function(model,messages,scope,citations){
+  const rows=[],latestCitation=new Map();
+  for(const message of messages){
+    for(const source of citations(model,message)){
+      rows.push({key:JSON.stringify([source.id,message.seq]),source:{...source,asOfSeq:message.seq},message});
+      const id=source.baseId||source.id;
+      latestCitation.set(id,Math.max(latestCitation.get(id)??-1,source.latestSeq??-1));
+    }
+  }
+  for(const source of model.sources){
+    if(scope!=='all'&&String(source.turn)!==String(scope))continue;
+    if((latestCitation.get(source.id)??-1)>=source.latestSeq)continue;
+    rows.push({key:JSON.stringify([source.id,null]),source});
+  }
+  return rows;
+};
+
+window.qxRevealEvidenceAnswer=async function(message,{findNode,loadThrough,active,frame,hidePane}){
+  if(!active())return false;
+  if(!findNode()?.isConnected)await loadThrough(message.seq);
+  if(!active())return false;
+  hidePane();
+  await frame();
+  if(!active())return false;
+  const node=findNode();
+  if(!node?.isConnected)return false;
+  // The host keeps collapsed process rows searchable and owns their expansion.
+  for(let ancestor=node;ancestor;ancestor=ancestor.parentElement){
+    if(ancestor.matches('[hidden="until-found"]'))ancestor.dispatchEvent(new Event('beforematch'));
+    if(ancestor.tagName==='DETAILS'&&!ancestor.open)ancestor.open=true;
+  }
+  await frame();
+  if(!active()||!node.isConnected||!node.getClientRects().length||node.closest('[hidden],[inert]'))return false;
+  node.scrollIntoView({block:'center',inline:'nearest'});
+  node.focus({preventScroll:true});
+  return true;
+};
+
+window.qxCreateEvidenceHub=function(ctx,model,onUpdate=()=>{}){
+  const stores=new Map();let closed=false,active=ctx.sidebarRight.mounted.getSnapshot();
+  function store(id){
+    if(stores.has(id))return stores.get(id);
+    const listeners=new Set();
+    const record={id,source:null,stop:null,entries:null,hasMore:null,
+      snapshot:{model:model.build({sessionId:id,entries:[],hasMore:false}),phase:'loading'},
+      getSnapshot:()=>record.snapshot,
+      subscribe(fn){listeners.add(fn);bind(record);return()=>{listeners.delete(fn);releaseUnused(record)}},
+      listeners};
+    stores.set(id,record);return record;
+  }
+  function publish(record,phase,data){
+    record.snapshot={model:data,phase};
+    for(const fn of [...record.listeners])fn();
+    onUpdate(record.id,data);
+  }
+  function refresh(record){
+    if(closed||!record.source)return;
+    const raw=record.source.getSnapshot(),entries=(raw?.entries||[]).filter(item=>item.type==='event');
+    if(record.entries&&record.hasMore===Boolean(raw?.hasMore)&&entries.length===record.entries.length&&entries.every((entry,i)=>entry===record.entries[i]))return;
+    record.entries=entries;record.hasMore=Boolean(raw?.hasMore);
+    publish(record,'ready',model.build({sessionId:record.id,entries,hasMore:record.hasMore}));
+  }
+  function releaseUnused(record){
+    if(record.id===active||record.listeners.size)return;
+    record.stop?.();record.stop=null;record.source=null;
+    record.entries=null;
+    record.snapshot={model:model.build({sessionId:record.id,entries:[],hasMore:false}),phase:'loading'};
+  }
+  function bind(record){
+    if(closed)return;
+    const source=ctx.sessions.binding(record.id)?.eventSource;
+    if(source===record.source)return;
+    record.stop?.();record.source=source;record.entries=null;record.stop=null;
+    if(source){record.stop=source.subscribe(()=>refresh(record));refresh(record)}
+    else publish(record,'loading',model.build({sessionId:record.id,entries:[],hasMore:false}));
+  }
+  function synchronize(){
+    if(closed)return;
+    active=ctx.sidebarRight.mounted.getSnapshot();
+    if(active)bind(store(active));
+    for(const record of stores.values()){
+      if(record.id===active||record.listeners.size)bind(record);else releaseUnused(record);
+    }
+  }
+  const stopMounted=ctx.sidebarRight.mounted.subscribe(synchronize),stopList=ctx.sessions.list.subscribe(synchronize);
+  synchronize();
+  return {store,dispose(){closed=true;stopMounted();stopList();for(const record of stores.values()){record.stop?.();record.listeners.clear()}stores.clear()}};
+};
+
+window.qxInstallEvidence=function(ctx,React){
+  const h=React.createElement,modelApi=window.qxEvidenceModel;
+  if(!modelApi||!ctx.sidebarRightTabs||!ctx.sidebarRight?.mounted)return()=>{};
+  const disposers=[],answerNodes=new Map(),kind='qx-evidence',provider='@qunxing/evidence';
+  const labels={regulation:'法规',case:'案例',website:'网站',document:'材料'};
+  const statuses={'search-summary':'检索摘要','read-text':'已读取正文',unresolved:'链接待核对'};
+  const current=()=>ctx.sidebarRight.mounted.getSnapshot();
+  let auto,disposed=false;
+  const citationCache=new WeakMap();
+  function citations(data,message){
+    if(!citationCache.has(data))citationCache.set(data,new Map());
+    const cache=citationCache.get(data);
+    if(!cache.has(message))cache.set(message,modelApi.citationsForMessage(data,message));
+    return cache.get(message);
+  }
+  const hub=window.qxCreateEvidenceHub(ctx,modelApi);
+  disposers.push(()=>hub.dispose());
+  const handled={has(id){if(this.local.has(id))return true;try{return window.sessionStorage.getItem('qx-evidence-seen:'+id)==='1'}catch{return false}},
+    add(id){this.local.add(id);try{window.sessionStorage.setItem('qx-evidence-seen:'+id,'1')}catch{}},local:new Set()};
+  function open(sessionId,source,extra={}){
+    if(current()!==sessionId)return false;
+    ctx.sidebarRight.openTab(kind,{params:{...(source?{sourceId:source.id,turn:source.answerTurn??source.turn,asOfSeq:source.asOfSeq}:{}),...extra}});
+    handled.add(sessionId);return true;
+  }
+  function preserveFocus(operation){
+    const focused=document.activeElement,sessionId=current();operation();
+    window.requestAnimationFrame(()=>{
+      if(!disposed&&current()===sessionId&&focused?.isConnected&&document.activeElement===document.body&&focused!==document.body)focused.focus({preventScroll:true});
+    });
+  }
+  disposers.push(ctx.sidebarRightTabs.register({id:provider,kind,title:()=> '依据',keepMounted:false,
+    guide:[{id:'sources',order:25,title:()=> '依据',description:()=> '查看本对话的引用与原文'}]}));
+  auto=window.qxCreateEvidenceAutoOpen({handled,current,narrow:()=>window.matchMedia('(max-width: 767px)').matches,
+    expanded:()=>ctx.sidebarRight.isExpanded(),activeKind:()=>ctx.sidebarRight.active()?.kind,
+    occupied:id=>ctx.sidebarRight.openTabs.getSnapshot().some(tab=>tab.sessionId===id&&tab.kind!=='guide'&&tab.kind!==kind),
+    open:id=>open(id),preserveFocus});
+
+  function linkedBlocks(blocks,sessionId,messageId){
+    if(!messageId||!Array.isArray(blocks)||!blocks.some(block=>block.kind==='text'&&block.text.includes('KB:')))return blocks;
+    const data=hub.store(sessionId).getSnapshot().model,message=data.messages.find(item=>item.id===messageId);
+    if(!message)return blocks;
+    const references=new Set(citations(data,message).filter(item=>item.recorded&&item.documentId).map(item=>item.reference));
+    if(!references.size)return blocks;
+    return blocks.map(block=>{
+      if(block.kind!=='text')return block;
+      let text=block.text;
+      for(const {reference,at,inLink} of modelApi.explicitReferences(block.text).reverse()){
+        if(reference&&!inLink&&references.has(reference)){
+          // The native Markdown renderer only links supported destinations. Use the actual
+          // owner-only citation endpoint so modified clicks also have a meaningful target.
+          const href=window.location.origin+'/api/qx-knowledge/citation?reference='+encodeURIComponent(reference);
+          text=text.slice(0,at)+'['+reference+']('+href+')'+text.slice(at+reference.length);
+        }
+      }
+      return text===block.text?block:{...block,text};
+    });
+  }
+  window.qxEvidenceLinkedBlocks=linkedBlocks;
+  disposers.push(()=>{if(window.qxEvidenceLinkedBlocks===linkedBlocks)delete window.qxEvidenceLinkedBlocks});
+
+  function useEvidence(sessionId){
+    const store=React.useMemo(()=>hub.store(sessionId),[sessionId]);
+    return React.useSyncExternalStore(store.subscribe,store.getSnapshot);
+  }
+  function EvidenceObserver({session}){
+    const sessionId=session.sessionId||session.id,{model}=useEvidence(sessionId);
+    // mounted changes before the host adopts its sidebar store. Only act after React commits.
+    React.useEffect(()=>{
+      const dock=[...document.querySelectorAll('[data-sidebar-right-panel]')].find(el=>el.dataset.sidebarRightSession===sessionId);
+      if(!dock)return;
+      const observer=new MutationObserver(records=>{
+        if(records.some(change=>change.oldValue!==null)&&!dock.hasAttribute('data-sidebar-right-open'))handled.add(sessionId);
+      });
+      observer.observe(dock,{attributes:true,attributeFilter:['data-sidebar-right-open'],attributeOldValue:true});
+      return()=>observer.disconnect();
+    },[sessionId]);
+    React.useEffect(()=>{auto.update(sessionId,model.messages.some(message=>citations(model,message).some(source=>source.recorded)))},[sessionId,model]);
+    return null;
+  }
+  function SourceTitle(props){
+    const sessionId=props.useSession(session=>session.sessionId||session.id),{model}=useEvidence(sessionId);
+    return h('span',{className:'qx-evidence-tab-title'},'依据',model.sources.length>0&&h('span',{className:'qx-evidence-count'},model.sources.length));
+  }
+  function Panel(props){
+    const sessionId=props.useSession(session=>session.sessionId||session.id),info=props.useTabInfo();
+    return h(SessionPanel,{key:sessionId,sessionId,info,sessionState:props.useSession(session=>session.openState),sessionError:props.useSession(session=>session.openError)});
+  }
+  function SessionPanel({sessionId,info,sessionState,sessionError}){
+    const {model,phase}=useEvidence(sessionId);
+    const [scope,setScope]=React.useState('latest'),[filter,setFilter]=React.useState('all'),[selected,setSelected]=React.useState(''),[quote,setQuote]=React.useState('');
+    const [textLimits,setTextLimits]=React.useState({});
+    const [notice,setNotice]=React.useState(''),[loading,setLoading]=React.useState(false),root=React.useRef(null),alive=React.useRef(true);
+    const [documentReads,setDocumentReads]=React.useState({}),[reading,setReading]=React.useState(''),requests=React.useRef(new Set());
+    React.useEffect(()=>{
+      alive.current=true;
+      const cancel=()=>{for(const request of requests.current)request.abort();requests.current.clear()};
+      const stop=ctx.sidebarRight.mounted.subscribe(()=>{if(current()!==sessionId)cancel()});
+      return()=>{alive.current=false;stop();cancel()};
+    },[sessionId]);
+    React.useEffect(()=>{
+      const params=info.tab.navigation.params;
+      setNotice('');
+      if(params?.sourceId){setSelected(JSON.stringify([params.sourceId,params.asOfSeq??null]));setScope(params.turn??'latest');setFilter('all');setQuote(typeof params.quote==='string'?params.quote:'')}
+      else if(params?.turn!==undefined){setScope(params.turn);setSelected('');setFilter('all');setQuote('')}
+    },[info.tab.navigation.revision,sessionId]);
+    React.useEffect(()=>{
+      if(!selected||!info.tab.visible)return;
+      const card=[...(root.current?.querySelectorAll('[data-evidence-row]')||[])].find(node=>node.dataset.evidenceRow===selected);
+      (card?.querySelector('mark')||card)?.scrollIntoView({block:'nearest'});
+    },[selected,quote,info.tab.visible]);
+    const turn=scope==='latest'?model.latestTurn:scope;
+    const messages=model.messages.filter(message=>scope==='all'||String(message.turn)===String(turn));
+    const rows=window.qxEvidenceRows(model,messages,turn,citations);
+    const sources=rows.map(row=>row.source);
+    const visible=rows.filter(row=>filter==='all'||row.source.type===filter);
+    const turns=[...new Set([...model.sources,...model.messages].map(row=>row.turn))].sort((a,b)=>b-a);
+    async function older(){
+      if(current()!==sessionId||loading)return;
+      setLoading(true);setNotice('');
+      const binding=ctx.sessions.binding(sessionId);
+      try{
+        if(!binding)throw Error('对话未就绪。');
+        const before=binding.eventSource.getSnapshot();
+        await binding.session.loadOlder();
+        const after=binding.eventSource.getSnapshot();
+        if(after.hasMore&&after.entries[0]===before.entries[0])throw Error('较早来源暂未加载。');
+      }catch{if(alive.current&&current()===sessionId)setNotice('较早来源暂未加载，请重试。')}
+      finally{if(alive.current&&current()===sessionId)setLoading(false)}
+    }
+    async function readDocument(source,key){
+      const controller=new AbortController();requests.current.add(controller);setReading(key);setNotice('');
+      setDocumentReads(previous=>{
+        if(!Object.hasOwn(previous,key))return previous;
+        const next={...previous};delete next[key];return next;
+      });
+      try{
+        const read=source.material?window.qxReadEvidenceMaterial:window.qxReadEvidenceDocument;
+        const value=await read(source,{fetch:(...args)=>window.fetch(...args),current,signal:controller.signal});
+        if(alive.current&&!controller.signal.aborted)setDocumentReads(previous=>({...previous,[key]:value}));
+      }catch(error){if(alive.current&&!controller.signal.aborted)setNotice(error.message)}
+      finally{requests.current.delete(controller);if(alive.current)setReading('')}
+    }
+    async function goBack(message){
+      if(current()!==sessionId)return;
+      const controller=new AbortController();requests.current.add(controller);
+      const frame=()=>new Promise(resolve=>window.requestAnimationFrame(resolve));
+      let hiding=false,switched=false;
+      const stop=ctx.sidebarRight.mounted.subscribe(()=>{if(current()!==sessionId){switched=true;controller.abort()}});
+      try{
+        const ok=await window.qxRevealEvidenceAnswer(message,{
+          findNode:()=>answerNodes.get(sessionId+'\0'+message.id+'\0'+message.seq),
+          loadThrough:seq=>ctx.sessions.binding(sessionId)?.session.loadThrough(seq),
+          active:()=>!disposed&&!switched&&current()===sessionId&&(hiding||!controller.signal.aborted),
+          frame,hidePane:()=>{if(info.sidebar.fullscreen&&info.tab.visible){hiding=true;ctx.sidebarRight.hide(info.tab.id)}}
+        });
+        if(alive.current&&current()===sessionId)setNotice(ok?'':'此回答未能定位，请重新打开对话核对。');
+      }catch{if(alive.current&&current()===sessionId)setNotice('无法载入对应回答，请重试。')}
+      finally{stop();requests.current.delete(controller)}
+    }
+    function original(event,source){
+      if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||!ctx.sidebarRightTabs.get('browser'))return;
+      if(current()!==sessionId){event.preventDefault();return}
+      event.preventDefault();info.tab.actions.openTab('browser',{params:{url:source.url}});
+    }
+    function literal(text,highlight){
+      const index=highlight?text.indexOf(quote):-1;
+      return index<0?text:[text.slice(0,index),h('mark',{key:'quote'},quote),text.slice(index+quote.length)];
+    }
+    function sourceRow({key,source,message}){
+      const expanded=selected===key,checked=documentReads[key],body=checked?.text||source.text||source.excerpt||'';
+      const canHighlight=Boolean(checked||source.status==='read-text'&&source.text);
+      const limit=textLimits[key]||12000,at=expanded&&canHighlight&&quote?body.indexOf(quote):-1;
+      const quoteAt=at>=0&&body.indexOf(quote,at+1)<0?at:-1,start=quoteAt>=limit?Math.max(0,quoteAt-1500):0;
+      const visibleText=body.slice(start,start+limit),partialDisplay=start>0||start+limit<body.length;
+      return h('article',{key,className:'qx-evidence-source','data-source-id':source.id,'data-evidence-row':key,'data-selected':expanded||undefined},
+        h('div',{className:'qx-evidence-source-meta'},h('span',null,labels[source.type]||'类型待核对'),h('span',{className:'qx-evidence-cited'},message?'回答引用':'工具查阅'),
+          h('span',{className:'qx-evidence-status','data-status':source.status},(source.partial||source.truncated)&&source.status==='read-text'?'已读片段':statuses[source.status]||'链接待核对')),
+        h('button',{type:'button',className:'qx-evidence-source-title','aria-expanded':expanded,onClick:()=>{setSelected(expanded?'':key);setQuote('');setNotice('');if(!expanded&&scope==='latest')setScope(message?.turn??source.turn)}},source.title||source.siteName||'未命名来源'),
+        h('p',{className:'qx-evidence-domain'},source.siteName||'本对话材料',source.publishedAt&&h('span',null,' · '+source.publishedAt),
+          (scope==='all'||message&&source.turn!==message.turn)&&h('span',null,' · 第 '+source.turn+' 轮取得')),
+        !expanded&&source.type==='document'&&source.locators?.length>0&&h('p',{className:'qx-evidence-location'},source.locators.map(locator=>locator.label).filter(Boolean).join(' · ')),
+        !expanded&&source.citedQuotes?.length>0?h('p',{className:'qx-evidence-excerpt'},'“'+source.citedQuotes.join('” · “')+'”'):
+          !expanded&&source.excerpt&&h('p',{className:'qx-evidence-excerpt'},source.excerpt),
+        expanded&&h('div',{className:'qx-evidence-detail'},
+          checked?h('p',{className:'qx-evidence-hint'},'已核对资料版本，以下为该引用的原文片段。'):source.status==='search-summary'&&h('p',{className:'qx-evidence-hint'},source.url?'当前保存的是检索摘要，请打开原网页核对正文。':'当前显示的是检索命中的资料片段。'),
+          source.status==='unresolved'&&h('p',{className:'qx-evidence-hint'},source.recorded===false?'回答提供了这个链接，当前已加载记录中尚无对应的检索或读取结果。':'本次未取得可核对的正文，请打开来源检查。'),
+          source.status==='read-text'&&h('p',{className:'qx-evidence-hint'},source.partial?'以下为本次读取的文档片段，并非完整文件。':source.truncated?'仅保存了部分正文；可打开原网页继续核对。':'以下为本次读取时保存的正文。'),
+          source.locators?.length>0&&h('div',{className:'qx-evidence-locators'},source.locators.map((locator,i)=>h('span',{key:i},locator.label||[locator.article,locator.page&&`第 ${locator.page} 页`,locator.paragraph&&`第 ${locator.paragraph} 段`,locator.line&&`第 ${locator.line} 行`,locator.caseNo].filter(Boolean).join(' · ')))),
+          quote&&canHighlight&&quoteAt<0&&h('p',{className:'qx-evidence-hint'},'引文在这份原文中未能唯一定位。'),
+          body&&h('div',{className:'qx-evidence-original',tabIndex:0,'aria-label':canHighlight?'已保存原文':'来源摘要'},literal(visibleText,quoteAt>=0)),
+          partialDisplay&&h('p',{className:'qx-evidence-hint'},start?'已定位到引文附近。':'正文较长，已先展示开头部分。',' ',h('button',{type:'button',className:'qx-evidence-new',onClick:()=>setTextLimits(previous=>({...previous,[key]:body.length}))},'显示全部已保存内容')),
+          source.type==='regulation'&&h('p',{className:'qx-evidence-hint'},'法规效力、版本与适用时间请结合原文核对。'),
+          source.legacyReference&&h('p',{className:'qx-evidence-hint'},'旧引用未包含解析版本校验，请对照原件。'),
+          h('div',{className:'qx-evidence-source-actions'},modelApi.safeUrl(source.url)&&h('a',{href:source.url,target:'_blank',rel:'noopener noreferrer',onClick:event=>original(event,source)},ctx.sidebarRightTabs.get('browser')?'打开原网页':'在系统浏览器打开原网页'),
+            (source.documentId&&source.reference&&!source.legacyReference||source.material?.citationContext)&&h('button',{type:'button',disabled:Boolean(reading),onClick:()=>void readDocument(source,key)},reading===key?'正在核对…':'核对资料原文'),
+            message&&h('button',{type:'button',onClick:()=>void goBack(message)},'返回引用')),
+          source.provenance?.length>0&&h('details',{className:'qx-evidence-provenance'},h('summary',null,'查看来源记录'),h('ul',null,
+            source.provenance.map((event,i)=>h('li',{key:i},event.toolName+' · '+event.callId+' · 记录 '+event.seq))),
+            message&&h('p',null,'引用回答 · 第 '+message.turn+' 轮 · 记录 '+message.seq)),
+          source.url&&h('p',{className:'qx-evidence-url'},source.url)));
+    }
+    return h('section',{ref:root,className:'qx-evidence','data-qx-ui':true,'aria-label':'本对话引用依据'},
+      h('header',{className:'qx-evidence-header'},h('div',null,h('h2',null,'引用与依据'),h('p',{'aria-live':'polite'},`回答引用 ${rows.filter(row=>row.message).length} · 来源 ${new Set(sources.filter(source=>source.recorded).map(source=>source.id)).size}`)),
+        h('label',{className:'qx-evidence-scope'},h('span',{className:'qx-evidence-sr'},'来源范围'),h('select',{value:scope,onChange:event=>{setScope(event.target.value);setSelected('');setQuote('')}},
+          h('option',{value:'latest'},'本轮'),h('option',{value:'all'},'全部已加载'),turns.map(value=>h('option',{key:value,value:String(value)},'第 '+value+' 轮'))))),
+      h('div',{className:'qx-evidence-filters','aria-label':'来源分类'},[['all','全部'],...Object.entries(labels)].map(([value,label])=>h('button',{type:'button',key:value,'aria-pressed':filter===value,onClick:()=>setFilter(value)},label,
+        value!=='all'&&sources.filter(source=>source.type===value).length>0&&h('span',null,sources.filter(source=>source.type===value).length)))),
+      scope!=='latest'&&scope!=='all'&&String(scope)!==String(model.latestTurn)&&h('button',{type:'button',className:'qx-evidence-new',onClick:()=>{setScope('latest');setSelected('');setQuote('')}},'查看本轮来源'),
+      sessionState==='error'?h('p',{className:'qx-evidence-notice',role:'alert'},'对话历史无法读取。'+(sessionError?.message||'请重新打开对话。')):
+        phase==='loading'||sessionState==='loading'?h('p',{className:'qx-evidence-empty',role:'status'},'正在读取本对话来源…'):visible.length?visible.map(sourceRow):h('div',{className:'qx-evidence-empty'},h('p',null,filter==='all'?'这一范围尚无可展示的来源。':'这一分类暂时没有来源。'),h('p',null,'真实检索结果和回答里的明确链接会显示在这里。')),
+      model.hasMore&&h('div',{className:'qx-evidence-history'},h('p',null,'当前仅包含已加载的对话记录。'),h('button',{type:'button',disabled:loading,onClick:()=>void older()},loading?'正在加载…':'加载较早来源')),
+      notice&&h('p',{className:'qx-evidence-notice',role:'status'},notice));
+  }
+  function ReplyBoundary({sessionId,messageId,messageSeq,turn,children}){
+    const {model}=useEvidence(sessionId),root=React.useRef(null);
+    const message=model.messages.find(item=>item.id===messageId&&item.turn===turn&&(messageSeq===undefined||item.seq===messageSeq));
+    React.useLayoutEffect(()=>{
+      if(!message)return;
+      const key=sessionId+'\0'+messageId+'\0'+message.seq,node=root.current;answerNodes.set(key,node);
+      return()=>{if(answerNodes.get(key)===node)answerNodes.delete(key)};
+    },[sessionId,messageId,message?.seq]);
+    function clicked(event){
+      if(!message||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      const anchor=event.target.closest?.('a[href],code[data-qx-source-label]');if(!anchor||!root.current?.contains(anchor))return;
+      const href=anchor.getAttribute('href')||'',url=modelApi.safeUrl(href);
+      const text=anchor.textContent.trim(),links=citations(model,message);
+      const block=anchor.closest('td,th,p,li,blockquote');
+      let source,quote='';
+      if(block){
+        const anchors=[...block.querySelectorAll('a[href],code[data-qx-source-label]')];
+        const previous=anchors[anchors.indexOf(anchor)-1];
+        const range=anchor.ownerDocument.createRange();
+        range.selectNodeContents(block);
+        if(previous)range.setStartAfter(previous);
+        range.setEndAfter(anchor);
+        quote=qxEvidenceQuotedText(range.toString());
+        if(!quote&&anchors.length===1)quote=qxEvidenceQuotedText(block.textContent);
+      }
+      if(anchor.tagName==='CODE'){
+        const matches=links.filter(item=>item.material?.location===text&&block?.textContent.includes(item.material.quote));
+        if(matches.length===1)source=matches[0];
+      }else if(href===window.location.origin+'/api/qx-knowledge/citation?reference='+encodeURIComponent(text)||!url){
+        source=links.find(item=>item.reference===text);
+      }else{
+        const matches=links.filter(item=>item.url===url);
+        if(matches.length===1)source=matches[0];
+        else if(quote){
+          const quoted=matches.filter(item=>item.citedQuotes?.includes(quote));
+          if(quoted.length===1)source=quoted[0];
+        }
+      }
+      if(!source)return;
+      if(source.material?.quote)quote=source.material.quote;
+      if(open(sessionId,source,{messageId,asOfSeq:message.seq,turn:message.turn,quote})){event.preventDefault();event.stopPropagation()}
+    }
+    return h('div',{ref:root,className:'qx-evidence-answer',tabIndex:-1,'data-qx-evidence-message':messageId,onClickCapture:clicked},typeof children==='function'?children():children);
+  }
+  function TurnSources(props){
+    const sessionId=props.useSession(session=>session.sessionId||session.id),{model}=useEvidence(sessionId);
+    const turn=props.turn?.turn??props.turn?.id??props.turn;
+    const messages=model.messages.filter(message=>message.turn===turn),linked=new Map();
+    for(const message of messages)for(const source of citations(model,message))linked.set(source.id,{...source,asOfSeq:message.seq,answerTurn:message.turn});
+    const inspected=model.sources.filter(source=>source.turn===turn);
+    if(!linked.size&&!inspected.length)return null;
+    return h('div',{className:'qx-evidence-turn','data-qx-ui':true},h('button',{type:'button',onClick:()=>open(sessionId,undefined,{turn})},linked.size?`引用依据 ${linked.size}`:`本轮查阅 ${inspected.length}`),
+      [...linked.values()].slice(0,2).map(source=>h('button',{type:'button',className:'qx-evidence-chip',key:source.id,title:source.title,onClick:()=>open(sessionId,source)},source.title||source.siteName||'来源')),
+      [...linked.values()].some(source=>source.status==='unresolved')&&h('span',{className:'qx-evidence-pending'},'含待核对链接'));
+  }
+  for(const [name,Component] of [['sidebar.right.pane.tab',Panel],['sidebar.right.pane.tab.title',SourceTitle]])
+    disposers.push(ctx.slots.inject(name,()=>ctx.slots.register({name,key:provider},Component)));
+  disposers.push(ctx.slots.inject('conversation.chat.turnTail',()=>ctx.slots.register({name:'conversation.chat.turnTail',id:'qx-evidence-sources',order:20},TurnSources)));
+  disposers.push(ctx.slots.inject('conversation.input.dock',()=>ctx.slots.register({name:'conversation.input.dock',id:'qx-evidence-observer',order:1000},EvidenceObserver)));
+  window.qxEvidenceReply=ReplyBoundary;window.dispatchEvent(new Event('qx-evidence-ready'));
+  return()=>{disposed=true;disposers.reverse().forEach(dispose=>dispose());answerNodes.clear();if(window.qxEvidenceReply===ReplyBoundary)delete window.qxEvidenceReply;window.dispatchEvent(new Event('qx-evidence-ready'))};
+};

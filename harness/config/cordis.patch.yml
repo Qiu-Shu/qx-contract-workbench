@@ -3,6 +3,8 @@
     default: qunxing
 - id: session-title-llm
   disabled: true
+- id: ui-sidebar-browser
+  disabled: false
 - insert:
     - id: qx-verified-delivery
       name: D:/qx-harness-workbench-20261102/plugins/verified-delivery/index.mjs

@@ -1,0 +1,104 @@
+/* Harness 0.2.2-alpha.2 aliases live on body, including its dark-theme variant.
+   Resolve this bridge there so a theme change reaches every injected surface.
+   The fallbacks also serve the standalone media page without a second theme. */
+body {
+  --qx-ui-bg: var(--dsw-alias-bg-base, light-dark(#fff, #151517));
+  --qx-ui-surface: var(--dsw-alias-bg-layer-1, light-dark(#fff, #232324));
+  --qx-ui-subtle: var(--dsw-alias-bg-module-platform, light-dark(#f5f6f8, #303033));
+  --qx-ui-text: var(--dsw-alias-label-primary, light-dark(#0f1115, #f9fafb));
+  --qx-ui-muted: var(--dsw-alias-label-secondary, light-dark(#61666b, #b6bbc3));
+  --qx-ui-border: var(--dsw-alias-border-l2, light-dark(#0000001a, #ffffff1f));
+  --qx-ui-border-strong: var(--dsw-alias-border-l4, light-dark(#00000029, #ffffff33));
+  --qx-ui-hover: var(--dsw-alias-interactive-bg-hover, light-dark(#2631480f, #ffffff14));
+  --qx-ui-selected: var(--dsw-alias-interactive-bg-active, light-dark(#2631481a, #ffffff24));
+  --qx-ui-primary: var(--dsw-alias-button-primary-fill, var(--qx-ui-text));
+  --qx-ui-primary-hover: var(--dsw-alias-button-primary-hover, color-mix(in srgb, var(--qx-ui-primary) 85%, var(--qx-ui-bg)));
+  --qx-ui-on-primary: var(--dsw-alias-label-primary-foreground, var(--qx-ui-bg));
+  --qx-ui-accent: var(--dsw-alias-state-business-primary, light-dark(#4176e6, #7aaaff));
+  --qx-ui-link: var(--dsw-alias-link, var(--qx-ui-accent));
+  --qx-ui-focus: var(--qx-ui-accent);
+  --qx-ui-selection: var(--dsw-alias-bg-document-selection, color-mix(in srgb, var(--qx-ui-accent) 28%, transparent));
+  /* Keep native status hues while making small text readable on tinted surfaces. */
+  --qx-ui-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, light-dark(#b42318, #f25a5a)) 85%, var(--qx-ui-text));
+  --qx-ui-danger-bg: var(--dsw-alias-code-diff-deleted, color-mix(in srgb, var(--qx-ui-danger) 10%, transparent));
+  --qx-ui-success: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 50%, var(--qx-ui-text));
+  --qx-ui-success-bg: var(--dsw-alias-code-diff-added, color-mix(in srgb, var(--qx-ui-success) 10%, transparent));
+  --qx-ui-warning: color-mix(in srgb, var(--dsw-alias-state-warn-label, #dd8629) 50%, var(--qx-ui-text));
+  --qx-ui-warning-bg: var(--dsw-alias-state-warn-tertiary, color-mix(in srgb, var(--qx-ui-warning) 10%, var(--qx-ui-bg)));
+  --qx-ui-highlight: color-mix(in srgb, var(--dsw-alias-state-warn-label, #cc9226) 27%, var(--qx-ui-bg));
+  --qx-ui-memory: var(--dsh-file-type-violet, #8b76f6);
+  --qx-ui-scrollbar: var(--dsw-alias-scrollbar-bg-l1, color-mix(in srgb, var(--qx-ui-text) 25%, var(--qx-ui-bg)));
+  --qx-ui-backdrop: var(--dsw-alias-bg-mask-1, light-dark(#0000003d, #00000080));
+  --qx-ui-shadow: var(--dsw-elevation-panel, 0 3px 16px #00000014);
+  --qx-ui-radius-sm: var(--dsw-radius-sm, 8px);
+  --qx-ui-radius-md: var(--dsw-radius-md, 12px);
+  --qx-ui-font: var(--dsw-font-family, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  --qx-ui-space-1: 4px;
+  --qx-ui-space-2: 8px;
+  --qx-ui-space-3: 12px;
+  --qx-ui-space-4: 16px;
+  --qx-ui-space-5: 24px;
+  --qx-ui-control-height: 36px;
+  --qx-ui-color-scheme: light;
+}
+
+body[data-ds-dark-theme] {
+  --qx-ui-color-scheme: dark;
+}
+
+/* These defaults are scoped to QX additions; native Harness controls keep theirs. */
+:where(.qx-kb, .qx-memory, .qx-layered, .qx-work-knowledge, .qx-wx,
+  .qx-components, .qx-component-notice, .qx-update-panel, .qx-content-panel,
+  .qx-privacy, .qx-compare, .qx-business-dock, .qx-business-sidebar, [data-qx-ui]) {
+  font-family: var(--qx-ui-font);
+  accent-color: var(--qx-ui-accent);
+  caret-color: var(--qx-ui-accent);
+  scrollbar-color: var(--qx-ui-scrollbar) transparent;
+  color-scheme: var(--qx-ui-color-scheme);
+}
+
+/* The former per-panel primary declarations now share the native Button variant. */
+:is(.qx-kb .qx-kb-primary, .qx-memory button.primary, .qx-layered .primary,
+  .qx-wx .qx-wx-primary, .qx-business-dock .qx-business-primary,
+  .qx-compare .qx-compare-primary, .qx-content-panel .qx-content-primary) {
+  background: var(--qx-ui-primary);
+  border-color: var(--qx-ui-primary);
+  color: var(--qx-ui-on-primary);
+}
+
+:is(.qx-kb .qx-kb-primary, .qx-memory button.primary, .qx-layered .primary,
+  .qx-wx .qx-wx-primary, .qx-business-dock .qx-business-primary,
+  .qx-compare .qx-compare-primary, .qx-content-panel .qx-content-primary):hover:enabled {
+  background: var(--qx-ui-primary-hover);
+  border-color: var(--qx-ui-primary-hover);
+  color: var(--qx-ui-on-primary);
+}
+
+:where(.qx-kb, .qx-memory, .qx-layered, .qx-work-knowledge, .qx-wx,
+  .qx-components, .qx-update-panel, .qx-content-panel, .qx-privacy,
+  .qx-compare, .qx-business-dock, .qx-business-sidebar, [data-qx-ui])
+  :where(input, textarea)::placeholder {
+  color: var(--qx-ui-muted);
+  opacity: 1;
+}
+
+:where(.qx-kb, .qx-memory, .qx-layered, .qx-work-knowledge, .qx-wx,
+  .qx-components, .qx-component-notice, .qx-update-panel, .qx-content-panel,
+  .qx-privacy, .qx-compare, .qx-business-dock, .qx-business-sidebar, [data-qx-ui])
+  :where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--qx-ui-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.qx-kb, .qx-memory, .qx-layered, .qx-work-knowledge, .qx-wx,
+    .qx-components, .qx-component-notice, .qx-update-panel, .qx-content-panel,
+    .qx-privacy, .qx-compare, .qx-business-dock, .qx-business-sidebar, [data-qx-ui]),
+  :where(.qx-kb, .qx-memory, .qx-layered, .qx-work-knowledge, .qx-wx,
+    .qx-components, .qx-component-notice, .qx-update-panel, .qx-content-panel,
+    .qx-privacy, .qx-compare, .qx-business-dock, .qx-business-sidebar, [data-qx-ui]) * {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}

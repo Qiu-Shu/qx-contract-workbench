@@ -332,23 +332,39 @@ window.qxInstallBusiness=function(ctx,React){
     }
     return rows;
   }
+  // Refresh existing answers if the evidence plugin loads after the business renderer.
+  const evidenceChanged=()=>publish({});
+  window.addEventListener('qx-evidence-ready',evidenceChanged);
+  disposers.push(()=>window.removeEventListener('qx-evidence-ready',evidenceChanged));
   function ReplyContent(props){
     const id=props.useSession(session=>session.sessionId||session.id),data=useBusiness(),[notice,setNotice]=React.useState('');
     const blocks=props.node?.data?.blocks||[],text=blocks.filter(block=>block.kind==='text').map(block=>block.text).join('');
     const final=props.node?.data?.finalNode;
-    if(data.states[id]?.mode==='contract'&&props.groupPart!=='reasoning'&&props.node.data.status==='settled'&&Number.isSafeInteger(final?.seq)&&text.includes(':chars:'))
-      return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,key:id+':'+final.seq},props.renderOriginal());
+    if(props.groupPart==='reasoning')return props.renderOriginal();
+    function markdown(parts=blocks){
+      const linked=window.qxEvidenceLinkedBlocks?.(parts,id,final?.messageId)??parts;
+      if(linked===blocks)return props.renderOriginal();
+      return props.renderOriginal({node:{...props.node,data:{...props.node.data,blocks:linked}}});
+    }
+    function withEvidence(render){
+      const Boundary=window.qxEvidenceReply;
+      if(!Boundary||!final)return render();
+      return h(Boundary,{sessionId:id,messageId:final.messageId,messageSeq:final.seq,
+        turn:props.node.location?.turn?.turn??props.node.data.turn},render);
+    }
+    if(data.states[id]?.mode==='contract'&&props.node.data.status==='settled'&&Number.isSafeInteger(final?.seq)&&text.includes(':chars:'))
+      return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,key:id+':'+final.seq},withEvidence(markdown));
     const start=text.indexOf('【可发送回复】'),split=text.indexOf('【律师参考】',start+7);
-    if(data.states[id]?.mode!=='reception'||start<0||split<0||props.groupPart==='reasoning')return props.renderOriginal();
+    if(data.states[id]?.mode!=='reception'||start<0||split<0)return withEvidence(markdown);
     const reply=text.slice(start+'【可发送回复】'.length,split).trim(),notes=text.slice(split+'【律师参考】'.length).trim();
     let inserted=false;const visible=blocks.flatMap(block=>{if(block.kind!=='text')return [block];if(inserted)return [];inserted=true;return [{...block,text:reply}];});
     const settled=props.node.data.status==='settled';
     async function action(task){try{await task();}catch(e){setNotice(e.message)}}
-    return h('section',{className:'qx-business-reply','aria-label':'客户接待回复'},h('p',{className:'qx-business-eyebrow'},'可发送给客户'),props.renderOriginal({node:{...props.node,data:{...props.node.data,blocks:visible}}}),
+    return withEvidence(()=>h('section',{className:'qx-business-reply','aria-label':'客户接待回复'},h('p',{className:'qx-business-eyebrow'},'可发送给客户'),markdown(visible),
       settled&&h('div',{className:'qx-business-controls'},h('button',{type:'button',onClick:()=>void action(async()=>{await navigator.clipboard.writeText(reply);setNotice('已复制客户回复，不含律师参考。')})},'复制回复'),
         h('button',{type:'button',onClick:()=>void action(()=>send(id,'请把以下客户回复缩短，保留关键事实和下一步。待改写文本：'+JSON.stringify(reply)))},'更简短'),
         h('button',{type:'button',onClick:()=>void action(()=>send(id,'请基于当前客户情况，拟一段自然推进预约咨询的回复；未确认的时间和费用不要编造。'))},'推进预约')),
-      notes&&h('details',{className:'qx-business-notes'},h('summary',null,'律师参考 · 内部使用'),h('div',{className:'qx-business-prose'},notes)),notice&&h('p',{role:'status'},notice));
+      notes&&h('details',{className:'qx-business-notes'},h('summary',null,'律师参考 · 内部使用'),markdown([{kind:'text',text:notes}])),notice&&h('p',{role:'status'},notice)));
   }
   disposers.push(ctx.slots.inject('sidebar.workspaces.business',()=>ctx.slots.register({name:'sidebar.workspaces.business',id:'qx-business-entries',order:0},Entries)));
   disposers.push(ctx.slots.inject('conversation.chat.assistant.business',()=>ctx.slots.register({name:'conversation.chat.assistant.business',priority:-100,select:props=>props},Reply)));
@@ -356,14 +372,14 @@ window.qxInstallBusiness=function(ctx,React){
   const refresh=()=>api().then(data=>{indexReady=true;publish({index:data.items});}).catch(e=>{if(!controller.signal.aborted)publish({error:e.message})});
   void refresh();window.addEventListener('focus',refresh);disposers.push(()=>window.removeEventListener('focus',refresh));
   const style=document.createElement('style');style.textContent=`
-  .qx-business-sidebar{display:flex;flex-direction:column;min-height:0;height:100%;width:100%}.qx-business-native-workspaces{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}.qx-business-entries{padding:6px 8px 12px;border-bottom:1px solid var(--border-color,#e5e5e5);flex-shrink:0;max-height:50vh;overflow:auto}.qx-business-eyebrow{font-size:11px;color:var(--text-secondary,#737373);margin:6px 6px 9px;letter-spacing:.04em}
+  .qx-business-sidebar{display:flex;flex-direction:column;min-height:0;height:100%;width:100%}.qx-business-native-workspaces{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}.qx-business-entries{padding:6px 8px 12px;border-bottom:1px solid var(--qx-ui-border);flex-shrink:0;max-height:50vh;overflow:auto}.qx-business-eyebrow{font-size:11px;color:var(--qx-ui-muted);margin:6px 6px 9px;letter-spacing:.04em}
   .qx-business-entries,.qx-contract-flow{
-    --qx-action:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 73%,var(--dsw-alias-label-primary,#20242c));
-    --qx-action-wash:color-mix(in srgb,var(--qx-action) 10%,var(--dsw-alias-bg-base,#fff));
-    --qx-action-surface:color-mix(in srgb,var(--dsw-alias-label-primary,#20242c) 4%,var(--dsw-alias-bg-base,#fff));
-    --qx-action-line:var(--dsw-alias-border-l2,#d9dce2);
-    font-family:var(--dsw-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif);
-    color:var(--dsw-alias-label-primary,#24272c);
+    --qx-action:var(--qx-ui-link);
+    --qx-action-wash:var(--qx-ui-selected);
+    --qx-action-surface:var(--qx-ui-subtle);
+    --qx-action-line:var(--qx-ui-border);
+    font-family:var(--qx-ui-font);
+    color:var(--qx-ui-text);
   }
   .qx-business-entry-row{display:flex;align-items:center;gap:2px}
   .qx-business-entry,.qx-business-history-toggle,.qx-business-history button{
@@ -373,10 +389,10 @@ window.qxInstallBusiness=function(ctx,React){
   .qx-business-entry>svg{flex:none}
   .qx-business-entries[data-compact]{padding-inline:0}
   .qx-business-entries[data-compact] .qx-business-entry{width:100%;justify-content:center;padding-inline:0}
-  .qx-business-plus{margin-left:auto;color:var(--dsw-alias-label-secondary,#626977)}
-  .qx-business-entry:hover:enabled,.qx-business-history-toggle:hover,.qx-business-history button:hover{background:var(--dsw-alias-interactive-bg-hover,#eff1f4)}
+  .qx-business-plus{margin-left:auto;color:var(--qx-ui-muted)}
+  .qx-business-entry:hover:enabled,.qx-business-history-toggle:hover,.qx-business-history button:hover{background:var(--qx-ui-hover)}
   .qx-business-entry[aria-current=true]{color:var(--qx-action);font-weight:600}
-  .qx-business-history-toggle{display:grid;place-items:center;width:28px;min-height:32px;color:var(--dsw-alias-label-secondary,#626977)}
+  .qx-business-history-toggle{display:grid;place-items:center;width:28px;min-height:32px;color:var(--qx-ui-muted)}
   .qx-business-history-toggle::before,.qx-contract-dock>details>summary::after{
     content:"";box-sizing:border-box;width:7px;height:7px;flex:none;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);
   }
@@ -384,11 +400,11 @@ window.qxInstallBusiness=function(ctx,React){
   .qx-business-history{padding:2px 4px 5px 28px;max-height:200px;overflow:auto}
   .qx-business-history button{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;min-height:32px;text-align:left;font-size:13px;padding:5px 9px}
   .qx-business-history button[aria-current=page]{background:var(--qx-action-wash);color:var(--qx-action);font-weight:600}
-  .qx-business-history p{font-size:12px;color:var(--dsw-alias-label-secondary,#626977)}
-  .qx-business-dock{padding:10px 12px;border:1px solid var(--border-color,#ded9cf);border-radius:8px;margin:0 0 8px;background:var(--surface-primary,transparent);font-size:13px}.qx-business-dock-title{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.qx-business-dock-title span,.qx-business-help,.qx-business-loading{font-size:12px;color:var(--text-secondary,#74706a)}.qx-business-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px}.qx-business-controls button,.qx-business-dock button{border:1px solid var(--border-color,#cec7ba);background:var(--surface-primary,transparent);color:inherit;padding:6px 10px;border-radius:5px;cursor:pointer;font:inherit}.qx-business-controls button:hover:enabled,.qx-business-dock button:hover:enabled{background:var(--surface-hover,#ece9e3)}.qx-business-dock button[aria-pressed=true],.qx-business-dock .qx-business-primary{background:#57482f;color:#fff;border-color:#57482f}.qx-business-dock input:not([type=checkbox]),.qx-business-dock select,.qx-business-dock textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--border-color,#cfc9be);border-radius:4px;padding:6px;max-width:100%;min-width:0}.qx-business-dock textarea{width:100%;min-height:70px;box-sizing:border-box;margin:8px 0}.qx-business-field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.qx-business-confirm,.qx-business-handoff{margin-top:12px;padding-top:10px;border-top:1px solid #ddd4c5}.qx-business-error{color:#ac422d;font-size:12px;overflow-wrap:anywhere}.qx-business-prose{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}.qx-business-reply .qx-business-eyebrow{margin-left:0}.qx-business-notes{margin-top:14px;padding:10px 12px;border-left:2px solid #c6bfae;background:var(--surface-secondary,#f5f3ee)}.qx-business-notes summary{cursor:pointer;font-size:12px;color:var(--text-secondary,#625b50)}.qx-business-entries button:focus-visible,.qx-business-dock button:focus-visible,.qx-business-reply button:focus-visible{outline:2px solid #967943;outline-offset:2px}.qx-business-dock button:disabled,.qx-business-entries button:disabled{opacity:.5;cursor:wait}@media(max-width:700px){.qx-business-dock-title span{display:block;width:100%}.qx-business-controls{gap:5px}.qx-business-dock{padding:8px}.qx-business-dock button{min-height:34px}}
+  .qx-business-history p{font-size:12px;color:var(--qx-ui-muted)}
+.qx-business-dock{padding:10px var(--qx-ui-space-3);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);margin:0 0 var(--qx-ui-space-2);background:var(--qx-ui-surface);font-size:13px}.qx-business-dock-title{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.qx-business-dock-title span,.qx-business-help,.qx-business-loading{font-size:12px;color:var(--qx-ui-muted)}.qx-business-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:var(--qx-ui-space-2)}.qx-business-controls button,.qx-business-dock button{min-height:var(--qx-ui-control-height);border:1px solid var(--qx-ui-border);background:var(--qx-ui-surface);color:inherit;padding:6px 10px;border-radius:var(--qx-ui-radius-sm);cursor:pointer;font:inherit}.qx-business-controls button:hover:enabled,.qx-business-dock button:hover:enabled{background:var(--qx-ui-hover)}.qx-business-dock button[aria-pressed=true]{background:var(--qx-ui-selected);color:var(--qx-ui-text);border-color:var(--qx-ui-border-strong)}.qx-business-dock input:not([type=checkbox]),.qx-business-dock select,.qx-business-dock textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);padding:6px;max-width:100%;min-width:0}.qx-business-dock textarea{width:100%;min-height:70px;box-sizing:border-box;margin:var(--qx-ui-space-2) 0}.qx-business-field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.qx-business-confirm,.qx-business-handoff{margin-top:var(--qx-ui-space-3);padding-top:10px;border-top:1px solid var(--qx-ui-border)}.qx-business-error{color:var(--qx-ui-danger);font-size:12px;overflow-wrap:anywhere}.qx-business-prose{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}.qx-business-reply .qx-business-eyebrow{margin-left:0}.qx-business-notes{margin-top:14px;padding:10px var(--qx-ui-space-3);border-left:1px solid var(--qx-ui-border);background:var(--qx-ui-subtle)}.qx-business-notes summary{cursor:pointer;font-size:12px;color:var(--qx-ui-muted)}.qx-business-entries button:focus-visible,.qx-business-dock button:focus-visible,.qx-business-reply button:focus-visible{outline:2px solid var(--qx-ui-focus);outline-offset:2px}.qx-business-dock button:disabled,.qx-business-entries button:disabled{opacity:.5;cursor:wait}@media(max-width:700px){.qx-business-dock-title span{display:block;width:100%}.qx-business-controls{gap:5px}.qx-business-dock{padding:var(--qx-ui-space-2)}.qx-business-dock button{min-height:var(--qx-ui-control-height)}}
   .qx-business-dock.qx-contract-flow{
     width:min(calc(100% - 32px),44.5rem);box-sizing:border-box;margin:0 auto 6px;padding:12px 14px;border:1px solid var(--qx-action-line);
-    border-radius:12px;background:var(--dsw-alias-bg-base,#fff);font-size:13px;line-height:1.55;overflow-wrap:anywhere;
+    border-radius:12px;background:var(--qx-ui-bg);font-size:13px;line-height:1.55;overflow-wrap:anywhere;
   }
   .qx-business-dock.qx-contract-dock{padding:0}
   .qx-contract-dock>details>summary{
@@ -396,7 +412,7 @@ window.qxInstallBusiness=function(ctx,React){
     padding:7px 15px;border-radius:11px;list-style:none;font-weight:600;cursor:pointer;
   }
   .qx-contract-dock>details>summary::-webkit-details-marker{display:none}
-  .qx-contract-dock>details>summary::after{margin-right:2px;color:var(--dsw-alias-label-secondary,#626977)}
+  .qx-contract-dock>details>summary::after{margin-right:2px;color:var(--qx-ui-muted)}
   .qx-contract-dock>details>summary:hover{background:var(--qx-action-surface)}
   .qx-contract-settings{max-height:min(35vh,22rem);overflow:auto;overscroll-behavior:contain;padding:2px 14px 12px;border-top:1px solid var(--qx-action-line)}
   .qx-contract-flow [role=group]{margin:10px 0 12px}
@@ -406,7 +422,7 @@ window.qxInstallBusiness=function(ctx,React){
     display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;min-height:32px;
     padding:5px 11px;border:1px solid transparent;border-radius:8px;background:var(--qx-action-surface);line-height:1.45;
   }
-  .qx-contract-flow .qx-business-controls button:hover:enabled,.qx-contract-flow>button:hover:enabled{background:var(--dsw-alias-interactive-bg-hover,#e8ebef)}
+  .qx-contract-flow .qx-business-controls button:hover:enabled,.qx-contract-flow>button:hover:enabled{background:var(--qx-ui-hover)}
   .qx-contract-flow .qx-business-controls button[aria-pressed]::before{
     content:"";box-sizing:border-box;flex:none;width:9px;height:9px;border:1px solid currentColor;border-radius:50%;
   }
@@ -414,11 +430,12 @@ window.qxInstallBusiness=function(ctx,React){
   .qx-contract-flow .qx-business-controls button[aria-pressed=true],.qx-contract-flow .qx-business-controls button[aria-pressed=true]:hover:enabled{
     background:var(--qx-action-wash);color:var(--qx-action);border-color:var(--qx-action);font-weight:600;
   }
-  .qx-contract-flow button.qx-business-primary,.qx-contract-flow button.qx-business-primary:hover:enabled{
-    background:var(--qx-action);color:var(--dsw-alias-bg-base,#fff);font-weight:600;
+  .qx-contract-flow button.qx-business-primary{
+    background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);font-weight:600;
   }
+  .qx-contract-flow button.qx-business-primary:hover:enabled{background:var(--qx-ui-primary-hover)}
   .qx-contract-flow .qx-business-field :is(input,textarea){font-weight:400;border-color:var(--qx-action-line);border-radius:8px;padding:7px 10px;caret-color:var(--qx-action)}
-  .qx-contract-flow .qx-business-error{color:var(--dsw-alias-state-error,#ab3028)}
+  .qx-contract-flow .qx-business-error{color:var(--qx-ui-danger)}
   .qx-contract-dock>:is(small,p,button,.qx-business-controls){margin:4px 14px 8px}
   .qx-business-entries button:focus-visible,.qx-contract-flow :is(button,summary,input,textarea):focus-visible{outline:2px solid var(--qx-action);outline-offset:2px}
   .qx-business-history button:focus-visible{outline-offset:-2px}

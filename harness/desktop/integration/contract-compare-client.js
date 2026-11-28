@@ -267,7 +267,7 @@ window.qxInstallContractComparison=function(ctx,React){
     const excerpt=source&&h(SourceExcerpt,{source:source.value,sectionRef:section,onReturn:back,returnLabel});
     const views=note?new Set(rows.map(item=>viewLabel(item?.revision_mode))):null;
     const singleView=views?.size===1&&views.values().next().value;
-    return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
+    return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'data-qx-ui':true,'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
       h('h3',null,note?(singleView?singleView+'审查意见':'合同审查意见'):'开庭提纲 · 判断依据'),
       note&&receipt.content&&h('p',{className:'qx-review-content'},receipt.content),
       note&&h('button',{type:'button',className:'qx-review-open',onClick:exportWord,disabled:exporting},exporting?'正在导出…':'导出 Word'),
@@ -493,28 +493,27 @@ window.qxInstallContractComparison=function(ctx,React){
   window.qxComparisonPanel=Panel;window.dispatchEvent(new Event('qx-comparison-ready'));
 
   const style=document.createElement('style');style.textContent=`
-  .qx-dossier-ledger{color:var(--dsw-alias-label-primary,#29251f);font:14px/1.65 system-ui,sans-serif;overflow-wrap:anywhere;min-width:0}
+  .qx-dossier-ledger{color:var(--qx-ui-text);font:var(--dsh-content-font-size,14px)/1.65 var(--qx-ui-font);overflow-wrap:anywhere;min-width:0}
   .qx-dossier-ledger h3{font-size:1em;margin:8px 0}.qx-dossier-ledger ol{list-style:none;padding:0;margin:0}
-  .qx-dossier-ledger li{padding:8px 0;border-top:1px solid var(--dsw-alias-border-default,#d8d2c8)}
+  .qx-dossier-ledger li{padding:8px 0;border-top:1px solid var(--qx-ui-border)}
   .qx-dossier-ledger p{margin:2px 0}.qx-dossier-ledger .qx-reply-sources{margin:4px 0;justify-content:space-between}
-  .qx-dossier-quote,.qx-dossier-note,.qx-dossier-ledger .qx-reply-sources>span{font-size:13px;color:var(--dsw-alias-label-secondary,#60594d)}
-  .qx-dossier-unverified{color:var(--dsw-alias-label-primary,#544129);text-decoration:underline dotted;text-underline-offset:3px}
+  .qx-dossier-quote,.qx-dossier-note,.qx-dossier-ledger .qx-reply-sources>span{font-size:13px;color:var(--qx-ui-muted)}
+  .qx-dossier-unverified{color:var(--qx-ui-text);text-decoration:underline dotted;text-underline-offset:3px}
   [data-document-preview] div:has(> [data-slot="sidebar.right.tab.document.actions"] .qx-compare-preview.qx-compare-open){flex-wrap:wrap;height:auto;min-height:38px;align-items:flex-start}
   .qx-compare-preview.qx-compare-open{flex-basis:100%;width:100%}.qx-compare-preview>button{white-space:nowrap}.qx-compare-preview:not(.qx-compare-open){flex:none;margin-bottom:0}
   .qx-compare,.qx-contract-reply {
-    --qx-ink:var(--dsw-alias-label-primary,#202328);
-    --qx-paper:var(--dsw-alias-bg-base,#fff);
-    --qx-line:var(--dsw-alias-border-l2,#daddE2);
-    --qx-subtle:color-mix(in srgb,var(--qx-ink) 65%,var(--qx-paper));
-    --qx-blue:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 72%,var(--qx-ink));
-    --qx-tint:color-mix(in srgb,var(--qx-blue) 8%,var(--qx-paper));
-    --qx-row:color-mix(in srgb,var(--qx-ink) 3%,var(--qx-paper));
+    --qx-ink:var(--qx-ui-text);
+    --qx-paper:var(--qx-ui-bg);
+    --qx-line:var(--qx-ui-border);
+    --qx-subtle:var(--qx-ui-muted);
+    --qx-blue:var(--qx-ui-link);
+    --qx-tint:var(--qx-ui-selected);
+    --qx-row:var(--qx-ui-subtle);
   }
   .qx-compare {
-    --qx-delete:#963f37;--qx-insert:#256a48;min-width:0;margin:0 0 8px;color:var(--qx-ink);
-    font:13px/1.6 var(--dsw-font-family,system-ui,"Microsoft YaHei UI",sans-serif);font-variant-numeric:tabular-nums;
+    --qx-delete:var(--qx-ui-danger);--qx-insert:var(--qx-ui-success);min-width:0;margin:0 0 8px;color:var(--qx-ink);
+    font:13px/1.6 var(--qx-ui-font);font-variant-numeric:tabular-nums;
   }
-  body[data-ds-dark-theme] .qx-compare {--qx-delete:#ffaea6;--qx-insert:#85dbab}
   .qx-compare * {box-sizing:border-box}
   section.qx-compare :is(button,select,input),.qx-reply-sources button,.qx-source-header button {
     max-width:100%;min-height:34px;padding:5px 10px;border:1px solid var(--qx-line);border-radius:8px;
@@ -526,29 +525,29 @@ window.qxInstallContractComparison=function(ctx,React){
     background:var(--qx-tint);color:var(--qx-blue);border-color:transparent;font-weight:600;
   }
   .qx-compare .qx-compare-filters button[aria-pressed=true],.qx-compare>button[aria-expanded=true],.qx-reply-sources button[aria-pressed=true] {
-    background:var(--qx-blue);color:var(--qx-paper);border-color:transparent;
+    background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);border-color:transparent;
   }
   .qx-compare.qx-compare-open :focus-visible,section.qx-compare>button:focus-visible,.qx-reply-sources button:focus-visible,.qx-source-header button:focus-visible,.qx-contract-reply code[role=button]:focus-visible {
-    outline:2px solid var(--qx-blue);outline-offset:2px;
+    outline:2px solid var(--qx-ui-focus);outline-offset:2px;
   }
   .qx-reply-sources {display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 4px}
   .qx-reply-sources strong {font-size:13px;color:var(--qx-subtle)}
   .qx-reply-sources button,.qx-source-header button {min-height:36px;padding:6px 11px;font-size:13px;line-height:1.45;overflow-wrap:anywhere;scroll-margin-block:16px}
-  ::highlight(qx-contract-quote) {background-color:rgba(255,193,35,.55)}
+  ::highlight(qx-contract-quote) {background-color:var(--qx-ui-highlight);color:var(--qx-ui-text)}
   .qx-contract-reply code[data-qx-source-label] {
     display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0!important;
     cursor:pointer;color:var(--qx-blue);background:none;padding:0;border-radius:3px;
   }
   .qx-contract-reply code[data-qx-source-label]>* {display:none!important}
   .qx-contract-reply code[data-qx-source-label]::after {
-    content:attr(data-qx-source-label);font:550 13px/1.6 var(--dsw-font-family,system-ui,sans-serif);
+    content:attr(data-qx-source-label);font:550 13px/1.6 var(--qx-ui-font);
     text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;
   }
   .qx-compare-body {
     container:qx-compare / inline-size;min-width:0;max-height:64vh;overflow:auto;margin-top:8px;
     padding:12px 0 0;border-top:1px solid var(--qx-line);background:var(--qx-paper);
   }
-  .qx-compare-body,.qx-compare-results {scrollbar-color:var(--dsw-alias-border-l4,#aab2bd) transparent}
+  .qx-compare-body,.qx-compare-results {scrollbar-color:var(--qx-ui-scrollbar) transparent}
   .qx-compare p {margin:6px 0;overflow-wrap:anywhere}
   .qx-compare h2,.qx-compare h3 {font-weight:650;line-height:1.45;margin:0;letter-spacing:-.015em}
   .qx-compare h2 {font-size:calc(18px + var(--dsh-content-font-delta,0px))}
@@ -585,9 +584,9 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-compare .qx-compare-anchor button {min-height:28px;padding:2px 7px;color:var(--qx-blue);font-size:12px}
   .qx-compare-text,.qx-compare-source mark,.qx-compare-source>p {white-space:pre-wrap;overflow-wrap:anywhere}
   .qx-compare-text {font-size:calc(15px + var(--dsh-content-font-delta,0px));line-height:1.8}
-  .qx-compare :is(del,ins) {background:color-mix(in srgb,currentColor 9%,var(--qx-paper));text-decoration-thickness:1px}
-  .qx-compare del {color:var(--qx-delete);text-decoration-line:line-through}
-  .qx-compare ins {color:var(--qx-insert);text-decoration-line:underline;text-underline-offset:3px}
+  .qx-compare :is(del,ins) {text-decoration-thickness:1px}
+  .qx-compare del {background:var(--qx-ui-danger-bg);color:var(--qx-delete);text-decoration-line:line-through}
+  .qx-compare ins {background:var(--qx-ui-success-bg);color:var(--qx-insert);text-decoration-line:underline;text-underline-offset:3px}
   .qx-compare-facets,.qx-compare-detail-note {font-size:12px;color:var(--qx-subtle)}
   .qx-compare-facets {display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
   .qx-compare-detail-note {grid-column:1/-1;padding:0 16px}
@@ -597,7 +596,7 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-compare-ai-action p {min-width:0;margin:0}
   .qx-compare-ai-action button {flex-shrink:0}
   .qx-compare .qx-compare-error {color:var(--qx-delete)}
-  .qx-compare ::selection {background:var(--qx-blue);color:var(--qx-paper)}
+  .qx-compare ::selection {background:var(--qx-ui-selection);color:var(--qx-ui-text)}
   @container qx-compare (max-width:490px) {
     .qx-compare-pickers,.qx-compare-versions {grid-template-columns:1fr}
     .qx-compare-navigation>span:first-child {display:none}
@@ -611,7 +610,7 @@ window.qxInstallContractComparison=function(ctx,React){
       background:color-mix(in srgb,var(--qx-blue) 13%,var(--qx-paper));color:var(--qx-blue);
     }
     .qx-compare .qx-compare-filters button[aria-pressed=true]:hover,section.qx-compare>button[aria-expanded=true]:hover,.qx-reply-sources button[aria-pressed=true]:hover {
-      background:var(--qx-blue);color:var(--qx-paper);
+      background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);
     }
   }
   @media(pointer:coarse) {
@@ -624,13 +623,12 @@ window.qxInstallContractComparison=function(ctx,React){
   }
 
   .qx-review-note,.qx-source-reading {
-    --qx-mark:#fff0bd;
+    --qx-mark:var(--qx-ui-highlight);
     color:var(--qx-ink);
-    font-family:var(--dsw-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif);
+    font-family:var(--qx-ui-font);
     font-variant-numeric:tabular-nums;
     overflow-wrap:anywhere;
   }
-  body[data-ds-dark-theme] :is(.qx-review-note,.qx-source-reading){--qx-mark:#52462a}
   .qx-review-note {
     margin:12px 0;padding:15px 18px 13px;border:1px solid var(--qx-line);border-radius:14px;
     background:var(--qx-paper);box-sizing:border-box;min-width:0;
@@ -656,7 +654,7 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-review-note .qx-review-open,.qx-source-reading .qx-source-header button,.qx-review-note [role=alert] button {
     display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:34px;max-width:100%;
     padding:5px 10px;border:1px solid transparent;border-radius:8px;background:var(--qx-tint);color:var(--qx-blue);
-    font:600 13px/1.5 var(--dsw-font-family,system-ui,sans-serif);cursor:pointer;scroll-margin-block:14px;
+    font:600 13px/1.5 var(--qx-ui-font);cursor:pointer;scroll-margin-block:14px;
   }
   .qx-review-note .qx-review-open[aria-expanded=true] svg,.qx-source-reading details[open]>summary svg {transform:rotate(90deg)}
   .qx-review-note .qx-review-open[aria-busy=true] {cursor:progress}
@@ -690,12 +688,12 @@ window.qxInstallContractComparison=function(ctx,React){
   }
   .qx-source-metadata dt,.qx-source-metadata dd {margin:0}
   .qx-source-hash {font-family:var(--ds-font-family-code,ui-monospace,Consolas,monospace)}
-  .qx-review-note [role=alert] {margin:12px 0 0;color:var(--dsw-alias-state-error,#a13628)}
+  .qx-review-note [role=alert] {margin:12px 0 0;color:var(--qx-ui-danger)}
   :is(.qx-review-note,.qx-source-reading) :is(button,summary):focus-visible,.qx-source-reading:focus-visible {
-    outline:2px solid var(--qx-blue);outline-offset:2px;
+    outline:2px solid var(--qx-ui-focus);outline-offset:2px;
   }
   .qx-source-reading:focus:not(:focus-visible) {outline:0}
-  :is(.qx-review-note,.qx-source-reading) ::selection {background:var(--qx-blue);color:var(--qx-paper)}
+  :is(.qx-review-note,.qx-source-reading) ::selection {background:var(--qx-ui-selection);color:var(--qx-ui-text)}
   @media(hover:hover) {
     .qx-review-note .qx-review-open:hover,.qx-source-reading .qx-source-header button:hover,.qx-review-note [role=alert] button:hover {background:color-mix(in srgb,var(--qx-blue) 14%,var(--qx-paper))}
     .qx-source-reading summary:hover {color:var(--qx-blue)}
