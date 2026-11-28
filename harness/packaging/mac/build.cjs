@@ -7,6 +7,14 @@ const {assemble,run} = require('./native_payload.cjs');
 const {load} = require('../toolchain.cjs');
 const template = require('../app-template.json');
 const audit = path.join(__dirname,'audit_bundle.py');
+const {scheme} = require('../../desktop/personal-auth.cjs');
+function personalProtocols(enabled) {
+  return enabled?[{name:'庭序个人账号登录',schemes:[scheme]}]:[];
+}
+function verifyProtocols(plist,enabled){
+  const schemes=(plist.CFBundleURLTypes??[]).flatMap(row=>row.CFBundleURLSchemes??[]);
+  if(schemes.includes(scheme)!==enabled)throw Error('macOS login protocol registration does not match staged personal account config');
+}
 function nativeHost(os=process.platform, arch=process.arch) {
   if (os !== 'darwin' || arch !== 'arm64') throw Error('Requires a native Apple Silicon macOS 14+ host; no distribution artifacts created.');
 }
@@ -32,12 +40,13 @@ async function buildMac({cache,wheels,scratch,signed}) {
   const output = path.join(scratch,'out');
   const entitlements = path.join(__dirname,'entitlements.plist');
   const binaries = JSON.parse(fs.readFileSync(native,'utf8')).map(rel=>'Contents/Resources/workbench/'+rel);
+  const personal=fs.existsSync(path.join(app,'personal-cloud.json'));
   // Signing and stapling happen before the app's ZIP is created.
   await build({
     targets:Platform.MAC.createTarget(['dmg','zip'],Arch.arm64),projectDir:app,publish:'never',
     config:{
       appId:'cn.qunxing.harness.workbench', productName:template.productName, electronVersion:'44.8.0', electronDist:electron,
-      directories:{output}, asar:true, npmRebuild:false,
+      directories:{output}, asar:true, npmRebuild:false, protocols:personalProtocols(personal),
       files:['**/*','!pnpm-lock.yaml'], extraResources:[{from:payload,to:'workbench',filter:['**/*']}],
       publish:[require('../../desktop/update-config.json').feed],
       artifactName:'Tingxu-Lawyer-AI-${version}-mac-${arch}.${ext}',
@@ -50,6 +59,7 @@ async function buildMac({cache,wheels,scratch,signed}) {
   const zip = path.join(output,stem+'.zip'), dmg = path.join(output,stem+'.dmg');
   for (const item of [zip,dmg]) fs.accessSync(item);
   const unpacked = path.join(output,'mac-arm64',template.productName+'.app');
+  verifyProtocols(JSON.parse(execFileSync('plutil',['-convert','json','-o','-',path.join(unpacked,'Contents/Info.plist')],{encoding:'utf8'})),personal);
   const stamp = path.join(scratch,'app-before-acceptance.json');
   run('python3',[audit,unpacked,'stamp',stamp],scratch);
   const packagedPayload = path.join(unpacked,'Contents/Resources/workbench');
@@ -95,4 +105,4 @@ if (require.main === module) {
     console.log(await buildMac({cache:path.resolve(cache),wheels:path.resolve(wheels),scratch:path.resolve(scratch),signed:flag==='--signed'}));
   })().catch(error=>{console.error(error.message);process.exitCode=1;});
 }
-module.exports={buildMac,nativeHost};
+module.exports={buildMac,nativeHost,personalProtocols,verifyProtocols};

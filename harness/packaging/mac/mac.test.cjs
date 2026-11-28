@@ -4,6 +4,15 @@ const {EventEmitter} = require('node:events');
 const {createMacUpdateController} = require('./mac-updates.cjs');
 const {portableConfig} = require('./native_payload.cjs');
 const {nativeHost} = require('./build.cjs');
+test('the built plist must register the callback only for an account-enabled app',()=>{
+  const {personalProtocols,verifyProtocols}=require('./build.cjs');
+  const enabled={CFBundleURLTypes:[{CFBundleURLSchemes:personalProtocols(true)[0].schemes}]};
+  assert.deepEqual(personalProtocols(false),[]);
+  assert.equal(enabled.CFBundleURLTypes[0].CFBundleURLSchemes[0],'cn.tingxu.lawyer');
+  verifyProtocols(enabled,true);verifyProtocols({},false);
+  assert.throws(()=>verifyProtocols({},true));
+  assert.throws(()=>verifyProtocols(enabled,false));
+});
 const template = require('../payload-config/portable.json');
 const sha512 = Buffer.alloc(64).toString('base64');
 const update = {version:'1.2.4',files:[{url:'Tingxu-1.2.4-mac-arm64.zip',sha512}]};

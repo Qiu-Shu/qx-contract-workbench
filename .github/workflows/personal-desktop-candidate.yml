@@ -42,6 +42,8 @@ jobs:
             if ($LASTEXITCODE) {exit $LASTEXITCODE}
             node packaging/verify-candidate.cjs ../.local/candidate-output $env:GITHUB_SHA
             if ($LASTEXITCODE) {exit $LASTEXITCODE}
+            node packaging/check-release.cjs $stage ../.local/candidate-output (Join-Path $stage 'installer-check') --internal
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
           } finally {
             $parent = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
             if ((Split-Path -Parent ([IO.Path]::GetFullPath($stage))) -eq $parent -and (Test-Path -LiteralPath $stage)) {
@@ -57,6 +59,7 @@ jobs:
             .local/candidate-output/*.blockmap
             .local/candidate-output/*.yml
             .local/candidate-output/release-evidence.json
+            .local/candidate-output/internal-verification.json
             .local/candidate-output/source-manifest.json
           if-no-files-found: error
           include-hidden-files: true
