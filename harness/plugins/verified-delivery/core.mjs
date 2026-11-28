@@ -1,5 +1,5 @@
 import {readFile,realpath} from 'node:fs/promises';
-import {isAbsolute,relative,resolve,sep} from 'node:path';
+import {basename,isAbsolute,relative,resolve,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 
@@ -30,7 +30,7 @@ function unpack(message){
 export function deliveriesInTurn(messages){
  const start=messages.findLastIndex(m=>m.role==='user'&&(!m.source||m.source.kind==='user'));
  if(start<0)return null;
- const calls=new Map(),results=new Map(),exports=[];
+ const calls=new Map(),results=new Map(),exports=[],originalNotes=[],writtenNotes=[];
  for(const message of messages.slice(start+1)){
   if(message.role==='assistant')for(const block of message.content||[]){
    if(block.type!=='tool-call'||!block.name.startsWith(prefix))continue;
@@ -48,8 +48,38 @@ export function deliveriesInTurn(messages){
   // source failures still invalidate that scoped result until a valid retry.
   if(protectedNames.has(call.name))results.set(call.key,{call,value,malformedFailure:(call.malformed||call.invalidRouting)&&message.isError===true});
   if(call.name==='export_case')exports.push({call,value});
+  if(call.name==='read_case_note'&&value?.case_id===call.args.case_id)originalNotes.push(value);
+  if(call.name==='get_case'&&value?.case?.id===call.args.case_id&&Array.isArray(value.notes))originalNotes.push(...value.notes);
+  if(call.name==='record_case_note'&&value?.id&&value.case_id===call.args.case_id)writtenNotes.push({...call.args,id:value.id});
  }
- return results.size?{results:[...results.values()],exports}:null;
+ const userText=messages[start].content.filter(b=>b.type==='text').map(b=>b.text).join('\n');
+ return results.size?{results:[...results.values()],exports,originalNotes,writtenNotes,userText}:null;
+}
+function asksForReviewNote(text){
+ const subject=/(?:内部(?:来源)?核对稿|内部稿|文稿)(?:的)?(?:摘要|要点|总结|小结|分析)/u;
+ const save=/(?:保存|存为|存成|存入|记为|记入|另存|添加|写入)[^。；！？\n]{0,12}(?:笔记|备忘录)/u;
+ return text.replace(/[，：:]\s*内容(?:是|为)/gu,'').split(/[，,。；！？：:\n]/u).some(part=>subject.test(part)&&save.test(part)&&
+  !/(?:不要|不用|不必|无需|不需|别|禁止|不再)[^，。；！？\n]{0,24}(?:保存|另存|存为|存成|存入|记为|记入|添加|写入)/u.test(part));
+}
+function repeatedDraft(block,state){
+ if(block?.type!=='tool-call'||block.name!==prefix+'record_case_note')return false;
+ let note;try{note=JSON.parse(block.arguments);}catch{return false;}
+ if(!['internal_note','legal_research_issue_memo'].includes(note?.kind)||typeof note.content!=='string'||!note.content.trim())return false;
+ if(state.userText.includes(note.content)||state.originalNotes.some(n=>n.case_id===note.case_id&&n.content===note.content))return false;
+ const candidates=state.results.filter(({call,value})=>{
+  const receipt=value?.delivery;
+  if(call.name!=='build_source_bound_litigation'||value?.legal_review?.authority_scope!=='case_materials_only'||
+     receipt?.case_id!==note.case_id||!receipt.documents?.length||!value.case_material_analysis)return false;
+  if(value.source_contexts?.some(s=>s.text?.includes(note.content)))return false;
+  if(note.content.includes(value.case_material_analysis))return true;
+  const citesSameSources=Array.isArray(note.citations)&&note.citations.length>0&&note.citations.every(c=>
+   receipt.sources.some(s=>s.path===c.path&&(!c.sha256||s.sha256===c.sha256)));
+  // Require a reference to the saved draft itself. Sharing a case or sources alone is common for independent notes.
+  const identifiesFile=receipt.documents.some(d=>note.content.includes(basename(d.path)));
+  const identifiesReview=/(?:内部(?:来源)?核对稿|内部稿|文稿)(?:的)?(?:要点|摘要|总结|小结|归档)/u.test(note.content);
+  return identifiesReview&&(identifiesFile||citesSameSources);
+ });
+ return candidates.length===1?{note,receipt:candidates[0]}:null;
 }
 async function safeFile(root,path){
  if(typeof path!=='string'||path.includes('\0'))throw Error('invalid path');
@@ -105,7 +135,21 @@ export async function canonicalDelivery(state,workspace){
     const label=doc.label==='内部核对稿（勿外发）'?doc.label:doc.label==='已保存记录的 Word'?doc.label:'文稿';
     links.push(`[${label}](<${encodeURI(path.replaceAll('\\','/')).replaceAll('#','%23').replaceAll('?','%3F').replaceAll('>','%3E')}>)`);
    }
-   sections.push(d.summary+'\n\n'+(links.length?links.join('\n\n'):'尚无本轮匹配的 Word 文件；已保存记录可在本案工作区查看。'));
+   let noteStatus='';
+   if(call.name==='build_source_bound_litigation'&&value.case_material_analysis){
+    const wantsReview=asksForReviewNote(state.userText||'');
+    let hasReview=false;
+    for(const n of state.writtenNotes||[]){
+     const review=wantsReview&&n.content===value.case_material_analysis;
+     if(n.case_id!==d.case_id||!n.content||(!review&&!state.userText.includes(n.content)))continue;
+     const row=db.prepare('SELECT content FROM legal_notes WHERE case_id=? AND id=? AND NOT EXISTS (SELECT 1 FROM legal_notes newer WHERE newer.case_id=? AND newer.supersedes=?)').get(d.case_id,n.id,d.case_id,n.id);
+     if(row?.content!==n.content)continue;
+     hasReview ||= review;
+     noteStatus+='\n\n已保存并回读'+(review?'本稿分析笔记':'原文笔记')+'（案件笔记 ID '+n.id+'）。';
+    }
+    if(wantsReview&&!hasReview)noteStatus+='\n\n本轮尚未核实已单独保存内部稿摘要笔记。';
+   }
+   sections.push(d.summary+noteStatus+'\n\n'+(links.length?links.join('\n\n'):'尚无本轮匹配的 Word 文件；已保存记录可在本案工作区查看。'));
   }
   if(!sections.length)throw Error('no verified receipts');
   const warning=malformedFailures?`另有${malformedFailures}次参数格式错误的调用未执行；下列仅交付实际成功保存并通过校验的成果，不代表失败调用的请求已经完成。\n\n`:'';
@@ -134,14 +178,37 @@ export async function* guardStream(options,next,workspace){
   for(const c of chunks)if(c.type==='usage')yield c;
   yield {type:'finish',reason:finish.reason};return;
  }
- const hasTools=chunks.some(c=>c.type==='tool-call-delta'||c.block?.type==='tool-call');
+ const omitted=new Set(),replacements=new Map();
+ for(const chunk of chunks){
+  if(chunk.type!=='block-end')continue;
+  const match=repeatedDraft(chunk.block,state);
+  if(!match)continue;
+  const {note,receipt}=match;
+  const documentsSupport=note.citations==null||Array.isArray(note.citations)&&note.citations.every(c=>
+   c&&receipt.value.source_contexts?.some(s=>s.path===c.path&&(!c.sha256||s.sha256===c.sha256)&&
+    (c.chunk==null||c.chunk===s.chunk)&&typeof c.quote==='string'&&c.quote.trim()&&s.text.includes(c.quote))&&
+   (!(c.link_id||c.version!=null)||receipt.value.sources?.some(s=>s.path===c.path&&(!c.link_id||s.link_id===c.link_id)&&(c.version==null||s.version===c.version))));
+  if(!note.supersedes&&documentsSupport&&asksForReviewNote(state.userText)&&await canonicalDelivery({results:[receipt],exports:[]},workspace)!==failure){
+   replacements.set(chunk.index,{...chunk.block,arguments:JSON.stringify({...note,content:receipt.value.case_material_analysis})});
+  }else omitted.add(chunk.index);
+ }
+ const hasTools=chunks.some(c=>!omitted.has(c.index)&&(c.type==='tool-call-delta'||c.block?.type==='tool-call'));
  if(hasTools){
   const textIndexes=new Set(chunks.filter(c=>c.type==='text-delta'||c.blockType==='text'||c.block?.type==='text').map(c=>c.index));
-  for(const c of chunks)if(c.type!=='finish'&&!textIndexes.has(c.index))yield c;
+  for(const c of chunks){
+   if(c.type==='finish'||textIndexes.has(c.index)||omitted.has(c.index))continue;
+   const saved=replacements.get(c.index);
+   if(!saved){yield c;continue;}
+   if(c.type==='block-start'){
+    yield c;
+    yield {type:'tool-call-delta',index:c.index,id:saved.id,name:saved.name,argumentsDelta:saved.arguments};
+    yield {type:'block-end',index:c.index,block:saved};
+   }
+  }
  }else{
   const text=await canonicalDelivery(state,workspace);options.signal?.throwIfAborted();yield* textChunks(text);
   for(const c of chunks)if(c.type==='usage')yield c;
  }
  // Provider replay state describes discarded prose and must not reintroduce it.
- yield {type:'finish',reason:finish.reason};
+ yield {type:'finish',reason:!hasTools&&omitted.size?{kind:'stop'}:finish.reason};
 }

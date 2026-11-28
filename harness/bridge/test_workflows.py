@@ -12,13 +12,15 @@ import workflows
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_release_registers_only_approved_practice_method(self):
-        self.assertEqual(set(workflows._WORKFLOWS), {'reception', 'contract', 'case', 'hearing', 'evidence'})
-        for name in ('litigation', 'employment', 'corporate', 'compliance', 'ip',
-                     'qx-litigation-drafting', 'qx-employment-review', 'qx-corporate-records',
-                     'qx-compliance-work', 'qx-ip-register'):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                workflows.workflow(name)
+    def test_new_specialties_load_through_the_workspace_skill_provider(self):
+        for name, skill in [('litigation', 'qx-litigation-drafting'), ('employment', 'qx-employment-review'),
+                            ('corporate', 'qx-corporate-records'), ('compliance', 'qx-compliance-work'), ('ip', 'qx-ip-register')]:
+            with self.subTest(name=name):
+                result = workflows.workflow(name)
+                self.assertEqual(workflows.workflow(skill), result)
+                self.assertEqual(result['suggested_skills'], [skill])
+                self.assertIn(skill, result['method'])
+                self.assertEqual(result['output_protocol'], 'natural_language')
 
     def test_all_four_methods_load_as_natural_text_with_provenance(self):
         for name, (skill, _title, _suggested) in workflows._WORKFLOWS.items():

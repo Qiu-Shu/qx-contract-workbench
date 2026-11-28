@@ -25,6 +25,26 @@ function fixture(t){
  fs.writeFileSync(manifest,JSON.stringify(spec));
  return {data,payload,file,seed,manifest,spec,run:()=>migrateInstalledSkillQuality({data,payload,portableConfig:[],seedInstructions:'# App\n\n## Skill 质量与法源核验\nNew rules\n\n## Skill 调用与停用\nLifecycle rules\n\n## 实务专项替代方法\nPractice rules\n\n## 来源约束交付\nProtected delivery rules\n'})};
 }
+test('v7 replaces obsolete shipped routing and preserves lawyer-edited chapters on repeated initialization',t=>{
+ const f=fixture(t),heading='实务专项替代方法',custom='## 来源约束交付\r\n我的定制流程。';
+ const old='## '+heading+'\n五项待验。',next='## '+heading+'\n按据核对。';
+ const example=['~~~markdown',old.replaceAll('\n','\r\n'),'~~~','',''].join('\r\n');
+ const file=path.join(f.data,'workspace/AGENTS.md');
+ const resource=f.spec.resources[0],status='legal-library/workbench/skill-status.md';
+ for(const dir of [path.join(f.payload,'workspace-seed'),path.join(f.data,'workspace')])
+  fs.writeFileSync(path.join(dir,status),'status');
+ f.spec.resources.push({...resource,path:status,sha256:sha('status')});
+ Object.assign(f.spec,{version:'skill-quality-v7',previousInstructionSections:{
+   [heading]:sha(old),'来源约束交付':sha('## 来源约束交付\n旧版默认')}});
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ fs.writeFileSync(file,example+old.replaceAll('\n','\r\n')+'\r\n\r\n'+custom+'\r\n');
+ const options={...f,portableConfig:[],seedInstructions:next+'\n\n## 来源约束交付\n新默认\n\n## 五项实务专项\n新路由\n'};
+ migrateInstalledSkillQuality(options);
+ const result=fs.readFileSync(file,'utf8');
+ assert.equal(result,example+next.replaceAll('\n','\r\n')+'\r\n\r\n'+custom+'\r\n\r\n## 五项实务专项\r\n新路由\r\n');
+ migrateInstalledSkillQuality(options);assert.equal(fs.readFileSync(file,'utf8'),result);
+});
+
 test('known default updates with backup; custom instructions survive; restart is idempotent',t=>{
  const f=fixture(t),first=f.run();assert.equal(fs.readFileSync(f.file,'utf8'),'new');assert.equal(fs.readFileSync(path.join(first.backupDirectory,'.dsh__skills__example__SKILL.md'),'utf8'),'old');
  const notes=fs.readFileSync(path.join(f.data,'workspace/AGENTS.md'),'utf8');assert.match(notes,/Keep this/);assert.match(notes,/New rules/);assert.equal(f.run().status,'already-applied');

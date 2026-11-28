@@ -20,8 +20,8 @@ async def run():
                 method=await call(legal,'get_workflow',name=name)
                 assert method['method'] and method['output_protocol']=='natural_language'
             for name in ('litigation','employment','corporate','compliance','ip'):
-                denied_method=await legal.call_tool('get_workflow',{'name':name})
-                assert denied_method.is_error
+                route=await call(legal,'get_workflow',name=name)
+                assert len(route['suggested_skills']) == 1 and route['suggested_skills'][0] in route['method']
             case=await call(legal,'create_case',title='合成证据与劳动案')
             other=await call(legal,'create_case',title='隔离案')
             cid=case['id']
@@ -48,7 +48,7 @@ async def run():
             saved=await call(legal,'read_case_note',case_id=cid,note_id=note['id'])
             assert saved['content']==note['content']
     print(json.dumps({'passed':True,'transport':'real MCP stdio','model_requests':0,
-        'checks':['four existing methods and released evidence method','five withheld methods rejected','source-bound evidence saved/read','cross-case refusal',
+        'checks':['four existing methods and released evidence method','five specialty routes resolved','source-bound evidence saved/read','cross-case refusal',
                   'employment review saved','Decimal scenario','actual Word + internal audit']},ensure_ascii=False))
 
 

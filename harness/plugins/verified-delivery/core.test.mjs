@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {guardStream} from './core.mjs';
-import {runHarnessStream,Session,llm} from '../../scripts/verified-delivery-harness.mjs';
+import {deliverProviderResponse,runHarnessStream,Session,llm} from '../../scripts/verified-delivery-harness.mjs';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const tool=(id,name,args,value,error=false)=>[
   {role:'assistant',source:{kind:'model',provider:'fixture',model:'fixture'},content:[{type:'tool-call',id,name:'mcp__qx_legal__'+name,arguments:JSON.stringify(args)}]},
@@ -77,6 +77,59 @@ test('official assembler accepts continued tool calls after speculative text was
 test('ordinary chat and new user turn do not reuse an earlier delivery',async t=>{
  const f=await setup(t);f.messages.push({role:'user',source:{kind:'user'},content:[{type:'text',text:'2028是我说的日期'}]});
  assert.equal((await run(f)).text,'按2028年前后分段。');
+});
+test('a delivered source-only draft drops its unchecked recap but preserves independent calls and original notes',async t=>{
+ const f=await setup(t),userNote='内部核对稿要点：周五由本人核对原件。';
+ const analysis='当事人对约定内容各执一词，应核对原件。';
+ const delivery={...f.record.delivery,notes:[],documents:[{...f.exp,label:'文稿'},{...f.exp,label:'内部核对稿（勿外发）'}]};
+ const producer='build_source_bound_litigation';
+ const build={case_id:'case-a',document_type:'representation'};
+ const saved={case_id:'case-a',case_material_analysis:analysis,legal_review:{authority_scope:'case_materials_only'},delivery,
+  source_contexts:[{...delivery.sources[0],chunk:0,text:'员工2005年入职，到手17800，税前未知。'}]};
+ const turn=[{role:'user',content:'起草两份文稿，并另存我的原笔记：“'+userNote+'”'}];
+ function toolCall(id,name,args){return {id,type:'function',function:{name,arguments:JSON.stringify(args)}};}
+ const receipt=(id,name,args,result)=>[
+  {role:'assistant',tool_calls:[toolCall(id,name,args)]},
+  {role:'tool',tool_call_id:id,content:JSON.stringify({result})}];
+ turn.push(...receipt('build',producer,build,saved));
+ const citations=[{path:'source.txt',sha256:delivery.sources[0].sha256,chunk:0,quote:'员工'}];
+ const save=(id,content,extra={})=>toolCall(id,'record_case_note',{case_id:'case-a',kind:'internal_note',content,citations,...extra});
+ const unchecked='内部核对稿要点：据此确定没有书面合同。';
+ const duplicate=save('duplicate',unchecked);
+ const guarded=(history,calls)=>deliverProviderResponse(history,{choices:[{message:{tool_calls:calls},finish_reason:'tool_calls'}]},f.root);
+ const only=await guarded(turn,[duplicate]);
+ assert.match(only.text,/result.docx/);
+ assert.equal(only.visible.at(-1).reason.kind,'stop');
+ assert.doesNotMatch(JSON.stringify(only.events),/没有书面合同|duplicate/);
+ const existing='内部核对稿要点：先保留此项假设。';
+ const readNote={id:'prior',case_id:'case-a',content:existing,start:0,next_start:null};
+ const history=[...turn,...receipt('read','read_case_note',{case_id:'case-a',note_id:'prior'},readNote)];
+ const wanted=[save('author',userNote),save('existing',existing),
+  save('independent','预约周五检查原件，另取 result.docx 与现场照片。'),save('other-case',unchecked,{case_id:'case-b'}),
+  toolCall('check','get_case',{case_id:'case-a'})];
+ const mixed=await guarded(history,[duplicate,...wanted]);
+ assert.deepEqual(mixed.message.content.map(b=>b.id),wanted.map(c=>c.id));
+ assert.equal(mixed.visible.at(-1).reason.kind,'tool-calls');
+ const subsequent=[...turn,{role:'user',content:'继续另一项工作，另存这份笔记。'}];
+ assert.deepEqual((await guarded(subsequent,[duplicate])).message.content.map(b=>b.id),['duplicate']);
+ const wrapped=save('wrapped','【来源核对】\n'+analysis+'\n案件应当胜诉。');
+ assert.equal((await guarded(turn,[wrapped])).visible.at(-1).reason.kind,'stop');
+ const requested=[{role:'user',content:'请把内部稿摘要单独存为案件笔记。'},...turn.slice(1)];
+ const corrected=await guarded(requested,[duplicate,wanted.at(-1)]);
+ assert.deepEqual(corrected.message.content.map(b=>b.id),['duplicate','check']);
+ assert.deepEqual(JSON.parse(corrected.message.content[0].arguments),{...JSON.parse(duplicate.function.arguments),content:analysis});
+ assert.doesNotMatch(JSON.stringify(corrected.events),/没有书面合同/);
+ assert.equal(corrected.visible.at(-1).reason.kind,'tool-calls');
+ const exact=await guarded(requested,[save('current',analysis)]);
+ assert.equal(JSON.parse(exact.message.content[0].arguments).content,analysis);
+ const denied=[{role:'user',content:'请不要把内部稿摘要单独存为笔记。'},...turn.slice(1)];
+ assert.equal((await guarded(denied,[duplicate])).visible.at(-1).reason.kind,'stop');
+ const badCitation=save('unverified','【result.docx】内部稿摘要：'+unchecked,{citations:[{...citations[0],quote:'原件没有该句'}]});
+ assert.equal((await guarded(requested,[badCitation])).message.content.some(b=>b.type==='tool-call'),false);
+ await writeFile(join(f.root,'source.txt'),'换版');
+ const stale=await guarded(requested,[duplicate]);
+ assert.equal(stale.message.content.some(b=>b.type==='tool-call'),false);
+ assert.match(stale.text,/未能确认/);
 });
 test('two domains and a combined export preserve both saved results',async t=>{
  const f=await setup(t),secondBody='知识产权来源记录';

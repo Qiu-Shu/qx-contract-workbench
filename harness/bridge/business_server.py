@@ -13,7 +13,7 @@ from workflows import workflow
 from judge_dossier_inputs import JudgeDossier
 import server as material_server
 from server import friendly_errors
-from source_bound_inputs import MaterialCitation, Citation, Excerpt, Calculation, LitigationBrief, LitigationIssue, LitigationClaim, LegalReview, RegisterEntry, ComplianceTracking, SourceGroup
+from source_bound_inputs import MaterialCitation, Citation, Excerpt, Calculation, LitigationBrief, LitigationIssue, LitigationClaim, LegalReview, RegisterEntry, ComplianceTracking, SourceGroup, RegisterSpecialty
 from pydantic import StrictBool
 from verified_delivery import attach_delivery, text_sha256
 
@@ -51,7 +51,7 @@ def calculate_calendar_date(base_date: str, offset_days: int, rule_source: str) 
 @mcp.tool()
 @friendly_errors
 def get_workflow(name: str) -> dict:
-    """按需读取reception/contract/case/hearing/evidence方法与来源；不调用模型。"""
+    """读取 reception/contract/case/hearing/evidence 的方法与来源；litigation/employment/corporate/compliance/ip 返回当前工作区应加载的专项 Skill 名称。"""
     return workflow(name)
 
 
@@ -341,6 +341,7 @@ def build_source_bound_litigation(case_id: str, document_type: str, filename: st
     复杂程序可选civil_appeal（decision/standing/service/scope/filing/prior_proceedings/authority）、labor_award_remedy（decision/standing/service/grounds/filing/prior_proceedings/authority）、jurisdiction_objection（jurisdiction/response/service/arbitration/standing/authority）。
     前两者可加procedure.remedy={decision_kind,actor,classification_citations:[引用],service_citation:引用}；decision_kind=civil_judgment/civil_order/labor_final/labor_nonfinal/labor_mixed/unknown，actor=party/worker/employer/unknown。分类来源须包含对应一审判决/可上诉裁定或终局/非终局裁决及救济主体；原文明示同一份裁决同时含终局和非终局事项时用labor_mixed，分别多份裁决或否定语境不能套用；不明时用unknown，不伪选。service_citation可省，收到日期只识别完整行或分句“收到日期：YYYY-MM-DD”（亦支持送达日期/签收日期），不从作出日、发出日、预计日期补值；输出仅为未处理法定休假日的条件算术参考点，不是法律截止日。民事上诉、撤销劳动终局裁决的专用来源草稿另见下列模板条件；不能改名冒充完整可提交文书。
     未选入项自动列待补，支持与反证均原文保存；不得填established、satisfied或自由法律结论。不知道的路径不伪选，不据材料齐全宣布可起诉或未过时效。
+    legal_review.research_note_id可选本案现行legal_research_issue_memo。legal_review.authority_scope为case_materials_only（带研究笔记时默认）时，内部稿按已核原句、正反材料及所选请求权生成条件式论证、补证动作，返回case_material_analysis，可原样作案件笔记。原笔记作为记录保留，不把自由记述复制到交付稿，不从内置法规补条号或期间日数。允许额外参考法源时可选reference_guides，选定的研究意见全文仅写入内部稿。
     专用civil_appeal/labor_award_set_aside必须有匹配的legal_review.procedure.remedy候选及requests/facts两类引文；brief只填角色，不能套用payment/return、claim_amount或calculation_index。原裁判信息、具体诉求和法定事由仍须逐项核实；这两类只是来源草稿，不是自动完成或可提交文书。
     """
     from source_bound_litigation import build_source_bound_litigation as build
@@ -404,7 +405,8 @@ def save_source_bound_register(case_id: str, domain: str, entries: list[Register
                                request_id: str = '', supersedes: str = '',
                                document_type: str = '', filename: str = '',
                                tracking: ComplianceTracking | None = None,
-                               source_groups: list[SourceGroup] | None = None) -> dict:
+                               source_groups: list[SourceGroup] | None = None,
+                               specialty_review: list[RegisterSpecialty] | None = None) -> dict:
     """保存公司/合规/IP来源台账；仅登记本案原句和上下文，不把缺记录当未发生。
 
     domain=corporate/compliance/ip；entries每项仅field与citation{path,quote,sha256,chunk}，先read_case_material。
@@ -419,13 +421,17 @@ def save_source_bound_register(case_id: str, domain: str, entries: list[Register
     参考日须有原文完整日期；截止日期year_basis=explicit须原文完整日期，same_as_reference_assumption须明确月日并显著标同年假设。
     程序计算自然日差并保存条件建议；不判断法律期间或是否已履行。已有决定和发送记载照录，缺回执不改为未发送。
     不接收模型自填实际状态、票数结论或法律有效性。IP附历史法条件，证载期限不等于当前有效。最终完成说明使用user_summary与实际文件。
+    完整专项传specialty_review，每个主题按领域的key提交有引文的assessment，source_entries为依据、counter_entries为相反或限制材料。索引为本批entries从0起。默认按主题引用自动分组，无须重复传source_groups；仅需明确限定分组时自填。
+    公司key: roster/authority/notice/vote/signature/effect；合规: obligation/scope/deadline/decision/submission/implementation/acceptance；IP: roles/territory/chain/stage/term/current_status。
+    entries的field另支持公司roster/charter/effectiveness和IP developer/claimant/transfer/official_status。专项分析随原文保存并进入内部导出；分析未经程序认证。
     """
     from source_bound_registers import save_source_bound_register as save
     result = save(cases, case_id, domain,
                 [x.model_dump(exclude_unset=True, exclude_none=True) for x in entries],
                 request_id, supersedes, document_type, filename,
                 None if tracking is None else tracking.model_dump(exclude_unset=True, exclude_none=True),
-                None if source_groups is None else [x.model_dump() for x in source_groups])
+                None if source_groups is None else [x.model_dump() for x in source_groups],
+                None if specialty_review is None else [x.model_dump() for x in specialty_review])
     return attach_delivery(cases, case_id, result)
 
 

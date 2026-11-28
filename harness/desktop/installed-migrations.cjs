@@ -194,17 +194,20 @@ function providerConfig(value,id){
   visit(value);return merged;
 }
 function knowledgeSection(text,sectionHeading=HEADING){
-  const lines=text.split(/\r?\n/);let start=-1,end=lines.length,fence=null;
-  for(let index=0;index<lines.length;index++){
-    const code=lines[index].match(/^\s{0,3}(`{3,}|~{3,})/);
-    if(code){if(!fence)fence=code[1];else if(code[1][0]===fence[0]&&code[1].length>=fence.length)fence=null;continue;}
+  let start=-1,end=text.length,fence=null;
+  for(const match of text.matchAll(/[^\n]*\n|[^\n]+$/g)){
+    const line=match[0].replace(/\r?\n$/,'');
+    const code=line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+    if(code){if(!fence)fence=code[1];else if(code[1][0]===fence[0]&&code[1].length>=fence.length&&!code[2].trim())fence=null;continue;}
     if(fence)continue;
-    const heading=lines[index].match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const heading=line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
     if(!heading)continue;
-    if(start>=0&&heading[1].length<=2){end=index;break;}
-    if(heading[1]==='##'&&heading[2]===sectionHeading)start=index;
+    if(start>=0&&heading[1].length<=2){end=match.index;break;}
+    if(heading[1]==='##'&&heading[2]===sectionHeading)start=match.index;
   }
-  return start<0?null:lines.slice(start,end).join('\n').trimEnd()+'\n';
+  if(start<0)return null;
+  const original=text.slice(start,end).trimEnd();
+  return {start,end:start+original.length,text:original.replaceAll('\r\n','\n'),newline:original.match(/\r?\n/)?.[0]};
 }
 function assertNoLinks(root,target){
   const relative=path.relative(root,target);
@@ -230,7 +233,7 @@ function atomicWrite(file,contents){
 }
 
 // Call after initial seeding, before launching dsh. Never inspect case files or history.
-function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{version,ids,withInstructions=false,providerOverride=false,sectionHeading=HEADING}){
+function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{version,ids,withInstructions=false,providerOverride=false,sectionHeading=HEADING,previousSections={}}){
   data=path.resolve(data);
   const migrationRoot=path.join(data,'.local/migrations');
   const marker=path.join(migrationRoot,`${version}.json`);
@@ -280,8 +283,21 @@ function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{v
     }
     changes.push({file:patch,name:'cordis.patch.yml',original:originalConfig,contents,relative:'.local/dsh-home/profiles/web/cordis.patch.yml'});
   }
-  if(withInstructions&&!knowledgeSection(originalInstructions,sectionHeading))changes.push({file:instructions,name:'AGENTS.md',original:originalInstructions,
-    contents:originalInstructions+(originalInstructions.endsWith('\n')?'\n':'\n\n')+section,relative:'workspace/AGENTS.md'});
+  if(withInstructions){
+    let contents=originalInstructions;
+    for(const [heading,digest] of Object.entries(previousSections)){
+      const old=knowledgeSection(contents,heading),next=knowledgeSection(seedInstructions,heading);
+      if(!old||!next||createHash('sha256').update(old.text).digest('hex')!==digest)continue;
+      const replacement=next.text.replaceAll('\n',old.newline??contents.match(/\r?\n/)?.[0]??'\n');
+      contents=contents.slice(0,old.start)+replacement+contents.slice(old.end);
+    }
+    if(!knowledgeSection(contents,sectionHeading)){
+      const newline=contents.match(/\r?\n/)?.[0]??'\n';
+      contents+=(contents.endsWith('\n')?newline:newline+newline)+section.text.replaceAll('\n',newline)+newline;
+    }
+    if(contents!==originalInstructions)changes.push({file:instructions,name:'AGENTS.md',original:originalInstructions,
+      contents,relative:'workspace/AGENTS.md'});
+  }
 
   let backupDirectory=null;
   fs.mkdirSync(migrationRoot,{recursive:true});
@@ -424,7 +440,7 @@ function migrateInstalledSkillQuality(options){
   const manifest=path.join(options.payload,'config/skill-quality-upgrades.json');
   if(!fs.existsSync(manifest))return {status:'deferred',changedFiles:[]};
   const spec=JSON.parse(fs.readFileSync(manifest,'utf8'));
-  const headings=['Skill 质量与法源核验','Skill 调用与停用','实务专项替代方法','来源约束交付','已验证程序与材料关联','已验证救济文稿与跨文件候选'];
+  const headings=['Skill 质量与法源核验','Skill 调用与停用','实务专项替代方法','来源约束交付','已验证程序与材料关联','已验证救济文稿与跨文件候选','五项实务专项'];
   const versionIndex=headings.map((_,i)=>`skill-quality-v${i+1}`).indexOf(spec.version);
   if(versionIndex<0||!Array.isArray(spec.files))throw new Error('Invalid Skill quality upgrade manifest.');
   const required=['legal-library/workbench/practice-context.md','legal-library/workbench/source-verification.md'];
@@ -457,7 +473,8 @@ function migrateInstalledSkillQuality(options){
   // Direct upgrades seed each supplied earlier chapter through the same custom-preserving mechanism.
   let instructions;
   for(let i=0;i<=versionIndex;i++)if(knowledgeSection(options.seedInstructions||'',headings[i])){
-    instructions=migrateInstalled(options,{version:`skill-quality-instructions-v${i+1}`,ids:[],withInstructions:true,sectionHeading:headings[i]});
+    instructions=migrateInstalled(options,{version:`skill-quality-instructions-v${i+1}`,ids:[],withInstructions:true,sectionHeading:headings[i],
+      previousSections:i===6?spec.previousInstructionSections:undefined});
   }
   return {...files,instructions};
 }

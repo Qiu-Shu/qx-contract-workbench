@@ -5,8 +5,10 @@ description: "Use when the user needs Chinese legal work in the 劳动用工 dom
 
 # 劳动用工 · Harness 工作区入口
 
+需要劳动用工审查的完整工作稿时，加载 `qx-employment-review`。
+
 <!-- source-bound-route-v6 -->
-本案需要劳动解除条件清单及材料明确列出的情景算术归档时，优先加载 `qx-employment-checklist`，按其范围和真实工具保存、导出。此入口不恢复旧停用工作流，也不代表完整领域审查通过；其他任务按实际可用能力处理，不能把通用自由记录当作同等来源保障。
+本案需要劳动解除条件清单及材料明确列出的情景算术归档时，优先加载 `qx-employment-checklist`，按其范围和真实工具保存、导出。其他任务按实际可用能力处理，不能把通用自由记录当作同等来源保障。
 
 ## 工作台执行边界
 

@@ -10,18 +10,30 @@ LABELS={'subject':'姓名','period':'工资期间','gross':'应发工资','deduc
 MONEY=re.compile(r'((?:[0-9]{1,3}(?:,[0-9]{3}){1,3}|[0-9]{1,12})(?:\.[0-9]{1,2})?)\s*(元|万元)?[。]?')
 PERIOD=re.compile(r'(19\d{2}|20\d{2}|21\d{2})(?:年(0?[1-9]|1[0-2])月|-(0[1-9]|1[0-2]))')
 
+def _month(value):
+    match = PERIOD.fullmatch(value.strip())
+    return (int(match[1]), int(match[2] or match[3])) if match else None
+
 
 def _row(source,text,offset,cells,headers):
     params={};warnings=list(source_warnings(source));notices=[]
+    amount_scopes = set()
     for cell in cells:
-        key=FIELDS.get(label_key(cell['label']))
+        label=label_key(cell['label'])
+        key=FIELDS.get(label)
         if not key:
             if cell['value'].strip():notices.append('其他字段照录，不纳入本行算式：'+cell['label']+'：'+cell['value'])
+            if label in ('备注', '说明') and re.search(r'作废|撤销|冲销|旧稿|旧版|暂估|待核|仅供参考', cell['value']):
+                warnings.append('本行备注提示版本、状态或金额口径待核，暂不计算。')
             continue
         raw=cell['value'];value=raw.strip();start=cell['start']+len(raw)-len(raw.lstrip())
         item={'raw':value,'start':start,'end':start+len(value),'value':None}
         if cell.get('headers'):item['header_sources']=cell['headers']
         if key in ('gross','deductions','paid'):
+            header_path = cell.get('headers', [])
+            if header_path:
+                field = field_header(header_path)
+                amount_scopes.add(tuple(h['value'] for h in header_path[:header_path.index(field)]))
             match=MONEY.fullmatch(value)
             unit=match[2] if match else None
             inherited=cell.get('unit','')
@@ -34,7 +46,7 @@ def _row(source,text,offset,cells,headers):
                     warnings.append(LABELS[key]+'超出支持范围或精度。')
                 else:item['value']=format(amount,'.2f')
         elif key=='period':
-            if PERIOD.fullmatch(value):item['value']=value
+            if _month(value):item['value']=value
             else:warnings.append('工资期间须为原文明确的年月；不推定年份或跨月拆分。')
         else:
             if (value and len(value)<=80
@@ -44,6 +56,12 @@ def _row(source,text,offset,cells,headers):
         params.setdefault(key,[]).append(item)
         if len(params[key])>1:warnings.append(LABELS[key]+'存在多列/多值，分别保留，未自动选择。')
     if not any(k in params for k in ('gross','deductions','paid')):return None
+    if len(amount_scopes) > 1:
+        warnings.append('金额列分属不同上级表头，请先核对月份、版本及列归属，不跨组计算。')
+    header_months = {_month(title) for scope in amount_scopes for title in scope} - {None}
+    row_months = {_month(period['value']) for period in params.get('period', []) if period['value']}
+    if header_months and row_months and header_months != row_months:
+        warnings.append('上级金额表头标注的月份与本行工资期间不一致，暂停本行计算。')
     missing=[k for k in LABELS if k not in params]
     if missing:warnings.append('本行缺少：'+'、'.join(LABELS[k] for k in missing)+'；不补零或借用其他行。')
     if headers:

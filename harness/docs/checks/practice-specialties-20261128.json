@@ -1,0 +1,504 @@
+{
+  "authorizedCNY": 5,
+  "requests": 113,
+  "feeBasis": "模型 usage 与共享账本逐笔核对，统一按峰时费率估算；非服务商账单。",
+  "cacheHitTokens": 1999104,
+  "cacheMissTokens": 410594,
+  "completionTokens": 130425,
+  "peakEstimateCNY": "1.94455216",
+  "unreportedUsage": [
+    {
+      "id": "e2e-specialties-20261128-g:qx-corporate-records-recheck2:3",
+      "reservedCNY": 0.252846
+    }
+  ],
+  "conservativeTotalCNY": "2.19739816",
+  "ledgerRowEstimateSumCNY": "4.26389672",
+  "wordFilesVerified": 20,
+  "scenarios": [
+    {
+      "batch": "specialties-20261126-a",
+      "case": "qx-employment-review",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-a/qx-employment-review.json",
+      "fixtureSha256": "63d833d0f8bff8d0fd0057f33b085c0e8d5c6b4614d9bb1f62b552ea0bb37a3d",
+      "promptSha256": "2eb949e267ff521ba2c1ff381867345971a2bc1187011e866af890be10d43ee8",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 2,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-a/qx-employment-review/workspace/drafts/劳动审查-内部核对-64fe41236030.docx",
+          "bytes": 40389,
+          "sha256": "e76bbe742b5f1ea51704de7a5cf3aaf22c9bc625106b971420f4bb048710fb4f"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-a/qx-employment-review/workspace/drafts/澄桥织样公司劳动用工审查意见.docx",
+          "bytes": 41848,
+          "sha256": "fc137a14fcbf621afa55ceec9a69d79affc247457c7482ea7c91e21c71a1b073"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 153042,
+        "completion_tokens": 4155,
+        "prompt_cache_hit_tokens": 110208,
+        "prompt_cache_miss_tokens": 42834
+      },
+      "rawSha256": "e189258b54b3ed253fdc68bbafa81522e6dd2fe1afb8e61db44dfa24fd9f50a4",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-a",
+      "case": "qx-litigation-drafting",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-a/qx-litigation-drafting.json",
+      "fixtureSha256": "c6027e41215b89483f883d3d66c51791cc4894eff75d3169cc14be3c25699eec",
+      "promptSha256": "9a73956a590715292b24f78235524761fb13e11ccb97bcb6dc795293afcd54b4",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 2,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-a/qx-litigation-drafting/workspace/drafts/澜栖设备诉砚川制造买卖合同纠纷起诉状-待审稿-内部核对.docx",
+          "bytes": 45036,
+          "sha256": "1d64515356b8497fafa9d4b03ff4eed21848031c882caeca9c26be9511b9ea56"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-a/qx-litigation-drafting/workspace/drafts/澜栖设备诉砚川制造买卖合同纠纷起诉状-待审稿.docx",
+          "bytes": 40086,
+          "sha256": "4c9d38a272fa4a31850f26c8e43f5e696a683f36b196f43d7012e243c484178d"
+        }
+      ],
+      "inputFiles": 3,
+      "usage": {
+        "prompt_tokens": 144810,
+        "completion_tokens": 7507,
+        "prompt_cache_hit_tokens": 105600,
+        "prompt_cache_miss_tokens": 39210
+      },
+      "rawSha256": "59a913f8f49ce102c1fef614fc916e520f8e929ad0b23c00a9f08d2327740abf",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-b",
+      "case": "qx-compliance-work",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-b/qx-compliance-work.json",
+      "fixtureSha256": "0c6da82dee9fe97b22a38d87443cce38660e7fb4edd4e3684b8e64b9f3d3595e",
+      "promptSha256": "f5536a3a57d0f10bf3f4e6b6e926d0b97488b429c543cd139e2b8608dbfc4b06",
+      "calls": 18,
+      "transport": "round-limit",
+      "functionalPassed": false,
+      "notes": 0,
+      "artifacts": [],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 370629,
+        "completion_tokens": 25155,
+        "prompt_cache_hit_tokens": 360704,
+        "prompt_cache_miss_tokens": 9925
+      },
+      "rawSha256": "529782e7fdd0c2be2c8a90897de85b146229f63f1f4a6df044c1d1f29986d32a",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-b",
+      "case": "qx-corporate-records",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-b/qx-corporate-records.json",
+      "fixtureSha256": "70243a7578ba8d657b80dd8c4712aab8aab8d93c048ed368f1103cde7cad95f7",
+      "promptSha256": "4ed2a2b02dc7b58f54de18c79117de67b40ef2c8c5bb3e3ffd127ab9d959ddc5",
+      "calls": 18,
+      "transport": "round-limit",
+      "functionalPassed": false,
+      "notes": 0,
+      "artifacts": [],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 425769,
+        "completion_tokens": 32379,
+        "prompt_cache_hit_tokens": 417280,
+        "prompt_cache_miss_tokens": 8489
+      },
+      "rawSha256": "a6f458bd432bba995c761ed7b2a4e825a9244c361b5f3140d1a281678ed2cd82",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-b",
+      "case": "qx-ip-register",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-b/qx-ip-register.json",
+      "fixtureSha256": "343b03a2a9a8d671ba782afb4e186cd0dd0c731d22313cb91fb6816e40afbada",
+      "promptSha256": "e8275bef210b999ffb8638cf2d421d1672c031966156ad303442b46ef96a4ef8",
+      "calls": 5,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 1,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-b/qx-ip-register/workspace/drafts/知识产权登记复核稿.docx",
+          "bytes": 41154,
+          "sha256": "497bb676a4b0bf10356cb80e64ed7fa94a3cc4c787e8b80a5ee8d1243354bf18"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 80811,
+        "completion_tokens": 3814,
+        "prompt_cache_hit_tokens": 60544,
+        "prompt_cache_miss_tokens": 20267
+      },
+      "rawSha256": "6143ed50313821c62b74c5ad8d2df8a6d63d67a5b90b78903111d24d2e3d96e1",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-c",
+      "case": "qx-employment-review-recheck",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-c/qx-employment-review-recheck.json",
+      "fixtureSha256": "b67a880481255435b2bc75abc09fbbca352cfe591d43732ff44d29e950dfb482",
+      "promptSha256": "2eb949e267ff521ba2c1ff381867345971a2bc1187011e866af890be10d43ee8",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 3,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-c/qx-employment-review-recheck/workspace/drafts/劳动审查-内部核对-bd2536e4c35d.docx",
+          "bytes": 39100,
+          "sha256": "305555142226160dcf4227989141a2e50261d2c65965906a293818e6123d51ad"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-c/qx-employment-review-recheck/workspace/drafts/舟岩制图社-劳动审查意见-竞业解除与工资对账.docx",
+          "bytes": 43432,
+          "sha256": "4ab3c44a05aa3a45a9b858ebca654862d6cfd4067c06f743c28fb84d65f4d1b0"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 168363,
+        "completion_tokens": 5499,
+        "prompt_cache_hit_tokens": 124416,
+        "prompt_cache_miss_tokens": 43947
+      },
+      "rawSha256": "71340c08bdd79e3eb51c7bf608793d12896081b248b8ed4e9805fd9100d8f206",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-c",
+      "case": "qx-litigation-drafting-recheck",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-c/qx-litigation-drafting-recheck.json",
+      "fixtureSha256": "555dd0d70971b382648b8b8ae4a34e50f4e0f3952b06d8e6245f86e756cb38e9",
+      "promptSha256": "bdc6d3bd13a9c06c797f1d2a923dd40a0ffb0f93a132fa933b4c64778603ab40",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 2,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-c/qx-litigation-drafting-recheck/workspace/drafts/梧桥展陈-民事答辩状-待审-内部核对.docx",
+          "bytes": 43067,
+          "sha256": "01aae7efc29b24d6183e0b7086a022df8dbdfe8c01b759d3662007f9065ac2b7"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-c/qx-litigation-drafting-recheck/workspace/drafts/梧桥展陈-民事答辩状-待审.docx",
+          "bytes": 39269,
+          "sha256": "2f5c68e95f86cae7b7151c19e904f9059463b51466dd9fc0a99a87a8057d067a"
+        }
+      ],
+      "inputFiles": 3,
+      "usage": {
+        "prompt_tokens": 135344,
+        "completion_tokens": 6419,
+        "prompt_cache_hit_tokens": 103296,
+        "prompt_cache_miss_tokens": 32048
+      },
+      "rawSha256": "9bff93fa633c16cfe9b63f8a8ac76bbb37bb394ae0111c5b2e40a121555e2abe",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261126-d",
+      "case": "qx-employment-review-recheck2",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261126-d/qx-employment-review-recheck2.json",
+      "fixtureSha256": "a4a362f7ebfa28e7d26e0a3eb0f9fb4b01bf231a8fe59d7c57c65b057c557d0b",
+      "promptSha256": "354f37e42b1183cfb575ba7343cb6d58cb7c834bf00b3ab2223bb0ec7c5f2ea5",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 2,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-d/qx-employment-review-recheck2/workspace/drafts/劳动审查-内部核对-d3494f191b45.docx",
+          "bytes": 39111,
+          "sha256": "5aeede756c817d58f4a813c84238c147108df90c1fbc2361334be81a7b3aa768"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261126-d/qx-employment-review-recheck2/workspace/drafts/箬川文创-季筠竞业限制用工审查-内部稿.docx",
+          "bytes": 42945,
+          "sha256": "916159670c47e1776234c40cbd45a1904db72e6137cf5c2d2a6fce5a2ef9a39e"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 158073,
+        "completion_tokens": 5137,
+        "prompt_cache_hit_tokens": 113920,
+        "prompt_cache_miss_tokens": 44153
+      },
+      "rawSha256": "7803c8dbc2ed896f2c5a1e860d184a89ae37733761cb28a8417e0354d8af648c",
+      "sampleWordFilesCommitted": true
+    },
+    {
+      "batch": "specialties-20261127-e",
+      "case": "qx-litigation-drafting-recheck2",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261127-e/qx-litigation-drafting-recheck2.json",
+      "fixtureSha256": "e2b4eabcbc49316d54b69318d33ef4dd610e063ac3d296f8e7033bab020af882",
+      "promptSha256": "38f7ba1577fb83f96da8baa8e6cad993d562b020def15215961ecdf23f7a9673",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 1,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261127-e/qx-litigation-drafting-recheck2/workspace/drafts/庄禾诉季弦民间借贷纠纷代理意见（待审稿）-内部核对.docx",
+          "bytes": 42832,
+          "sha256": "b6e648d14aae7cba21cffe35e236d9375f2408c8152621af309358f0b641fb02"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261127-e/qx-litigation-drafting-recheck2/workspace/drafts/庄禾诉季弦民间借贷纠纷代理意见（待审稿）.docx",
+          "bytes": 39561,
+          "sha256": "48a4b13ee4262157b38be2f562390f2425d33ffe40cfcfecdd4c8c77f4699d37"
+        }
+      ],
+      "inputFiles": 3,
+      "usage": {
+        "prompt_tokens": 153078,
+        "completion_tokens": 10813,
+        "prompt_cache_hit_tokens": 113792,
+        "prompt_cache_miss_tokens": 39286
+      },
+      "rawSha256": "171a3517d315ecffd67008221ef01098e3484de9cd5092b6ca7ccaebd4fb2ac6",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261128-f",
+      "case": "qx-compliance-work-recheck",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-compliance-work-recheck.json",
+      "fixtureSha256": "d156a9881e378127d23cf64f5176de6e779f3d6a1351c0282e9e24ca238be517",
+      "promptSha256": "c9f106f626e971a13bec7c1bb4a98a7d10cfb7db134ab770f7d98ebb721da5ac",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 1,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-compliance-work-recheck/workspace/drafts/合规跟踪复核稿.docx",
+          "bytes": 41043,
+          "sha256": "9d21da8676ba0a59ae9fe99a87e40254cdd229fa64f4760d8101f780110f1982"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 102066,
+        "completion_tokens": 5273,
+        "prompt_cache_hit_tokens": 79744,
+        "prompt_cache_miss_tokens": 22322
+      },
+      "rawSha256": "9cf8d899e9f5413fcf3bc3c31a33c066912373e816aec89af1df2af079f3f4fc",
+      "sampleWordFilesCommitted": true
+    },
+    {
+      "batch": "specialties-20261128-f",
+      "case": "qx-corporate-records-recheck",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-corporate-records-recheck.json",
+      "fixtureSha256": "cabf1aaa14431a05f6e7931c743037839a1dc9eddfa012256fb97cc38162fedd",
+      "promptSha256": "b5e32c7098055565c0106997be38d49f48c48b6992b3262c3314fa272791afc9",
+      "calls": 6,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 1,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-corporate-records-recheck/workspace/drafts/雾柚公司治理复核稿-0fcd3ab2.docx",
+          "bytes": 41034,
+          "sha256": "6d5e25667a9ce7271995d2f09589bbc793c89e5608c785d0d37a2a3ecf8b3012"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-corporate-records-recheck/workspace/drafts/雾柚公司治理复核稿.docx",
+          "bytes": 38037,
+          "sha256": "67ff68856fda7b2e44e81ca6596946e4f072b61491dc76b88193a6d780d3962b"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 128851,
+        "completion_tokens": 3940,
+        "prompt_cache_hit_tokens": 99968,
+        "prompt_cache_miss_tokens": 28883
+      },
+      "rawSha256": "14d267034c1f5814975b3963870f4e1a4da8a5e3af78be223f6b8716eaa0e7ba",
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261128-f",
+      "case": "qx-ip-register-recheck",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-ip-register-recheck.json",
+      "fixtureSha256": "bf246956d60a7a1aa6e45a6800952324af1af9a83a5b47ade0e439af3cfbcace",
+      "promptSha256": "7f5d315ae9a81b37dc67f735b3755d7ef7d01cea99090a358c9d390afc973fa3",
+      "calls": 5,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 1,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-f/qx-ip-register-recheck/workspace/drafts/知识产权登记复核稿.docx",
+          "bytes": 40419,
+          "sha256": "f28ef44b63efc9634e1209233605d5eca4d96fa2a81b20021d1c5fdb90e9b702"
+        }
+      ],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 78327,
+        "completion_tokens": 3397,
+        "prompt_cache_hit_tokens": 59392,
+        "prompt_cache_miss_tokens": 18935
+      },
+      "rawSha256": "22ded43f07ae595cc3ac7d5cba9c3a8cd7afb4612f917ad2d00c228704d67c1f",
+      "sampleWordFilesCommitted": true
+    },
+    {
+      "batch": "specialties-20261128-g",
+      "case": "qx-corporate-records-recheck2",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261128-g/qx-corporate-records-recheck2.json",
+      "fixtureSha256": "d9979a34f536bdf772f918d4d80225350fe09ee7a01d5beeb1ccde2d1fe9ee4e",
+      "promptSha256": "a880b1c99ee1640c06d18309152e26e8b6a7ae7c7f7ad97ad2fb74111f1d2893",
+      "calls": 3,
+      "transport": "failed",
+      "functionalPassed": false,
+      "notes": 1,
+      "artifacts": [],
+      "inputFiles": 2,
+      "usage": {
+        "prompt_tokens": 28248,
+        "completion_tokens": 2031,
+        "prompt_cache_hit_tokens": 22912,
+        "prompt_cache_miss_tokens": 5336
+      },
+      "rawSha256": "246f23f981f25138d7f091285997110aa82e1e3a9f382857326bc77ce19f77f4",
+      "failedRunReadback": {
+        "method": "只读 SQLite 全文与保存工具的内容指纹核对",
+        "id": "b8316001-4882-4dc5-950a-4b1818e7dc28",
+        "kind": "corporate_record_draft",
+        "characters": 6130,
+        "sha256": "075d8572e3b276dce07c14a5f3c0d47a95de1fac7fb8af519bcd1688ffc40851",
+        "error": "fetch failed"
+      },
+      "sampleWordFilesCommitted": false
+    },
+    {
+      "batch": "specialties-20261128-g",
+      "case": "qx-litigation-drafting-recheck3",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261128-g/qx-litigation-drafting-recheck3.json",
+      "fixtureSha256": "f976b3df13f45a659b9f5c6db19f56e2ade91919b5693a35bfa13368f9d52223",
+      "promptSha256": "3ef981e60841b3d0008e28763ab4822c95b45f1a2ec5c7139b6ac9e195b02771",
+      "calls": 7,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 2,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-g/qx-litigation-drafting-recheck3/workspace/drafts/临霁工作室诉白砚展览公司布展服务费案-代理意见-待审-内部核对.docx",
+          "bytes": 42453,
+          "sha256": "6358742d13bd503064410558b8916bf100d9f93539f9c253eec01d60866f66d9"
+        },
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-g/qx-litigation-drafting-recheck3/workspace/drafts/临霁工作室诉白砚展览公司布展服务费案-代理意见-待审.docx",
+          "bytes": 39773,
+          "sha256": "ef0f16ce9f9797b61c67674731418653b0442c76e64c10d9040919228b375a08"
+        }
+      ],
+      "inputFiles": 3,
+      "usage": {
+        "prompt_tokens": 150784,
+        "completion_tokens": 7052,
+        "prompt_cache_hit_tokens": 113792,
+        "prompt_cache_miss_tokens": 36992
+      },
+      "rawSha256": "0f403b41006b260a11b666b5b7dd748b360dd1cd4713308f39f348a7913a3859",
+      "sampleWordFilesCommitted": true
+    },
+    {
+      "batch": "specialties-20261128-h",
+      "case": "qx-corporate-records-recheck3",
+      "raw": "docs/checks/practice-gaps/e2e/specialties-20261128-h/qx-corporate-records-recheck3.json",
+      "fixtureSha256": "1f1a133fe9fa1d5692ca901ef5208315a51e65ff7784d21e9f0795ecd9daf8a4",
+      "promptSha256": "4bfdc9afe198df3561e84332b1671ae31ba60013c427de0978ef5ab17a33977e",
+      "calls": 8,
+      "transport": "completed",
+      "functionalPassed": true,
+      "notes": 1,
+      "artifacts": [
+        {
+          "file": "docs/checks/practice-gaps/e2e/specialties-20261128-h/qx-corporate-records-recheck3/workspace/drafts/公司治理复核稿.docx",
+          "bytes": 40271,
+          "sha256": "872bb2cc25626778fbe6d864ee2372d51fb26aa61a7bc3771a3d12eb46599db4"
+        }
+      ],
+      "inputFiles": 3,
+      "usage": {
+        "prompt_tokens": 131503,
+        "completion_tokens": 7854,
+        "prompt_cache_hit_tokens": 113536,
+        "prompt_cache_miss_tokens": 17967
+      },
+      "rawSha256": "3ee241ff21a4d527f1e0f0e8c28304be1a9ea78a634c59327ba07bf1bb362fc3",
+      "sampleWordFilesCommitted": true
+    }
+  ],
+  "ledgerRowEstimateBasis": "各次记录入账额之和，加上没有返回 usage 的完整预留。早期部分记录将缓存命中也计为未命中。",
+  "finalCases": [
+    "qx-litigation-drafting-recheck3",
+    "qx-employment-review-recheck2",
+    "qx-corporate-records-recheck3",
+    "qx-compliance-work-recheck",
+    "qx-ip-register-recheck"
+  ],
+  "offlineVerification": {
+    "command": "node harness/scripts/test-suite.cjs offline",
+    "exitCode": 1,
+    "node": {
+      "files": 169,
+      "passed": 780,
+      "skipped": 23,
+      "failed": 1
+    },
+    "python": {
+      "files": 54,
+      "passed": 607,
+      "skipped": 6,
+      "failed": 0,
+      "subtestsPassed": 63
+    },
+    "windowsTargetedPassed": 61,
+    "knownFailure": "prepare-content-watch.test.mjs: cannot create type=dir symlink (EPERM); reproduced at dc04825. Native junction was refused before any fetch.",
+    "localLogSha256": {
+      "offline": {
+        "file": "five-skills-r2-offline-final.log",
+        "sha256": "f6dc2b239ffb2b449dc4686750c9b33fff22a42445ec830e3eb3571ec81b6f16"
+      },
+      "baseline": {
+        "file": "five-skills-r2-baseline-symlink.log",
+        "sha256": "47d7bacccdcd585c491ad46b22069dcd600b3f0c159fdf01237fb7b60cc0433d"
+      },
+      "junction": {
+        "file": "five-skills-r2-junction-smoke.log",
+        "sha256": "09a6d8f65c3f52c36235d6e264c3ac0319dd22751527e77df84ec1e336839425"
+      },
+      "windowsBridge": {
+        "file": "five-skills-r2-windows-bridge.log",
+        "sha256": "eb54d9f4f59d3ff8dcef793fbf0460560d0b49d1909b61085a04b51bd7bd2d4d"
+      },
+      "windowsProvider": {
+        "file": "five-skills-r2-windows-provider.log",
+        "sha256": "3474c1b2c4fdfe4a1c7b135bbc4ea8b82404482466627370671bca7515e13215"
+      }
+    }
+  }
+}
