@@ -1,6 +1,6 @@
 # Windows x64 安装与候选构建
 
-当前源码生成 0.2.21 本地候选。0.2.20 是已在本机正式使用的手动安装版。保留 0.2.14～0.2.19 的固定升级路径，并加入本机 0.2.20 基线。构建时在 `QX_RELEASE_CACHE` 提供 `Qunxing-Workbench-0.2.20-Setup.exe`；其固定摘要和解包树摘要在 `bootstrap.lock.json`，该文件尚无公开下载地址。私有构建环境应从受控制品库取得同一份字节。此候选的原生验收状态见 [个人版任务记录](../docs/personal-launch/STATUS.md)。
+当前源码生成 0.2.22 Windows x64 候选。此前的 0.2.21 为较早的本机候选。0.2.20 是已在本机正式使用的手动安装版。保留 0.2.14～0.2.19 的固定升级路径，并加入本机 0.2.20 基线。构建时在 `QX_RELEASE_CACHE` 提供 `Qunxing-Workbench-0.2.20-Setup.exe`；其固定摘要和解包树摘要在 `bootstrap.lock.json`，该文件尚无公开下载地址。私有构建环境应从受控制品库取得同一份字节。此候选的原生验收状态见 [个人版任务记录](../docs/personal-launch/STATUS.md)。
 
 0.2.19 已发布，完成本机升级与公开下载核验，沿用原更新签名身份。[下载页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19) · [发布记录](../docs/2026-11-15-0.2.19发布.md)。
 

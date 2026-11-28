@@ -1,6 +1,6 @@
 # 庭序 律师 AI · 使用说明
 
-当前版本 **0.2.19**。[下载 Windows 安装包](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.19/Qunxing-Workbench-0.2.19-Setup.exe) · [发布说明](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19) · [发布验证](docs/2026-11-15-0.2.19发布.md) · [源码构建](packaging/README.md)
+当前源码与 Windows 候选为 **0.2.22**。公开正式下载为 [0.2.19](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19)。候选提供五项实务技能、依据侧栏、归档原文和保存恢复。下文的 0.2.19 安装说明适用于既有公开版。[集成记录](docs/personal-launch/STATUS.md) · [候选构建](packaging/README.md)
 
 ## 开始使用
 
