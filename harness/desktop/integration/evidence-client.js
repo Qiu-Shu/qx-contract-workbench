@@ -69,6 +69,21 @@ window.qxEvidenceRows=function(model,messages,scope,citations){
   return rows;
 };
 
+window.qxEvidenceKeyboardMove=function(event,sender){
+  const doc=sender?.ownerDocument;
+  const activation=event.type==='keydown'?event.key==='Enter'&&!event.repeat:event.detail===0&&event.button===0;
+  if(!doc||doc.activeElement!==sender||!activation||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+  return (target,replacement)=>{
+    const focused=doc.activeElement;
+    if(!target?.isConnected)return false;
+    if(focused!==sender&&focused!==replacement&&focused!==target.closest?.('[data-dockkit-pane],[data-dockkit-float]')){
+      if(focused!==doc.body||sender.isConnected&&sender.getClientRects().length&&!sender.closest('[hidden],[inert]'))return false;
+    }
+    target.focus({preventScroll:true});
+    return doc.activeElement===target;
+  };
+};
+
 window.qxRevealEvidenceAnswer=async function(message,{findNode,loadThrough,active,frame,hidePane}){
   if(!active())return false;
   if(!findNode()?.isConnected)await loadThrough(message.seq);
@@ -160,9 +175,104 @@ window.qxInstallEvidence=function(ctx,React){
   disposers.push(()=>hub.dispose());
   const handled={has(id){if(this.local.has(id))return true;try{return window.sessionStorage.getItem('qx-evidence-seen:'+id)==='1'}catch{return false}},
     add(id){this.local.add(id);try{window.sessionStorage.setItem('qx-evidence-seen:'+id,'1')}catch{}},local:new Set()};
-  function open(sessionId,source,extra={}){
+  let cancelMove,returnTo,browserVisit,keyboardDock,releaseDock;
+  function clearKeyboard(){cancelMove?.();releaseDock?.();returnTo=null;browserVisit=null}
+  disposers.push(clearKeyboard,ctx.sidebarRight.mounted.subscribe(clearKeyboard));
+  function navigate(event,sender,sessionId,tabKind,action,{rowKey,answerKey,reading}={}){
+    cancelMove?.();browserVisit=null;
+    const move=event&&window.qxEvidenceKeyboardMove(event,sender);
+    if(!move)releaseDock?.();
+    if(tabKind===kind||!move)returnTo=move?{sessionId,sender,answerKey,tabs:new Set()}:null;
+    action();
+    const tab=ctx.sidebarRight.active();
+    if(!move||tab?.kind!==tabKind)return;
+    returnTo?.tabs.add(tab.id);
+    if(reading)browserVisit={sessionId,browserTab:tab.id,...reading};
+    focusOpened(sessionId,tab,sender,move,rowKey);
+  }
+  function watchKeyboardDock(dock,sessionId){
+    if(keyboardDock===dock)return;
+    releaseDock?.();keyboardDock=dock;
+    const collapse=event=>{
+      const button=event.target.closest?.('[data-sidebar-right-toggle]'),held=returnTo;
+      if(!button||held?.sessionId!==sessionId||!held.tabs.has(ctx.sidebarRight.active()?.id)||
+        !window.qxEvidenceKeyboardMove(event,button)||!ctx.sidebarRight.isExpanded())return;
+      window.requestAnimationFrame(()=>{
+        if(returnTo!==held||disposed||current()!==sessionId||ctx.sidebarRight.isExpanded()||document.activeElement!==document.body)return;
+        returnTo=null;
+        const origin=held.sender.isConnected?held.sender:answerNodes.get(held.answerKey);
+        if(origin?.getClientRects().length&&!origin.closest('[hidden],[inert]'))origin.focus({preventScroll:true});
+      });
+    };
+    const resume=event=>{
+      const visit=browserVisit,header=event.target.closest?.('[role="tab"]');
+      if(!visit||visit.sessionId!==sessionId||visit.browserTab!==ctx.sidebarRight.active()?.id||
+        !header||header.querySelector('[data-sidebar-right-tab]')?.dataset.sidebarRightTab!==visit.evidenceTab)return;
+      const move=window.qxEvidenceKeyboardMove(event,header);
+      if(!move)return;
+      // DockKit owns roving focus and activates the tab on Enter. Only follow a committed return.
+      visit.resuming=true;
+      window.requestAnimationFrame(()=>{
+        if(disposed||browserVisit!==visit||current()!==sessionId)return;
+        const tab=ctx.sidebarRight.active();
+        if(tab?.id===visit.evidenceTab)focusOpened(sessionId,tab,header,move,visit.rowKey,true);
+        else visit.resuming=false;
+      });
+    };
+    dock.addEventListener('click',collapse,true);
+    dock.addEventListener('keydown',resume,true);
+    releaseDock=()=>{
+      dock.removeEventListener('click',collapse,true);dock.removeEventListener('keydown',resume,true);
+      releaseDock=null;keyboardDock=null;
+    };
+  }
+  function focusOpened(sessionId,tab,sender,move,rowKey,returning=false){
+    cancelMove?.();
+    const dock=sender.ownerDocument.querySelector('[data-sidebar-right-session="'+CSS.escape(sessionId)+'"]');
+    if(!dock)return;
+    watchKeyboardDock(dock,sessionId);
+    const surface='[data-sidebar-right-tab="'+CSS.escape(tab.id)+'"]';
+    // The selected record changes synchronously. Its tab strip and React body commit separately.
+    const observer=new MutationObserver(settle);
+    const frame=window.requestAnimationFrame(settle);
+    // Late data can still render, but should never relocate focus long after the gesture.
+    const deadline=window.setTimeout(stop,1500);
+    function leave(event){
+      const next=event.relatedTarget;
+      if(returning&&next?.matches('[role="tab"]')&&next.dataset.dockkitTab===tab.id&&dock.contains(next))return;
+      if(next&&next!==sender.ownerDocument.body&&!next.matches('[data-dockkit-pane],[data-dockkit-float]'))stop();
+    }
+    function stop(){
+      observer.disconnect();window.cancelAnimationFrame(frame);window.clearTimeout(deadline);
+      sender.removeEventListener('blur',leave);cancelMove=undefined;
+    }
+    cancelMove=stop;
+    function settle(){
+      if(cancelMove!==stop)return;
+      if(disposed||current()!==sessionId||ctx.sidebarRight.active()?.id!==tab.id){stop();return}
+      const markers=[...dock.querySelectorAll(surface)];
+      const activeTab=markers.map(marker=>marker.closest('[role="tab"][aria-selected="true"]')).find(Boolean);
+      let target;
+      if(tab.kind==='browser'){
+        target=activeTab;
+      }else{
+        const panel=markers.map(marker=>marker.querySelector('.qx-evidence')).find(Boolean);
+        if(rowKey){
+          const card=[...(panel?.querySelectorAll('[data-evidence-row][data-selected]')||[])].find(row=>row.dataset.evidenceRow===rowKey);
+          target=(returning&&card?.querySelector('[data-evidence-return]'))||card?.querySelector('.qx-evidence-original')||
+            card?.querySelector('.qx-evidence-source-actions :is(a[href],button:enabled)')||card?.querySelector('button');
+        }else target=panel?.querySelector('select');
+      }
+      if(target){stop();move(target,returning?activeTab:undefined)}
+    }
+    sender.addEventListener('blur',leave);
+    observer.observe(dock,{childList:true,subtree:true,attributes:true,attributeFilter:['data-selected','aria-selected']});
+  }
+  function open(sessionId,source,extra={},event,sender=event?.currentTarget){
     if(current()!==sessionId)return false;
-    ctx.sidebarRight.openTab(kind,{params:{...(source?{sourceId:source.id,turn:source.answerTurn??source.turn,asOfSeq:source.asOfSeq}:{}),...extra}});
+    const params={...(source?{sourceId:source.id,turn:source.answerTurn??source.turn,asOfSeq:source.asOfSeq}:{}),...extra};
+    navigate(event,sender,sessionId,kind,()=>ctx.sidebarRight.openTab(kind,{params}),
+      {rowKey:source&&JSON.stringify([source.id,params.asOfSeq??null]),answerKey:params.messageId&&sessionId+'\0'+params.messageId+'\0'+params.asOfSeq});
     handled.add(sessionId);return true;
   }
   function preserveFocus(operation){
@@ -212,7 +322,7 @@ window.qxInstallEvidence=function(ctx,React){
       const dock=[...document.querySelectorAll('[data-sidebar-right-panel]')].find(el=>el.dataset.sidebarRightSession===sessionId);
       if(!dock)return;
       const observer=new MutationObserver(records=>{
-        if(records.some(change=>change.oldValue!==null)&&!dock.hasAttribute('data-sidebar-right-open'))handled.add(sessionId);
+        if(records.some(change=>change.oldValue!==null)&&!dock.hasAttribute('data-sidebar-right-open')){handled.add(sessionId);cancelMove?.()}
       });
       observer.observe(dock,{attributes:true,attributeFilter:['data-sidebar-right-open'],attributeOldValue:true});
       return()=>observer.disconnect();
@@ -241,7 +351,9 @@ window.qxInstallEvidence=function(ctx,React){
       return()=>{alive.current=false;stop();cancel()};
     },[sessionId]);
     React.useEffect(()=>{
-      const params=info.tab.navigation.params;
+      const visit=browserVisit;
+      const params=visit?.resuming&&visit.sessionId===sessionId&&visit.evidenceTab===info.tab.id?visit.params:info.tab.navigation.params;
+      if(visit?.resuming&&params===visit.params)visit.resuming=false;
       setNotice('');
       if(params?.sourceId){setSelected(JSON.stringify([params.sourceId,params.asOfSeq??null]));setScope(params.turn??'latest');setFilter('all');setQuote(typeof params.quote==='string'?params.quote:'')}
       else if(params?.turn!==undefined){setScope(params.turn);setSelected('');setFilter('all');setQuote('')}
@@ -300,10 +412,11 @@ window.qxInstallEvidence=function(ctx,React){
       }catch{if(alive.current&&current()===sessionId)setNotice('无法载入对应回答，请重试。')}
       finally{stop();requests.current.delete(controller)}
     }
-    function original(event,source){
+    function original(event,source,key,message){
       if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||!ctx.sidebarRightTabs.get('browser'))return;
       if(current()!==sessionId){event.preventDefault();return}
-      event.preventDefault();info.tab.actions.openTab('browser',{params:{url:source.url}});
+      event.preventDefault();navigate(event,event.currentTarget,sessionId,'browser',()=>info.tab.actions.openTab('browser',{params:{url:source.url}}),
+        {reading:{evidenceTab:info.tab.id,rowKey:key,params:{sourceId:source.id,turn:message?.turn??source.turn,asOfSeq:source.asOfSeq,quote}}});
     }
     function literal(text,highlight){
       const index=highlight?text.indexOf(quote):-1;
@@ -334,9 +447,9 @@ window.qxInstallEvidence=function(ctx,React){
           partialDisplay&&h('p',{className:'qx-evidence-hint'},start?'已定位到引文附近。':'正文较长，已先展示开头部分。',' ',h('button',{type:'button',className:'qx-evidence-new',onClick:()=>setTextLimits(previous=>({...previous,[key]:body.length}))},'显示全部已保存内容')),
           source.type==='regulation'&&h('p',{className:'qx-evidence-hint'},'法规效力、版本与适用时间请结合原文核对。'),
           source.legacyReference&&h('p',{className:'qx-evidence-hint'},'旧引用未包含解析版本校验，请对照原件。'),
-          h('div',{className:'qx-evidence-source-actions'},modelApi.safeUrl(source.url)&&h('a',{href:source.url,target:'_blank',rel:'noopener noreferrer',onClick:event=>original(event,source)},ctx.sidebarRightTabs.get('browser')?'打开原网页':'在系统浏览器打开原网页'),
+          h('div',{className:'qx-evidence-source-actions'},modelApi.safeUrl(source.url)&&h('a',{href:source.url,target:'_blank',rel:'noopener noreferrer',onClick:event=>original(event,source,key,message)},ctx.sidebarRightTabs.get('browser')?'打开原网页':'在系统浏览器打开原网页'),
             (source.documentId&&source.reference&&!source.legacyReference||source.material?.citationContext)&&h('button',{type:'button',disabled:Boolean(reading),onClick:()=>void readDocument(source,key)},reading===key?'正在核对…':'核对资料原文'),
-            message&&h('button',{type:'button',onClick:()=>void goBack(message)},'返回引用')),
+            message&&h('button',{type:'button','data-evidence-return':'',onClick:()=>void goBack(message)},'返回引用')),
           source.provenance?.length>0&&h('details',{className:'qx-evidence-provenance'},h('summary',null,'查看来源记录'),h('ul',null,
             source.provenance.map((event,i)=>h('li',{key:i},event.toolName+' · '+event.callId+' · 记录 '+event.seq))),
             message&&h('p',null,'引用回答 · 第 '+message.turn+' 轮 · 记录 '+message.seq)),
@@ -394,7 +507,7 @@ window.qxInstallEvidence=function(ctx,React){
       }
       if(!source)return;
       if(source.material?.quote)quote=source.material.quote;
-      if(open(sessionId,source,{messageId,asOfSeq:message.seq,turn:message.turn,quote})){event.preventDefault();event.stopPropagation()}
+      if(open(sessionId,source,{messageId,asOfSeq:message.seq,turn:message.turn,quote},event,anchor)){event.preventDefault();event.stopPropagation()}
     }
     return h('div',{ref:root,className:'qx-evidence-answer',tabIndex:-1,'data-qx-evidence-message':messageId,onClickCapture:clicked},typeof children==='function'?children():children);
   }
@@ -405,8 +518,8 @@ window.qxInstallEvidence=function(ctx,React){
     for(const message of messages)for(const source of citations(model,message))linked.set(source.id,{...source,asOfSeq:message.seq,answerTurn:message.turn});
     const inspected=model.sources.filter(source=>source.turn===turn);
     if(!linked.size&&!inspected.length)return null;
-    return h('div',{className:'qx-evidence-turn','data-qx-ui':true},h('button',{type:'button',onClick:()=>open(sessionId,undefined,{turn})},linked.size?`引用依据 ${linked.size}`:`本轮查阅 ${inspected.length}`),
-      [...linked.values()].slice(0,2).map(source=>h('button',{type:'button',className:'qx-evidence-chip',key:source.id,title:source.title,onClick:()=>open(sessionId,source)},source.title||source.siteName||'来源')),
+    return h('div',{className:'qx-evidence-turn','data-qx-ui':true},h('button',{type:'button',onClick:event=>open(sessionId,undefined,{turn},event)},linked.size?`引用依据 ${linked.size}`:`本轮查阅 ${inspected.length}`),
+      [...linked.values()].slice(0,2).map(source=>h('button',{type:'button',className:'qx-evidence-chip',key:source.id,title:source.title,onClick:event=>open(sessionId,source,{},event)},source.title||source.siteName||'来源')),
       [...linked.values()].some(source=>source.status==='unresolved')&&h('span',{className:'qx-evidence-pending'},'含待核对链接'));
   }
   for(const [name,Component] of [['sidebar.right.pane.tab',Panel],['sidebar.right.pane.tab.title',SourceTitle]])

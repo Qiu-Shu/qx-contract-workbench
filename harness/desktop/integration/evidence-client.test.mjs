@@ -20,9 +20,9 @@ test('the shipped web profile enables the native browser while an explicit user 
   assert.equal(browser([...layers,[{id:'ui-sidebar-browser',disabled:true}]]).disabled,true);
 });
 
-async function load(){
+async function load(globals={}){
   const window={};
-  vm.runInNewContext(await readFile(new URL('./evidence-client.js',import.meta.url),'utf8'),{window,URL,Map,Set});
+  vm.runInNewContext(await readFile(new URL('./evidence-client.js',import.meta.url),'utf8'),{window,URL,Map,Set,...globals});
   return window;
 }
 function observable(value){const listeners=new Set();return {getSnapshot:()=>value,subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},set(next){value=next;for(const fn of [...listeners])fn()},size:()=>listeners.size};}
@@ -113,6 +113,64 @@ test('history return loads through the precise answer and abandons a switch befo
   mounted=false;calls.length=0;
   assert.equal(await reveal(message,{...options,loadThrough:async()=>{active=false;mounted=true}}),false);
   assert.equal(calls.length,0);
+});
+
+test('only keyboard activation of the focused control can hand off its focus after a tab mounts',async()=>{
+  const {qxEvidenceKeyboardMove:move}=await load();
+  const doc={body:{}},sender={ownerDocument:doc,isConnected:true,getClientRects:()=>[{}],closest:()=>null};
+  const destination={isConnected:true,focus:()=>{doc.activeElement=destination}};
+  const keyboard={detail:0,button:0};doc.activeElement=sender;
+  for(const change of [{detail:1},{button:1},{ctrlKey:true},{metaKey:true},{altKey:true},{shiftKey:true}]){
+    assert.equal(move({...keyboard,...change},sender),undefined);
+  }
+  const pending=move(keyboard,sender);
+  doc.activeElement={};assert.equal(pending(destination),false);
+  assert.equal(move(keyboard,sender),undefined);
+  doc.activeElement=sender;assert.equal(move(keyboard,sender)(destination),true);
+  doc.activeElement=sender;const detached=move(keyboard,sender);sender.isConnected=false;doc.activeElement=doc.body;
+  assert.equal(detached(destination),true);
+});
+
+test('only an explicit Enter on the focused native tab follows a return after its strip rerenders',async()=>{
+  const {qxEvidenceKeyboardMove:move}=await load(),doc={body:{}};
+  const header={ownerDocument:doc,isConnected:true},newHeader={},back={isConnected:true,focus:()=>{doc.activeElement=back}};
+  const enter={type:'keydown',key:'Enter'};doc.activeElement=header;
+  for(const event of [{...enter,key:'ArrowLeft'},{...enter,key:'ArrowRight'},{...enter,repeat:true},{...enter,ctrlKey:true}]){
+    assert.equal(move(event,header),undefined);
+  }
+  const resume=move(enter,header);
+  doc.activeElement={};assert.equal(resume(back,newHeader),false);
+  doc.activeElement=newHeader;assert.equal(resume(back,newHeader),true);
+});
+
+test('a keyboard source chip waits only inside its own dock and releases an absent row',async()=>{
+  const listeners=new Map();
+  const dock={querySelectorAll:()=>[],addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:type=>listeners.delete(type)};
+  const doc={querySelector:selector=>selector.includes('"s"')?dock:null};
+  const sender=new EventTarget();sender.ownerDocument=doc;doc.activeElement=sender;
+  const mounted=observable('s'),slots=new Map(),frames=new Set(),timers=new Set();
+  let observed=null;
+  class Observer{
+    observe(node){assert.equal(node,dock);observed=node}
+    disconnect(){observed=null}
+  }
+  const w=await load({MutationObserver:Observer,CSS:{escape:id=>id},Event,document:doc});
+  Object.assign(w,{dispatchEvent:()=>{},requestAnimationFrame:fn=>{frames.add(fn);return fn},cancelAnimationFrame:fn=>frames.delete(fn),
+    setTimeout:fn=>{timers.add(fn);return fn},clearTimeout:fn=>timers.delete(fn),
+    qxEvidenceModel:{build:()=>({messages:[{turn:1,seq:9}],sources:[{id:'source',turn:1}]}),citationsForMessage:m=>m.sources}});
+  const ctx={sidebarRight:{mounted,active:()=>({id:'evidence-tab',kind:'qx-evidence'}),openTab(){}},
+    sidebarRightTabs:{register:()=>()=>{}},sessions:{list:observable({}),binding:()=>null},
+    slots:{inject:(_slot,attach)=>attach(),register:({name},component)=>{slots.set(name,component);return()=>{}}}};
+  const React={createElement:(type,props,...children)=>({type,props,children}),useMemo:read=>read(),useSyncExternalStore:(_subscribe,read)=>read()};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  const turn=slots.get('conversation.chat.turnTail')({turn:1,useSession:select=>select({id:'s'})});
+  const activate=()=>turn.children[1][0].props.onClick({detail:0,button:0,currentTarget:sender});
+  activate();assert.equal(observed,dock);assert.ok(listeners.has('keydown'),'the new dock can return from its native browser');
+  const leave=new Event('blur');Object.defineProperty(leave,'relatedTarget',{value:{matches:()=>false}});sender.dispatchEvent(leave);
+  assert.equal(observed,null);assert.equal(timers.size,0);assert.equal(frames.size,0);
+  activate();[...timers][0]();assert.equal(observed,null);assert.equal(frames.size,0);
+  activate();mounted.set('other');assert.equal(observed,null);assert.equal(timers.size,0);
+  assert.equal(listeners.size,0);dispose();assert.equal(mounted.size(),0);
 });
 
 test('stored contract receipt is checked by session, saved answer, locator, version and original text',async()=>{
