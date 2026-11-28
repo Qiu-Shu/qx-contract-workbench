@@ -15,7 +15,9 @@ try {
     alias = join(scratch, 'checkout');
     await symlink(root, alias, 'junction');
   }
-  const scripts = { electron:'electron.test.mjs', schema:'generate-schema.mjs', browser:'browser.test.mjs', restore:'restore.test.mjs', personal:'personal.test.mjs' };
+  const scripts = { electron:'electron.test.mjs', schema:'generate-schema.mjs', browser:'browser.test.mjs', restore:'restore.test.mjs', personal:'personal.test.mjs',
+    platform:'platform.test.mjs', platformRestore:'platform-restore.test.mjs', 'desktop-platform':'desktop-platform.test.mjs',
+    deploy:'deploy.test.mjs' };
   const script = scripts[process.argv[2] || 'personal'];
   if (!script) throw new Error('未知测试入口');
   const args = alias ? ['--preserve-symlinks', '--preserve-symlinks-main'] : [];

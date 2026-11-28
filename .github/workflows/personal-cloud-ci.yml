@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'harness/cloud-api/**'
+      - 'harness/desktop/personal-*.cjs'
+      - 'harness/desktop/integration/personal-platform-provider.mjs'
+      - 'harness/desktop/testing/personal-platform-harness.mjs'
       - '.github/workflows/personal-cloud-ci.yml'
 permissions:
   contents: read
@@ -20,4 +23,16 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - run: node test/run-postgres.mjs deploy
       - run: npm test
+      - run: node test/run-postgres.mjs platform
+      - name: Install the locked Harness for the desktop-to-cloud test
+        working-directory: harness
+        run: npm exec --yes --package=pnpm@11.25.0 -- pnpm install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+      - run: node test/run-postgres.mjs desktop-platform
+      - name: Restore the synthetic account database and platform ledger
+        run: |
+          export PG_BIN=/usr/lib/postgresql/17/bin
+          "$PG_BIN/pg_dump" --version
+          npm run test:restore
+          node test/run-postgres.mjs platformRestore

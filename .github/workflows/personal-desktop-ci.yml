@@ -31,6 +31,7 @@ jobs:
           node --test
           desktop/model-credentials.test.cjs desktop/host-recovery.test.cjs desktop/personal-diagnostics.test.cjs
           desktop/personal-auth.test.cjs desktop/personal-profiles.test.cjs desktop/installed-runtime.test.cjs
+          desktop/personal-platform-relay.test.cjs desktop/integration/personal-platform-provider.test.mjs
           desktop/installed-maintenance.test.cjs desktop/installed-startup.test.cjs
           desktop/profile-shutdown.test.cjs desktop/personal-session-storage.test.cjs desktop/test-profile-runtime-stop.test.cjs
           desktop/integration/business-workflows.test.mjs desktop/integration/contract-source.test.mjs desktop/integration/note-source.test.mjs

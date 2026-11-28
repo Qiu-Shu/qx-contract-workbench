@@ -3,10 +3,23 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { readFile } from 'node:fs/promises';
 import { createAuth, desktopScheme, type Options } from './auth.ts';
 import { closeAccount } from './account.ts';
+import { modelRoutes } from './model-gateway.ts';
+import { expireUnfinished, summary } from './usage-ledger.ts';
+import { validateOptions } from './platform-policy.ts';
 
 export function buildApp(options: Options) {
   const app = Fastify({ logger: false, bodyLimit: 32 * 1024, trustProxy: options.trustedProxy || false });
   const auth = createAuth(options);
+  const platform = options.platform && validateOptions(options.platform);
+  if (platform) {
+    let timer: NodeJS.Timeout;
+    app.addHook('onReady', async () => {
+      await expireUnfinished(options.db);
+      timer = setInterval(() => { void expireUnfinished(options.db).catch(()=>{}); }, 30000);
+      timer.unref();
+    });
+    app.addHook('onClose', async () => clearInterval(timer));
+  }
   const trusted = new Set([options.origin, desktopScheme + ':/']);
   app.addHook('onRequest', (req, reply, done) => {
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer')
@@ -45,7 +58,9 @@ export function buildApp(options: Options) {
   app.get('/api/me', async (req, reply) => {
     const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
     if (!session) return reply.code(401).send({ code: 'SESSION_REQUIRED' });
-    return { status: 'authenticated', user: { id: session.user.id, displayName: session.user.name }, platformModelEnabled: false };
+    const enabled = Boolean(platform && await summary(options.db,session.user.id));
+    return { status: 'authenticated', user: { id: session.user.id, displayName: session.user.name },
+      platformModelEnabled: enabled, ...(enabled && {platformModel:platform!.model}) };
   });
   app.post('/api/account/deletion-request', {
     schema: { body: {type:'object', required:['confirm'], properties:{confirm:{const:true}}, additionalProperties:false} }
@@ -60,6 +75,7 @@ export function buildApp(options: Options) {
     return reply.code(202).send({ status: 'deletion_requested' });
   });
   app.post('/v1/chat/completions', (_req, reply) => reply.code(503).send({ code: 'PLATFORM_MODEL_DISABLED' }));
+  modelRoutes(app, options.db, platform, async req => (await auth.api.getSession({headers:fromNodeHeaders(req.headers)}))?.user.id);
 
   for (const path of ['/', '/sign-in', '/reset']) {
     app.get(path, async (_req, reply) => reply

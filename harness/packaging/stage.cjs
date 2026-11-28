@@ -63,7 +63,7 @@ function copyDesktopRunners(sourceRoot,payload,manifest){
   fs.mkdirSync(runner,{recursive:true});
   for(const name of ['case-memory-runtime.cjs','host-recovery.cjs','installed-host.cjs','installed-migrations.cjs',
     'installed-runtime.cjs','installed-stop.cjs','directory-lease.cjs','stop-installed.cjs','backup-preparation.cjs','local-backup.cjs',
-    'restore-activation.cjs','restore-pending.cjs','data-location.cjs','personal-profiles.cjs','platform-runtime.cjs'])
+    'restore-activation.cjs','restore-pending.cjs','data-location.cjs','personal-profiles.cjs','platform-runtime.cjs','personal-platform-runtime.cjs'])
     copySource(path.join(sourceRoot,'desktop',name),path.join(runner,name),'resources/workbench/desktop-runner/'+name,manifest);
 }
 function copyDesktopApp(sourceRoot,app,manifest){
@@ -73,7 +73,7 @@ function copyDesktopApp(sourceRoot,app,manifest){
     .filter(entry=>entry.isFile()&&fs.existsSync(path.join(desktop,entry.name))).map(entry=>entry.name));
   // The immutable bootstrap predates these files; enumerating that app alone would omit them.
   for(const name of ['directory-lease.cjs','backup.html','backup.css','backup.js','backup-preload.cjs','backup-controller.cjs',
-    'backup-window.cjs','backup-runtime.cjs','data-location.cjs','personal-profiles.cjs','personal-auth.cjs','personal-session-storage.cjs','platform-runtime.cjs'])names.add(name);
+    'backup-window.cjs','backup-runtime.cjs','data-location.cjs','personal-profiles.cjs','personal-auth.cjs','personal-session-storage.cjs','platform-runtime.cjs','personal-platform-relay.cjs'])names.add(name);
   for(const name of names){
     const source=path.join(desktop,name),stat=fs.lstatSync(source);
     if(stat.isSymbolicLink()||!stat.isFile())throw Error('Desktop app source must be a regular file: '+name);

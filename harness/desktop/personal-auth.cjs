@@ -11,7 +11,7 @@ function callbackToken(value) {
   return match?.[1]||null;
 }
 
-function personalAuth({origin,profiles,safeStorage,sessionCipher,createClient,decide,stop,restart,request=fetch,now=Date.now}){
+function personalAuth({origin,profiles,safeStorage,sessionCipher,createClient,decide,stop,restart,readCalls=()=>[],request=fetch,now=Date.now}){
   if(origin)cloudOrigin(origin);
   sessionCipher??=require('./personal-session-storage.cjs').createSessionCipher(safeStorage);
   let pending=null, busy=false;
@@ -31,16 +31,51 @@ function personalAuth({origin,profiles,safeStorage,sessionCipher,createClient,de
     if(!key)throw Error('PERSONAL_SESSION_UNAVAILABLE');
     const result=await (await call('/api/me',key)).json();
     if(result.status!=='authenticated'||!result.user||typeof result.user.displayName!=='string')throw Error('PERSONAL_SESSION_INVALID');
-    return {id:result.user.id,displayName:result.user.displayName.slice(0,150)};
+    return {user:{id:result.user.id,displayName:result.user.displayName.slice(0,150)},
+      platformModel:result.platformModelEnabled===true && typeof result.platformModel==='string'?result.platformModel:null};
   }
   async function view(){
     const current=profiles.active(),local={status:'local',user:null,platformModelEnabled:false};
     if(!current.accountUserId)return local;
     try{
-      const user=await identify(await cookie());
+      const {user,platformModel}=await identify(await cookie());
       if(user.id!==current.accountUserId)throw Error();
-      return {...local,status:'authenticated',user};
+      return {...local,status:'authenticated',user,platformModelEnabled:Boolean(platformModel),platformModel};
     }catch{return {...local,status:'expired',user:{id:current.accountUserId,displayName:''}};}
+  }
+  async function quota(){
+    const scope=profiles.scope('');
+    try{
+      const key=await cookie();
+      if(!key)return null;
+      const result=await (await call('/api/usage',key)).json();
+      if(!profiles.isCurrentScope(scope) || result.unit!=='microcredit' ||
+        ![result.available,result.reserved].every(n=>typeof n==='string' && /^\d{1,20}$/.test(n)))return null;
+      return {available:result.available,reserved:result.reserved};
+    }catch{return null;}
+  }
+  async function recentCalls(){
+    const scope=profiles.scope(''),owner=profiles.active().accountUserId;
+    if(!owner || !profiles.isCurrentScope(scope))return [];
+    const local=readCalls();
+    if(!local.length)return [];
+    let key;
+    try{
+      const candidate=await cookie();
+      if((await identify(candidate)).user.id===owner && profiles.isCurrentScope(scope))key=candidate;
+    }catch{/* Offline and expired sessions keep their local send records. */}
+    const results=await Promise.all(local.map(async ({requestId,sessionId,createdAt})=>{
+      const row={requestId,sessionId,createdAt,status:'unconfirmed'};
+      if(!key || !/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId))return row;
+      try{
+        const response=await call('/api/model-requests/'+requestId,key);
+        const item=await response.json();
+        if(item.requestId===requestId && ['dispatching','settled','released','reconciliation_required'].includes(item.status))
+          return {...row,status:item.status,charged:typeof item.charged==='string'&&/^\d+$/.test(item.charged)?item.charged:null};
+      }catch{/* A missing remote row does not cancel a recorded local send intent. */}
+      return row;
+    }));
+    return profiles.isCurrentScope(scope)?results:[];
   }
   async function begin(){
     if(pending && !busy && now()>pending.deadline){pending.client.clearHandoff?.();pending=null;}
@@ -62,7 +97,7 @@ function personalAuth({origin,profiles,safeStorage,sessionCipher,createClient,de
     try{
       await tx.client.authenticate({token,fetchOptions:{throw:true}});
       pending=null;
-      const key=tx.client.getCookie(), user=await identify(key);
+      const key=tx.client.getCookie(), {user}=await identify(key);
       const choice=await decide(user,profiles.active());
       if(choice==='cancel'){
         await (await call('/api/auth/sign-out',key,'POST')).body?.cancel();
@@ -89,9 +124,39 @@ function personalAuth({origin,profiles,safeStorage,sessionCipher,createClient,de
       return {revoked};
     }finally{busy=false;}
   }
-  return {view,begin,complete,signOut};
+  async function setModel(model){
+    if(busy)throw Error('PERSONAL_AUTH_BUSY');
+    busy=true;
+    try{
+      if(model){
+        const current=await view();
+        if(!current.platformModelEnabled || current.platformModel!==model)throw Error('PLATFORM_MODEL_UNAVAILABLE');
+      }
+      await profiles.setPlatformModel(model,stop,restart);
+    }finally{busy=false;}
+  }
+  let relay;
+  async function modelEnvironment(){
+    const model=profiles.platformModel();
+    if(!model)return null;
+    if(!relay){
+      const scope=profiles.scope(''),owner=profiles.active().accountUserId;
+      relay=require('./personal-platform-relay.cjs').startPlatformRelay({origin,model,request,authorize:async({billable})=>{
+        if(!owner || !profiles.isCurrentScope(scope))return null;
+        const key=await cookie();
+        const identity=await identify(key);
+        return profiles.isCurrentScope(scope) && identity.user.id===owner && (!billable || identity.platformModel===model)?key:null;
+      }}).catch(error=>{relay=null;throw error;});
+    }
+    return (await relay).env;
+  }
+  async function closeRelay(){
+    const previous=relay;relay=null;
+    if(previous)await (await previous).close();
+  }
+  return {view,quota,recentCalls,begin,complete,signOut,setModel,modelEnvironment,closeRelay};
 }
-function installPersonalAccount({app,dialog,profiles,safeStorage,data,stop,restart,recover}) {
+function installPersonalAccount({app,dialog,profiles,safeStorage,data,readCalls,stop,restart,recover}) {
   let origin=null;
   try{origin=cloudOrigin(require('./personal-cloud.json').origin);}
   catch(error){if(error.code!=='MODULE_NOT_FOUND')throw error;}
@@ -108,7 +173,7 @@ function installPersonalAccount({app,dialog,profiles,safeStorage,data,stop,resta
       detail:'已保存的内容留在原工作区。继续将停止当前任务并重新打开程序。',buttons:['继续','取消'],cancelId:1,noLink:true});
     return result.response===0?'open':'cancel';
   }
-  const auth=personalAuth({origin,profiles,safeStorage,sessionCipher:require('./personal-session-storage.cjs').createSessionCipher(safeStorage),stop,decide,restart:async result=>{
+  const auth=personalAuth({origin,profiles,safeStorage,readCalls,sessionCipher:require('./personal-session-storage.cjs').createSessionCipher(safeStorage),stop,decide,restart:async result=>{
     if(result && !result.revoked)await info('已在本机退出','云端会话撤销尚未确认。');
     restart();
   },createClient:(...args)=>require('./personal-auth-sdk.cjs').createClient(...args)});
@@ -123,19 +188,41 @@ function installPersonalAccount({app,dialog,profiles,safeStorage,data,stop,resta
     app.on('second-instance',(_event,argv)=>{const link=argv.find(callbackToken);if(link)void onLink(link);});
   }
   let showing=false;
-  return {view:auth.view,async show(){
+  return {view:auth.view,modelEnvironment:auth.modelEnvironment,closeRelay:auth.closeRelay,async show(){
     if(showing)return;
     showing=true;
     const before=profiles.scope('');
     try{
       const view=await auth.view();
       const owned=Boolean(profiles.active().accountUserId);
-      const detail=owned?(view.status==='authenticated'?'已登录 '+view.user.displayName:'云端身份需要重新确认。本地工作区仍可使用。'):'当前使用本机工作区。';
-      const actions=[...(origin?['登录个人账号']:[]),...(owned?['退出账号']:[]),'关闭'];
+      let detail=owned?(view.status==='authenticated'?'已登录 '+view.user.displayName:'云端身份需要重新确认。本地工作区仍可使用。'):'当前使用本机工作区。';
+      const selected=profiles.platformModel();
+      if(view.platformModelEnabled){
+        const quota=await auth.quota();
+        detail+='\n当前模型方式：'+(selected?'平台模型 '+selected:'自备密钥')+'。';
+        detail+=quota?'\n平台额度（microcredit）：可用 '+quota.available+'，预占 '+quota.reserved+'。':'\n平台额度暂时无法读取。';
+      }
+      const actions=[...(origin?['登录个人账号']:[]),...(selected?['切换至自备密钥']:view.platformModelEnabled?['使用平台模型']:[]),
+        ...(owned?['近期平台请求','退出账号']:[]),'关闭'];
       const {response}=await dialog.showMessageBox({type:'info',message:'个人账号',detail,buttons:actions,
         defaultId:actions.length-1,cancelId:actions.length-1,noLink:true});
       if(!profiles.isCurrentScope(before))return;
       if(actions[response]==='登录个人账号')await auth.begin();
+      if(actions[response]==='近期平台请求'){
+        const rows=await auth.recentCalls();
+        if(!profiles.isCurrentScope(before))return;
+        const labels={dispatching:'处理中',settled:'已结算',released:'已释放预占',
+          reconciliation_required:'等待平台核对',unconfirmed:'本机已登记，云端状态待核对'};
+        const detail=rows.map(r=>r.requestId+'\n'+labels[r.status]+(r.status==='settled'&&r.charged!==null?' · '+r.charged+' microcredit':'')).join('\n\n');
+        await info('近期平台请求',detail||'此工作区还没有平台模型发送记录。');
+      }
+      if(actions[response]==='切换至自备密钥' || actions[response]==='使用平台模型'){
+        const confirm=await dialog.showMessageBox({type:'question',
+          message:selected?'停止当前任务并切换至自备密钥？':'为此账号启用 '+view.platformModel+'？',
+          detail:selected?'应用将重新启动。':'当前任务将停止。后续主动发起的模型请求会把对话及其中引用的材料内容发往平台，并按账号额度计费。',
+          buttons:['取消','确认切换'],defaultId:0,cancelId:0,noLink:true});
+        if(confirm.response===1 && profiles.isCurrentScope(before))await auth.setModel(selected?null:view.platformModel);
+      }
       if(actions[response]==='退出账号'){
         const confirm=await dialog.showMessageBox({type:'question',message:'关闭当前账号工作区并退出？',
           detail:'先保存正在编辑的内容。退出会停止当前任务，已保存的资料可在重新登录后打开。',

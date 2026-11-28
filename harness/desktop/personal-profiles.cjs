@@ -6,6 +6,7 @@ const {normalized} = require('./data-location.cjs');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function validUser(id) { return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id); }
 function validCipher(value) { return typeof value === 'string' && /^[a-zA-Z0-9+/=]{4,65536}$/.test(value); }
+function validModel(value) { return typeof value==='string' && /^[a-zA-Z0-9][\w.-]{0,127}$/.test(value); }
 
 function openProfiles(anchor) {
   anchor = normalized(anchor);
@@ -21,7 +22,8 @@ function openProfiles(anchor) {
     if(state?.schema!==1 || !Number.isSafeInteger(state.generation) || state.generation<0 ||
       !Array.isArray(state.profiles) || !state.profiles.every(p=>{
         if(!p || (p.id!==legacy && !uuid.test(p.id)) || ids.has(p.id) ||
-          (p.user!==null && (!validUser(p.user)||owners.has(p.user))))return false;
+          (p.user!==null && (!validUser(p.user)||owners.has(p.user))) ||
+          (p.platformModel!=null && (!p.user || !validModel(p.platformModel))))return false;
         ids.add(p.id);owners.add(p.user);return true;
       }) || !ids.has(legacy) || !ids.has(state.active))throw Error('PROFILE_INDEX_INVALID');
     const owner=state.profiles.find(p=>p.id===state.active).user;
@@ -72,6 +74,11 @@ function openProfiles(anchor) {
     session:()=>state.session,
     scope:sessionId=>({profileId:state.active,contextGeneration:state.generation,sessionId}),
     isCurrentScope:scope=>!changing && scope?.profileId===state.active && scope.contextGeneration===state.generation,
+    platformModel:()=>state.profiles.find(row=>row.id===state.active).platformModel??null,
+    setPlatformModel(model,stop,restart){
+      if(!active().accountUserId || (model!==null&&!validModel(model)))throw Error('PROFILE_MODEL_INVALID');
+      return change(next=>{next.profiles.find(row=>row.id===next.active).platformModel=model;},stop,restart);
+    },
     signIn(user,cipher,bind,stop,restart){
       if(!validUser(user?.id)||!validCipher(cipher))throw Error('PROFILE_IDENTITY_INVALID');
       return change(next=>select(next,user.id,bind,cipher),stop,restart);

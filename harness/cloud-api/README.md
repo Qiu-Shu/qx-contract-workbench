@@ -1,6 +1,6 @@
 # 庭序 律师 AI · 个人身份服务
 
-服务向获邀邮箱提供注册、验证、登录、重置密码和注销入口。网页和 API 共用一个来源。账号状态保存在 PostgreSQL，桌面卷宗不进入服务端。平台模型入口固定返回 503。
+服务向获邀邮箱提供注册、验证、登录、重置密码和注销入口。网页和 API 共用一个来源。账号与平台额度保存在 PostgreSQL。平台模型默认关闭。启用后，请求中的当前上下文会发送给已配置的供应商，服务端只持久化请求摘要、计量和结算记录。
 
 ## 本地开发
 
@@ -29,6 +29,10 @@ GRANT USAGE ON SCHEMA public TO tingxu_api;
 -- 运行 npm run migrate 后由迁移所有者执行
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   "user", "session", account, verification, "rateLimit" TO tingxu_api;
+-- 仅在启用平台模型前追加。开户、增加额度和人工核对使用单独受控的管理连接。
+GRANT SELECT, UPDATE(balance,held) ON platform_wallet TO tingxu_api;
+GRANT SELECT, INSERT, UPDATE ON platform_request TO tingxu_api;
+GRANT INSERT ON platform_ledger TO tingxu_api;
 ```
 
 1. 配置迁移所有者连接，执行 `npm run migrate`。迁移在事务及咨询锁内执行，重复执行检查已应用文件的 SHA-256。服务启动不会迁移数据库。
@@ -52,16 +56,54 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 ## 接口和账号生命周期
 
 - `/api/auth/*` 使用锁定版本的 Better Auth；邮箱验证后才能获得会话。注册邀请在服务端创建用户的入口检查。库可能为未获邀注册返回通用响应；数据库不会创建用户，也不会发出验证邮件。
-- `GET /api/me` 只返回状态、用户 ID、展示名和关闭的平台开关。缺少有效会话时返回 401。`POST /v1/chat/completions` 固定返回 `PLATFORM_MODEL_DISABLED`，不访问模型。
+- `GET /api/me` 返回状态、用户 ID、展示名和平台资格。服务启用且本人已开通时，另返回固定的 `platformModel`。缺少有效会话时返回 401。桌面的原生协议使用 `POST /v1/messages`。`POST /v1/chat/completions` 保留关闭响应。
 - 网页中点击“确认申请注销”会调用 `POST /api/account/deletion-request`。需本人在五分钟内登录并明确确认。请求成功后账号进入待注销状态，所有云会话被撤销。
-- 管理员可在受控主机以 `ACCOUNT_ADMIN_DATABASE_URL` 执行 `npm run account:disable -- <user_id>` 停用账号；确认本人注销请求后执行 `npm run account:purge-request -- <user_id>`，同时从邀请名单移除邮箱。该命令只处理待注销账号。凭据与会话随用户删除，短期认证验证记录按有效期失效。已生成的备份按部署保留期到期清除。此服务无法删除本地卷宗或已导出的文件。
+- 管理操作通过下列命令执行。停用会撤销云会话。清除须先确认本人的注销请求并结清全部未决预占，然后从邀请名单移除邮箱。清除后用户与钱包的绑定解除，账号凭据和会话随用户删除。余额流水、去除账号关联的钱包以及管理操作留作核对，保留期由部署者明确。短期认证记录按有效期失效，备份按部署保留期清除。本机卷宗由本人管理。
 - 服务日志记录请求 ID、路由模板、状态码和耗时。代理、邮件服务和托管数据库也需单独限制访问日志字段、访问者和保留期。代理不得记录带 token 的查询串或认证请求体。
+
+## 平台模型与试用额度
+
+服务默认不发起供应商调用。仅在完成定价核验、授权的真实技能验收并决定上线后设置 `PLATFORM_MODEL_ENABLED=1`。所有配置只进入云进程。生产端只接受固定的 DeepSeek HTTPS Messages 接口，开发实例可使用回环 HTTP 的 `/v1/messages`。
+
+| 环境变量 | 含义 |
+| --- | --- |
+| `PLATFORM_MODEL`、`PLATFORM_API_KEY` | 单个批准的模型与供应商密钥。真实端只接受锁定 Harness 目录中的 `deepseek-flash` 或 `deepseek-v4-pro`。 |
+| `PLATFORM_ENDPOINT` | 默认 `https://api.deepseek.com/anthropic/v1/messages`。桌面请求不能选择上游。 |
+| `PLATFORM_RATE_VERSION` | 已核准费率版本。更改费率时更换版本，旧请求继续使用其保存的费率。 |
+| `PLATFORM_INPUT_RATE`、`PLATFORM_CACHE_READ_RATE`、`PLATFORM_CACHE_WRITE_RATE`、`PLATFORM_OUTPUT_RATE` | 每 token 的正整数额度单位 `microcredit`。上线前将实际计费换算成可精确表示的整数单位，确认四项用量的含义。 |
+| `PLATFORM_MAX_INPUT_TOKENS`、`PLATFORM_MAX_OUTPUT_TOKENS` | 输入配置须覆盖供应商实际硬上限，含系统、工具与缓存。真实端最低为所附目录的完整 1,048,576 token 上下文。输出受请求及服务配置共同限制。 |
+| `PLATFORM_MAX_REQUEST_BYTES`、`PLATFORM_MAX_CHARGE`、`PLATFORM_TIMEOUT_MS` | JSON 输入字节上限、单次预占上限和供应商硬超时。没有可用费率默认值。 |
+
+`POST /v1/messages` 需要有效 Better Auth Cookie、JSON 请求、`stream:true` 和 UUID 格式的 `Idempotency-Key`，支持文本与工具调用。预占等于完整输入上限乘三类输入的最高单价，加上本次输出上限乘输出单价。预占不足返回 402，未开通返回 403。同键同内容重试返回 409 并给出原状态，同键换内容返回 `IDEMPOTENCY_CONFLICT`。供应商只收到服务器构造的头。可信最终用量完成结算后才转发 SSE 的 `message_stop`。
+
+`GET /api/model-requests/<UUID>` 只返回本人的请求。余额、预占和消费以整数字符串传输。最终消费未知时 `charged` 为 null。其他用户和未知请求均返回 404 / `UNKNOWN_REQUEST`。客户端重启或传输故障先查原键。已接收请求不会重放正文。开通用户可从 `GET /api/usage` 查看余额、在途预占及可用额度，`GET /models` 只返回本实例开放的模型。
+
+使用受控的 `ACCOUNT_ADMIN_DATABASE_URL`。每次动作生成独立操作 UUID，重试复用同一个。操作者填受控身份标识，原因填简短代码，勿包含案情。单次授额和消费核对示例使用参数占位符。
+
+```sh
+node dist/platform-admin.js grant USER_ID OP_UUID OPERATOR REASON AMOUNT
+node dist/platform-admin.js adjust USER_ID OP_UUID OPERATOR REASON SIGNED_AMOUNT
+node dist/platform-admin.js disable USER_ID OP_UUID OPERATOR REASON
+node dist/platform-admin.js pending [NEXT_CURSOR]
+node dist/platform-admin.js release USER_ID OP_UUID OPERATOR REASON REQUEST_UUID
+node dist/platform-admin.js settle USER_ID OP_UUID OPERATOR REASON REQUEST_UUID INPUT OUTPUT CACHE_READ CACHE_WRITE
+node dist/platform-admin.js purge-request USER_ID OP_UUID OPERATOR REASON
+node dist/platform-admin.js verify
+```
+
+客户端关闭后，服务尽量继续接收供应商回执。已派发但没有可信终态的请求保留预占并进入 `reconciliation_required`。服务重启会识别已过期限的派发。值班人员按 `pending` 中的请求与供应商编号查账，确认未计费后执行 `release`，取得可信用量后执行 `settle`。运维需为待核对时长设定检查周期和告警。服务不会自行按零结算。
 
 ## 恢复演练
 
 `npm run test:restore` 使用两个独立 PostgreSQL 实例，调用系统 PATH 或 `PG_BIN` 目录中的同一大版本 `pg_dump` 和 `pg_restore`。合成账号包括一个已停用用户。测试验证外键关联、身份 ID、密码登录和停用状态。
 
 生产备份和恢复由部署方在实际托管实例启用并演练。将备份恢复到新实例，校验迁移摘要与认证表关系，核对恢复点之后的停用和注销请求。切流前撤销恢复出来的历史会话和临时验证记录，避免恢复已撤销的会话。生产保留期、PITR 窗口、告警与邮件送达仍需实际配置。
+
+平台恢复命令为 `node test/run-postgres.mjs platformRestore`。测试使用两个独立 PG，对已结算请求、未决预占、管理员核对和清除后的流水逐项对账。普通网关验收为 `node test/run-postgres.mjs platform`，桌面联调为 `node test/run-postgres.mjs desktop-platform`。均使用本地合成供应商。恢复到新环境时先保持平台关闭，运行 `node dist/platform-admin.js verify` 核验各钱包、预占、流水以及实际费率。用 WAL 和独立的最新可信记录补齐快照之后的交易与停用操作，逐笔核对供应商账单。在不能确认恢复点之后的收支和请求标识时保持停止派发，以免再次提交已计费调用。
+
+恢复门禁由部署者保持 `PLATFORM_MODEL_ENABLED` 关闭。恢复演练还在备份后模拟供应商已接收请求、首个响应头发出前断线，随后把旧快照恢复到另一库。旧库账目内部一致，但没有这一请求；关闭状态下查询和重发均返回 503，模拟供应商接收次数始终为一次。程序当前不能自动识别被误配为启用的旧恢复库。
+
+管理员的 `pending` 按进入队列的时间、钱包和请求编号返回最多 100 项。将回执的 `nextCursor` 传给下一次调用，直至其为 null。已核对的行退出队列，同一时刻新增的行按钱包与请求编号区分。新一轮巡查从第一页开始。
 
 ## 依赖依据
 

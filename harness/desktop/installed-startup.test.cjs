@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-async function boot({saved=true,healthy=false}={}){
+async function boot({saved=true,healthy=false,platform=false}={}){
   const seen={setup:0,main:0,dialogs:0,secretWrites:0};
   const runtime={readRuntime:async()=>healthy?{url:'http://127.0.0.1:54321/'}:null,readControl:()=>null,
     inspectHost:async()=>{if(healthy)return {runtime:{url:'http://127.0.0.1:54321/'}};throw Error('Synthetic startup failure')},readHostState:()=>null};
@@ -12,6 +12,11 @@ async function boot({saved=true,healthy=false}={}){
     if(name==='electron')return {app,BrowserWindow:Window,ipcMain:{handle(){}},shell:{},safeStorage:{},dialog:{showErrorBox(){seen.dialogs++}}};
     if(name==='node:fs')return {mkdirSync(){}};
     if(name==='./data-location.cjs')return {resolveDataLocation:anchor=>({anchor,data:anchor})};
+    if(platform && name==='./personal-profiles.cjs')return {openProfiles:()=>({
+      active:()=>({profileId:'p',root:path.resolve('.local/startup-unit'),accountUserId:'a'}),
+      platformModel:()=>'test-model',scope:()=>({profileId:'p',contextGeneration:1}),isCurrentScope:()=>true,
+    })};
+    if(platform && name==='./personal-auth.cjs')return {installPersonalAccount:()=>({})};
     if(name==='./installed-stop.cjs')return {assertRestoreReviewed(){},claimLauncher:async()=>({close:async()=>{}})};
     if(name==='./backup-controller.cjs')return {createBackupController:()=>({isBusy:()=>false})};
     if(name==='./backup-window.cjs')return {createBackupWindow:()=>({show(){},isOpen:()=>false,getWindow:()=>null})};
@@ -33,4 +38,7 @@ test('saved credentials and a healthy backend enter directly',async()=>{
 });
 test('a genuinely fresh installation still opens API setup',async()=>{
   assert.deepEqual(await boot({saved:false}),{setup:1,main:0,dialogs:0,secretWrites:0});
+});
+test('a profile with an explicitly selected platform model opens the workbench without BYOK even when disconnected',async()=>{
+  assert.deepEqual(await boot({saved:false,platform:true}),{setup:0,main:1,dialogs:0,secretWrites:0,unavailable:true});
 });

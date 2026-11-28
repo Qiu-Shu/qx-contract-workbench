@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { buildApp } from './app.ts';
 import { openPool } from './db.ts';
+import { settings } from './platform-policy.ts';
 
 const env = process.env;
 function required(key: string) {
@@ -22,7 +23,7 @@ const smtp = nodemailer.createTransport({
   requireTLS: !localMail, auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: required('SMTP_PASSWORD') } : undefined
 });
 const db = openPool('DATABASE_URL');
-const app = buildApp({ db, origin: base.origin, secret,
+const app = buildApp({ db, origin: base.origin, secret, platform:settings(env),
   invited: new Set((env.INVITED_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)),
   trustedProxy: env.TRUSTED_PROXY_IP,
   sendMail: async ({ kind, to, url }) => {

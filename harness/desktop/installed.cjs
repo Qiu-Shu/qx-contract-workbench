@@ -44,6 +44,10 @@ process.env.QX_DESKTOP_DATA=path.join(data,'.local','desktop-data');
 const store=createModelCredentialStore({dataParent:path.join(data,'.local','desktop-data'),safeStorage});
 let setupWindow,starting=false,mainLoaded=false,quitting=false,connection,desktopLease,backupController,backupWindow;
 let maintenance=Boolean(selectionError),relaunching=false,replacingSetup=false;
+let previousPlatformHostChecked=false;
+let closingPlatform=false,platformClosed=false;
+const platformSelected=()=>Boolean(profiles.platformModel());
+const modelReady=async()=>platformSelected() || (await store.status()).status==='saved';
 global.qxIsMaintenance=()=>maintenance;
 const log=createEventLog(data,'desktop');
 const desktopStartedAt=Date.now();
@@ -58,13 +62,30 @@ log('desktop_start');
 app.on('before-quit',event=>{
   if(backupController?.isBusy()&&!relaunching){event.preventDefault();backupWindow?.show();return;}
   quitting=true;log('desktop_quit',{intentional:true});
+  if(platformSelected() && previousPlatformHostChecked && !relaunching && !platformClosed){
+    event.preventDefault();
+    if(!closingPlatform){
+      closingPlatform=true;
+      void (async()=>{
+        try{await global.qxAccount?.closeRelay();await stopInstalledHost(data,{confirmedTree:true});}
+        catch(error){log('platform_shutdown_unconfirmed',{errorCode:error.code});}
+        finally{platformClosed=true;app.quit();}
+      })();
+    }
+  }
 });
-app.on('will-quit',()=>{void desktopLease?.close();});
+app.on('will-quit',()=>{void global.qxAccount?.closeRelay();void desktopLease?.close();});
 process.on('exit',code=>log('desktop_exit',{code}));
 process.on('uncaughtExceptionMonitor',error=>log('desktop_exception',{errorName:error.name,errorCode:error.code}));
 
 async function ensureHost(manual=false){
   if(maintenance||selectionError)throw Object.assign(Error('Maintenance active'),{code:'BACKUP_MAINTENANCE_REQUIRED'});
+  if(platformSelected()&&!previousPlatformHostChecked){
+    // A detached supervisor from a previous desktop holds an expired relay.
+    const old=await inspectHost(data);
+    if(old.runtime||old.control||old.hostAlive||old.launcherAlive)await stopInstalledHost(data,{confirmedTree:true});
+    previousPlatformHostChecked=true;
+  }
   let failed=false,spawned=false,retried=false;
   const deadline=Date.now()+120000;
   while(!quitting){
@@ -81,15 +102,24 @@ async function ensureHost(manual=false){
       if(failed)break;
       if(!spawned){
         startupState('starting');spawned=true;
-        const result=await store.withSecret(secret=>{
+        const spawnHost=authEnv=>{
           if(maintenance||selectionError)throw Object.assign(Error('Maintenance active'),{code:'BACKUP_MAINTENANCE_REQUIRED'});
+          const env={...process.env};
+          for(const key of ['DEEPSEEK_API_KEY','QX_PLATFORM_RELAY_URL','QX_PLATFORM_RELAY_TOKEN','QX_PLATFORM_MODEL'])delete env[key];
           const child=spawn(runtimePaths(payload).node,[path.join(payload,'desktop-runner/installed-host.cjs')],{
             detached:true,stdio:'ignore',windowsHide:true,
-            env:{...process.env,QX_PAYLOAD_ROOT:payload,QX_INSTALL_DATA:data,DEEPSEEK_API_KEY:secret}});
+            env:{...env,...authEnv,QX_PAYLOAD_ROOT:payload,QX_INSTALL_DATA:data}});
           child.unref();child.once('error',error=>{failed=true;log('launcher_spawn_error',{errorName:error.name,errorCode:error.code})});
           child.once('exit',(code,signal)=>{failed=true;log('launcher_observed_exit',{code,signal})});
-        });
-        if(result.status!=='saved')throw Error('系统暂时无法读取加密配置，请重新填写 API Key。');
+        };
+        if(platformSelected()){
+          const authEnv=await global.qxAccount?.modelEnvironment();
+          if(!authEnv)throw Error('平台模型未配置，请打开个人账号设置。');
+          spawnHost(authEnv);
+        }else{
+          const result=await store.withSecret(secret=>spawnHost({DEEPSEEK_API_KEY:secret}));
+          if(result.status!=='saved')throw Error('系统暂时无法读取加密配置，请重新填写 API Key。');
+        }
       }
     }
     startupState('connecting');
@@ -210,7 +240,7 @@ else{
       resume:async()=>{
         if(selectionError)throw Object.assign(Error('Location unavailable'),{code:'LOCATION_MISSING'});
         starting=true;
-        try{if((await store.status()).status==='saved')await enter();else showSetup();}
+        try{if(await modelReady())await enter();else showSetup();}
         finally{starting=false;void connection.tick();}
       },
       pick:kind=>backupWindow.pick(kind),openDrafts:folder=>shell.openPath(folder),
@@ -228,10 +258,11 @@ else{
       const {installPersonalAccount}=require('./personal-auth.cjs');
       let accountHandoffPaused=false;
       global.qxAccount=installPersonalAccount({app,dialog,profiles,safeStorage,data,
+        readCalls:()=>require(path.join(payload,'desktop/integration/personal-platform-calls.cjs')).listPlatformCalls(path.join(data,'.local/dsh-home'),8),
         stop:async()=>{
           if(starting||quitting||maintenance||backupController.isBusy())throw Error('PROFILE_SWITCH_BUSY');
           accountHandoffPaused=true;setMaintenance(true);
-          try{await stopInstalledHost(data,{confirmedTree:true});}
+          try{await stopInstalledHost(data,{confirmedTree:true});await global.qxAccount?.closeRelay();}
           catch(error){accountHandoffPaused=false;setMaintenance(false);throw error;}
         },
         restart:()=>{relaunching=true;app.relaunch();app.quit();},
@@ -269,7 +300,7 @@ else{
         app.once('will-quit',()=>{clearTimeout(checkTimer);clearInterval(periodic)});
       }catch{global.qxUpdates=null;}
     }
-    if((await store.status()).status==='saved'){
+    if(await modelReady()){
       starting=true;
       try{await enter()}catch(error){
         log('initial_connection_failed',{errorName:error.name,errorCode:error.code});

@@ -127,7 +127,7 @@ const freePort=(preferred=0)=>new Promise((resolve,reject)=>{
   });
   server.listen(requested,'127.0.0.1',()=>{const port=server.address().port;server.close(()=>resolve(port))});
 });
-async function runHost({payload,data,store,app}){
+async function runHost({payload,data,store,app,platform=null}){
   const events=createEventLog(data,'host'),initializingAt=Date.now();
   events('initialization_start');
   const initialized=initialize(payload,data);
@@ -190,7 +190,8 @@ async function runHost({payload,data,store,app}){
       const serviceStartedAt=Date.now();
       const runtime=runtimePaths(payload);
       const windows=process.platform==='win32';
-      const args=[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port',String(port)];
+      const profileArgs=require('./personal-platform-runtime.cjs').platformArgs(payload,data,platform?.model);
+      const args=[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),...profileArgs,'--no-open','--host','127.0.0.1','--port',String(port)];
       const descriptor=path.join(local,'host-job.json');
       const id=randomUUID();
       if(windows){
@@ -200,7 +201,8 @@ async function runHost({payload,data,store,app}){
       }
       const child=spawn(windows?runtime.python:runtime.node,args,{
         cwd:path.join(data,'workspace'),detached:process.platform!=='win32',windowsHide:true,stdio:[windows?'pipe':'ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
-          DSH_HOME:path.join(local,'dsh-home'),DEEPSEEK_API_KEY:secret,DSH_TELEMETRY_MODE:'OFF',
+          DSH_HOME:path.join(local,'dsh-home'),DSH_TELEMETRY_MODE:'OFF',
+          ...(platform?{QX_PLATFORM_RELAY_URL:platform.url,QX_PLATFORM_RELAY_TOKEN:platform.token,QX_PLATFORM_MODEL:platform.model}:{DEEPSEEK_API_KEY:secret}),
           PATH:path.join(payload,'runtime')+path.delimiter+(process.env.PATH||''),
           PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),
           BB_BROWSER_NODE:runtimePaths(payload).node,BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),

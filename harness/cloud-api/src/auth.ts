@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import { electron } from '@better-auth/electron';
 import type { Pool } from 'pg';
+import type { PlatformOptions } from './platform-policy.ts';
 
 export const desktopScheme = 'cn.tingxu.lawyer';
 export type Mail = { kind: 'verify' | 'reset'; to: string; url: string };
@@ -13,6 +14,7 @@ export interface Options {
   sendMail: (mail: Mail) => Promise<void>;
   diagnostic?: (entry: { requestId: string; route: string; status: number; ms: number }) => void;
   trustedProxy?: string;
+  platform?: PlatformOptions;
 }
 
 export function createAuth(options: Options) {
