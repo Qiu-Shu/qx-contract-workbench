@@ -68,6 +68,47 @@ test('completed dossier result lists each judgment and only material rows can re
   assert.equal(Card({sessionId:'here',callId:'failed',phase:'result',block:{...block,isError:true}}).type,'span');
   dispose();
 });
+test('saved citations offer the archive by identity and reserve revision views for Word files',async()=>{
+  const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const window={dispatchEvent(){}},document={createElement:()=>({}),head:{append(){}},documentElement:{dataset:{qxSessionId:'s'}}};
+  const state=[];let index=0,request;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children}),
+    useState(initial){const i=index++;if(!(i in state))state[i]=initial;return [state[i],v=>{state[i]=v;}];},
+    useRef:()=>({current:0}),useEffect(){},useLayoutEffect(){}};
+  const slots={inject:(_slot,fn)=>fn(),register:()=>()=>{}};
+  const base={status:'matched',path:'条款.pdf',link_id:'archive',version:2,sha256:'a'.repeat(64),chunk:1,quote:'验收款'};
+  const citations=[{...base,page:3,chunk:3000000,location:'page:3:native:chars:0-11'},
+    {...base,path:'补充.txt',quote:undefined,exact_quote:'原件',location:'text:100:chars:0-8'},
+    ...['original','accepted_view',undefined].map(revision_mode=>({...base,path:'归档.DOCX',revision_mode,
+      ...(revision_mode==='original'&&{start:5,end:8})})),
+    {...base,revision_mode:'original'},{...base,path:'归档.docx',revision_mode:'final'},
+    {...base,version:0},{...base,sha256:'abc'},{...base,chunk:-1},{...base,quote:' '},
+    {...base,path:''},{...base,link_id:''},{...base,status:'unverified'}];
+  vm.runInNewContext(code,{window,document,AbortController,AbortSignal,Event,fetch:async(url,options)=>{
+    request={url,body:JSON.parse(options.body)};const ref=citations[request.body.row];
+    const quote=ref.quote||ref.exact_quote,text=request.body.row===1?quote+'和'+quote:
+      ref.revision_mode==='original'?'😀验收款后验收款':'记载：'+quote+'。';
+    return {ok:true,json:async()=>({archived:true,reference:{...ref,paragraph:ref.chunk+1},quote,context:[{selected:true,text,paragraph:ref.chunk+1}]})};
+  }});
+  window.qxInstallContractComparison({slots},React);
+  function render(){index=0;return window.qxDossierCard({sessionId:'s',callId:'call',note:true,
+    stored:{id:'note',case_id:'case',kind:'contract_review',citations}});}
+  function nodes(tree){return [tree,...(tree?.children||[]).flat(Infinity).filter(n=>n&&typeof n==='object').flatMap(nodes)];}
+  const actions=()=>nodes(render()).filter(n=>n.type==='button'&&n.props['aria-label']);
+  assert.deepEqual(actions().map(n=>n.props['aria-label']),['查看历史归档原文','查看历史归档原文','查看原始稿原文','查看接受修订稿原文','查看历史归档原文']);
+  for(const [row,title] of ['归档原文','归档原文','原始稿归档原文','接受修订稿归档原文','历史归档（未记录修订视图）'].entries()){
+    await actions()[row].props.onClick({currentTarget:{}});
+    assert.deepEqual(request,{url:'/api/qx-compare/note-source',body:{sessionId:'s',callId:'call',row,noteId:'note'}});
+    const excerpt=nodes(render()).find(n=>typeof n.type==='function'&&n.props.source);
+    const position=['第3页','第 101–108 个字符','提取段2','提取段2','提取段2'][row];
+    const view=nodes(excerpt.type(excerpt.props));
+    assert.equal(view.find(n=>n.type==='h3').children[0],title+' · '+position);
+    const context=view.find(n=>n.props.className==='qx-source-context');
+    assert.deepEqual(nodes(context).filter(n=>n.type==='mark').map(n=>n.children[0]),row===1?[]:['验收款']);
+    if(row===1)assert.ok(nodes(context).some(n=>n.children.includes('无法在此片段中唯一定位引文。')));
+    if(row===2)assert.equal(nodes(context).find(n=>n.type==='p').children[0],'😀验收款后');
+  }
+});
 test('source navigation keeps the full original path and text line and never opens another session',async()=>{
   let source;try{source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');}catch{}
   assert.ok(source,'comparison client is missing');

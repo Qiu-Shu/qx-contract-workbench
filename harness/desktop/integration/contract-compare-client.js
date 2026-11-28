@@ -166,9 +166,13 @@ window.qxInstallContractComparison=function(ctx,React){
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
   const viewLabel=mode=>mode==='original'?'原始稿':mode==='accepted_view'?'接受修订稿':'';
-  const noteSource=item=>item?.status==='matched'&&typeof item.path==='string'&&/\.docx$/i.test(item.path)&&
-    (item.revision_mode==null||viewLabel(item.revision_mode))&&typeof (item.quote??item.exact_quote)==='string'&&(item.quote??item.exact_quote).length>0&&
-    Number.isSafeInteger(item.chunk)&&item.chunk>=0&&Number.isSafeInteger(item.version)&&item.version>0&&item.link_id&&/^[a-f0-9]{64}$/.test(item.sha256);
+  function noteSource(item){
+    const quote=item?.quote??item?.exact_quote;
+    return item?.status==='matched'&&typeof item.path==='string'&&item.path.trim()&&
+      (item.revision_mode==null||(/\.docx$/i.test(item.path)&&viewLabel(item.revision_mode)))&&
+      typeof quote==='string'&&quote.trim()&&typeof item.link_id==='string'&&item.link_id.trim()&&
+      Number.isSafeInteger(item.chunk)&&item.chunk>=0&&Number.isSafeInteger(item.version)&&item.version>0&&/^[a-f0-9]{64}$/.test(item.sha256);
+  }
   const savedReview=note=>['contract_review','review'].includes(note?.kind)&&typeof note.id==='string'&&!!note.case_id;
   function toolReceipt(block,phase){
     if(phase!=='result'||block.isError)return;
@@ -189,16 +193,35 @@ window.qxInstallContractComparison=function(ctx,React){
   }, h('path',{d:path}));
   const fileIcon = 'M6 3.5h8l4 4V20H6z M14 3.5V8h4 M9 12h6 M9 15.5h5';
   const chevron = 'm9 6 6 6-6 6';
-  function SourceExcerpt({source, sectionRef, onReturn, returnLabel='返回回答中的引文'}) {
+  function SourceExcerpt({source, citation, sectionRef, onReturn, returnLabel='返回回答中的引文'}) {
     const view=viewLabel(source.reference.revision_mode), archive=source.archived||!!view;
     const wordParagraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(source.reference.location || '');
-    const title=h('h3',null,(view?view+'归档原文':archive?'历史归档（未记录修订视图）':'原文回看')+' · '+(wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference)));
-    const context=h('div',{className:'qx-source-context'},source.context.map(row=>
-      h('p',{key:row.paragraph},row.selected?h('mark',null,row.text):row.text)));
+    const archiveTitle=!view&&/\.docx$/i.test(source.reference.path)?'历史归档（未记录修订视图）':view+'归档原文';
+    let position=wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference);
+    if(archive){
+      const ref=source.reference,textRange=/^text:(\d+):chars:(\d+)-(\d+)$/.exec(ref.location||'');
+      if(ref.page)position='第'+ref.page+'页';
+      else if(textRange)position='第 '+(Number(textRange[1])+Number(textRange[2])+1)+'–'+(Number(textRange[1])+Number(textRange[3]))+' 个字符';
+      else if(!wordParagraph&&ref.location)position=ref.location;
+    }
+    const title=h('h3',null,(archive?archiveTitle:'原文回看')+' · '+position);
+    const context=h('div',{className:'qx-source-context'},source.context.map(row=>{
+      const key=row.paragraph,quote=source.quote||source.text;
+      if(!row.selected||!quote)return h('p',{key},row.text);
+      let start=row.text.indexOf(quote);
+      if(citation?.start!==undefined||citation?.end!==undefined){
+        // The archive endpoint verifies the saved citation and its Python code-point offsets.
+        const chars=Array.from(row.text),{start:from,end}=citation;
+        start=Number.isSafeInteger(from)&&Number.isSafeInteger(end)&&from>=0&&end<=chars.length&&
+          chars.slice(from,end).join('')===quote?chars.slice(0,from).join('').length:-1;
+      }else if(start!==row.text.lastIndexOf(quote))start=-1;
+      if(start<0)return h(React.Fragment,{key},h('p',null,row.text),h('p',null,'无法在此片段中唯一定位引文。'));
+      return h('p',{key},row.text.slice(0,start),h('mark',null,quote),row.text.slice(start+quote.length));
+    }));
     const metadata=h('dl',{className:'qx-source-metadata'},
       h('dt',null,'文件路径'),h('dd',null,source.reference.path),
       h('dt',null,'原件 SHA-256'),h('dd',{className:'qx-source-hash'},source.reference.sha256),
-      !source.reference.page&&!source.reference.line&&h(React.Fragment,null,
+      ((archive&&source.reference.location)||(!source.reference.page&&!source.reference.line))&&h(React.Fragment,null,
         h('dt',null,'来源位置'),h('dd',null,source.reference.location,
           !archive&&source.reference.location?.startsWith('word/document.xml:')&&'。Word 页码随排版变化，请在右侧原件中核对。')));
     return h('section',{className:'qx-compare-source qx-source-reading',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置',
@@ -245,7 +268,7 @@ window.qxInstallContractComparison=function(ctx,React){
       const active=()=>ticket.current===stamp&&stamp===lastSourceRequest&&document.documentElement.dataset.qxSessionId===sessionId;
       try{
         const value=await api(note?'note-source':'dossier-source',{sessionId,callId,row,...(stored&&{noteId:stored.id})});
-        if(active()){window.qxContractPreview(ctx,sessionId,value);setSource({value,row});}
+        if(active()){window.qxContractPreview(ctx,sessionId,value);setSource({value,row,citation:note?rows[row]:undefined});}
       }catch(e){if(active())setError(e.message);}
       finally{if(ticket.current===stamp)setBusy(null);}
     }
@@ -264,7 +287,7 @@ window.qxInstallContractComparison=function(ctx,React){
     }
     function back(){setSource(null);setError('');trigger.current?.focus();}
     const returnLabel=note?'返回意见引文':'返回判断依据';
-    const excerpt=source&&h(SourceExcerpt,{source:source.value,sectionRef:section,onReturn:back,returnLabel});
+    const excerpt=source&&h(SourceExcerpt,{source:source.value,citation:source.citation,sectionRef:section,onReturn:back,returnLabel});
     const views=note?new Set(rows.map(item=>viewLabel(item?.revision_mode))):null;
     const singleView=views?.size===1&&views.values().next().value;
     return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'data-qx-ui':true,'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
@@ -275,7 +298,7 @@ window.qxInstallContractComparison=function(ctx,React){
       h('ol',null,rows.map((item,row)=>{
         if(note){
           if(!noteSource(item))return h('li',{key:row},item.quote||item.exact_quote||item.path||'引用',
-            h('p',null,item.status==='matched'?'该来源没有可回看的 Word 段落。':'此处引文待核。'));
+            h('p',null,item.status==='matched'?'无法核对这条引文的归档版本或位置。':'此处引文待核。'));
           const view=viewLabel(item.revision_mode),label=view?'查看'+view+'原文':'查看历史归档原文';
           const fileName=item.path.split(/[\\/]/).pop(),expanded=source?.row===row;
           return h('li',{key:row},h('blockquote',{className:'qx-review-quote'},item.quote||item.exact_quote),
