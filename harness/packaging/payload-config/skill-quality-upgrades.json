@@ -1,6 +1,6 @@
 {
-  "version": "skill-quality-v6",
-  "fileRevision": 6,
+  "version": "skill-quality-v7",
+  "fileRevision": 7,
   "caseNoteInstruction": {
     "previousSha256": "65ed8e51536ca9eb1ac6910c47d0f93eedfabb694ca2d96c84ee960e3abed3ed",
     "sha256": "62d20f44a40aae353d5237f1ae6d16ee51f96da18dc20a7be00e1ebbea4432b2"
@@ -23,10 +23,11 @@
     },
     {
       "path": "legal-library/workbench/skill-status.md",
-      "sha256": "993f5137f5d77e8bb970a3c8e957ac348623fef23238155e4faf6edff98f77c2",
+      "sha256": "b7a103e68a441fb6ca19ae87f0ea6c364bb5304d716464cde833dcbf10513ec6",
       "previousSha256": [
         "6be62476ccc6df31254fca8dcdb47ef968f18a35e6369ba8f95523f221a7aebb",
-        "0495fdb198ee0dfdc7145a2ca670869afbbee2901fa93b7c00f2aa7ae5cfed3a"
+        "0495fdb198ee0dfdc7145a2ca670869afbbee2901fa93b7c00f2aa7ae5cfed3a",
+        "993f5137f5d77e8bb970a3c8e957ac348623fef23238155e4faf6edff98f77c2"
       ]
     }
   ],
@@ -103,9 +104,10 @@
       "previousSha256": [
         "8a0d78b751731734d7dafcd5c99c88395dee37f36d9dcec720e6cfe3cde981f1",
         "8da1be6b525c3fbeff939c797d915a80a67caa05eb1fee6dd4c1b58083ee3537",
-        "c4e24399e75213563371d061f85f1631e0b2bad8fdadacdd5db32021d7c3aa24"
+        "c4e24399e75213563371d061f85f1631e0b2bad8fdadacdd5db32021d7c3aa24",
+        "752ea2086390e6f761418ad0af01e7b034a2c67ef70c7ba93e5ed4ea4e24c509"
       ],
-      "sha256": "752ea2086390e6f761418ad0af01e7b034a2c67ef70c7ba93e5ed4ea4e24c509"
+      "sha256": "ba4374d00cc809fd9edd4f5f3573598066837b09d23dc419abad6ac4b2164b9a"
     },
     {
       "path": ".dsh/skills/chinese-legal-criminal/SKILL.md",
@@ -137,18 +139,20 @@
       "previousSha256": [
         "92d7a24d0db8adbb42300ed6deebef91fee99f732f46f993fb2b9b05926b95de",
         "cf9957d512609bd1bac9b7e18c746f81e3835f13937eed42132ee8b5e123d15c",
-        "8f47eeebfc927ff287f9139c5149be71262ce8dd42c1c82514e1d207c53d38df"
+        "8f47eeebfc927ff287f9139c5149be71262ce8dd42c1c82514e1d207c53d38df",
+        "e374962206fb35e528c4fd9be75bcdfa6cedc01037e2d7dbe0145871f73ebecd"
       ],
-      "sha256": "e374962206fb35e528c4fd9be75bcdfa6cedc01037e2d7dbe0145871f73ebecd"
+      "sha256": "f91de789dbeb1891daa549b9583090bf478633120eac1d33a9e1ef270f68135d"
     },
     {
       "path": ".dsh/skills/chinese-legal-ip/SKILL.md",
       "previousSha256": [
         "4a9b6fd5c38de542c7d370f1cb060824832133bafb7da2d335af8efd9b8b9454",
         "b4b575a1e06e60fe09b5273ff609731e0780e905a2e476abc7109586d05a7f6c",
-        "48fc8dddc2fdaadd78ed69a3fb739ec149cfaf5744a7617f78c8ce8f069f8a5a"
+        "48fc8dddc2fdaadd78ed69a3fb739ec149cfaf5744a7617f78c8ce8f069f8a5a",
+        "f4be5d0f9f5d2866bd58c987ec32ad4cd15548fea97f76eb4f636be1a4148d8c"
       ],
-      "sha256": "f4be5d0f9f5d2866bd58c987ec32ad4cd15548fea97f76eb4f636be1a4148d8c"
+      "sha256": "d8fb9f89474704458bb1cee65dd802d9f3ba78c3c0e2ea3da9b69f0024a052c6"
     },
     {
       "path": ".dsh/skills/chinese-legal-launch-radar/SKILL.md",
@@ -172,9 +176,10 @@
       "previousSha256": [
         "384e971bc87100d183aeb22612f1cdd5e7552d0faf7440739b12af7a4bf08707",
         "934ff055f5e4fa3490c692ca5b20d285a1b65adf8a6c1c1fd68bad20e79afd9a",
-        "93cec76d46107909dca3c9562e274b215c91357772470c82cffc4b4641a2ea96"
+        "93cec76d46107909dca3c9562e274b215c91357772470c82cffc4b4641a2ea96",
+        "44e58a1535fb84a1999d29b57d1dd50c00bae48ea982de61a569be1f3f48b179"
       ],
-      "sha256": "44e58a1535fb84a1999d29b57d1dd50c00bae48ea982de61a569be1f3f48b179"
+      "sha256": "ebaf15e911363a608a8ed5aa16bbf493d41580c2ff12dbad283d12c69cf68353"
     },
     {
       "path": ".dsh/skills/chinese-legal-privacy/SKILL.md",
@@ -206,9 +211,10 @@
       "previousSha256": [
         "44733340b0181171908628abccb1e4069370d025e3288efec121f35ccb76968d",
         "514d91cf7045e414d4d0b971b2f154ce856ee2467bd6bc974cf77c094797a4d3",
-        "29b7119133d145e2a6e6da4edb4be7e03ea5d7d07482190017333d58a7ecf7e7"
+        "29b7119133d145e2a6e6da4edb4be7e03ea5d7d07482190017333d58a7ecf7e7",
+        "8dcc97fcc00ba697a622c955de184e83bd2959d1acacd5733ae9f26cce819369"
       ],
-      "sha256": "8dcc97fcc00ba697a622c955de184e83bd2959d1acacd5733ae9f26cce819369"
+      "sha256": "48e4bf08e4f97a27cb7ed757e18605190943ffcf405c45753c267dda6ce75906"
     },
     {
       "path": ".dsh/skills/chinese-legal-renewal-watcher/SKILL.md",
@@ -1605,9 +1611,10 @@
         "4139110c766936837cffe5a7772296fffecdef62d7f3635dd866573bb453b399",
         "4fe748b6219f6faaefe58edd21acf27fe83aabf337f9fceb554e8e93e2d74e3b",
         "60d68acaa93d70eb87147532aa0b041e827addfbef4d6b2535572d1b7a552581",
-        "ef6ac9af19b47ca711f78acbf168b02d559aeea01e63d0597312ff65ccb4d1e1"
+        "ef6ac9af19b47ca711f78acbf168b02d559aeea01e63d0597312ff65ccb4d1e1",
+        "01482e4b0ea99cb1a3106096eb20023a0251e7209f698c49d598da705f6b2dd1"
       ],
-      "sha256": "01482e4b0ea99cb1a3106096eb20023a0251e7209f698c49d598da705f6b2dd1"
+      "sha256": "e29535934d9ce4e61bd7b58755aaaae7ad5275a944a4919d418053b26c7f5d50"
     },
     {
       "path": ".dsh/skills/qx-case-work/references/method.md",
@@ -1718,5 +1725,11 @@
       ],
       "sha256": "bedfa3436ab51b5aa295618154e71f62fec8d16993595619db0078e3037d4383"
     }
-  ]
+  ],
+  "previousInstructionSections": {
+    "实务专项替代方法": "96e9124ec9d100d1c43b7ce9b37c6ad899497add055ff1123f8e4fb41025f3ce",
+    "来源约束交付": "b5ce37b8995e7058187f4008ba16f89a4012a588e8b7a7021ea1f09dd8101c1f",
+    "已验证程序与材料关联": "7f697eda70bde3710d8862bacd442aa42805768857c1ed45a6a60abb7d8dad32",
+    "已验证救济文稿与跨文件候选": "a71129ce2a5c4d1c8d15c913e19f70b35c1436157495e82897c5d8d8019b2a26"
+  }
 }

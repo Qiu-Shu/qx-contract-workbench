@@ -17,14 +17,17 @@ def text(path):
     return '\n'.join(p.text for p in Document(path).paragraphs)
 
 
-def link(cases, cid, name, value):
+def link(cases, cid, name, value, *, ordinal=0):
     source = cases.root / name
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text(value, encoding='utf-8')
     cases.store.register(name)
     parse(cases.store, name)
+    if ordinal:
+        with cases.db() as db:
+            db.execute('UPDATE chunks SET ordinal=? WHERE path=? AND ordinal=0', (ordinal, name))
     material = cases.link_materials(cid, [name])['materials'][0]
-    return {'path': name, 'quote': value, 'sha256': material['sha256'], 'chunk': 0}
+    return {'path': name, 'quote': value, 'sha256': material['sha256'], 'chunk': ordinal}
 
 
 @pytest.fixture
@@ -180,10 +183,8 @@ def test_subcent_and_signed_substring_cannot_silently_become_positive_yuan(sampl
 
 
 def test_sparse_chunk_ordinal_is_not_a_page_offset(sample):
-    cases, cid, ref = sample
-    with cases.db() as db:
-        db.execute('UPDATE chunks SET ordinal=8 WHERE path=?', (ref['path'],))
-    ref['chunk'] = 8
+    cases, cid, _ = sample
+    ref = link(cases, cid, '稀疏原件.txt', '可回读的原文位于编号8的片段。', ordinal=8)
     result = build(cases, cid, 'civil_complaint', '稀疏片段.docx', [{'section': 'facts', 'citation': ref}])
     assert ref['quote'] in result['body_text']
 

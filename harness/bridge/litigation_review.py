@@ -67,12 +67,86 @@ ROUTES={'civil_first_instance':(COMMON,CIVIL_PROCEDURE),'labor_arbitration':(LAB
  'civil_appeal':(APPEAL,CIVIL_PROCEDURE),'labor_award_remedy':(AWARD,LABOR_PROCEDURE),
  'jurisdiction_objection':(JURISDICTION,CIVIL_PROCEDURE)}
 
+REVIEW_LABELS = {
+    'agreement': '当事人及约定', 'performance': '履行及相反材料', 'due': '付款条件与期限',
+    'balance': '金额、已付与抵扣', 'defenses': '抗辩与限制', 'delivery': '款项交付与流向',
+    'interest': '利息约定与适用范围', 'benefit': '利益取得', 'loss': '损失及关联',
+    'no_basis': '取得利益的依据', 'exceptions': '例外条件', 'scope': '范围与限制',
+    'standing': '当事人及其身份', 'jurisdiction': '受理机关与连接点', 'arbitration': '仲裁约定',
+    'limitation': '时效与起算材料', 'prior_proceedings': '既有程序', 'service': '送达对象、文书及日期',
+    'authority': '委托、签署及授权', 'decision': '原裁判类型', 'filing': '提交途径与手续',
+    'grounds': '救济事由与证据', 'response': '答辩及异议时点',
+}
+
+CLAIM_ACTIONS = {
+    'sale_price': (
+        '若交付范围及约定的付款条件均能证实，可按核实后的余额论证价款请求。若交付、验收或抵扣有争议，先分出争议款项，不由账面差额认定已到期。',
+        '调取交付清单、运输及签收凭证、双方验收记录和付款流水。对应到同一标的、批次与付款条件，再核未付部分。'),
+    'service_fee': (
+        '须区分已完成的服务阶段、授权人确认的范围和约定的付费条件。实际付款可支持收付事实；没有相应的阶段成果与确认材料时，不能仅从差额认定尾款到期。',
+        '逐阶段比对成果原件、交付记录、书面确认件与付款流水；向经手人查明具体表态、对象和权限，并核对不同阶段的确认文件。'),
+    'private_loan': (
+        '转账凭证可用于核对资金流向。若要论证借款返还，还需把转账与双方借贷合意、还款安排对应；存在其他交易解释时，分别核对其依据再判断款项性质。',
+        '向双方补取借款合意、交付和还款记录；对材料提到的其他交易核对订单、结算凭证与资金对应关系，向被提及的第三人核实其亲历内容。'),
+    'unjust_enrichment': (
+        '给付或收款记录可定位利益流转。要论证返还，还须分别说明得利及受损主体、给付目的和有无法律依据；相反的合同或结算说明会影响请求路径及范围。',
+        '补取资金流水、给付指令与基础交易文件，核对流入对象、利益是否保有、可能的返还或抵销记录。'),
+}
+
+
+def claim_evidence_steps(review):
+    lines = []
+    for claim in review['claims']:
+        condition, action = CLAIM_ACTIONS[claim['basis']]
+        lines.extend([f'请求{claim["claim_index"] + 1}的论证条件：' + condition, '下一步补证：' + action])
+    return lines
+
+
+def material_analysis(claims, issues, review, arithmetic, excerpts):
+    """Prepare the internal argument from selected case quotes, preserving attribution."""
+    lines = ['本案逐项论证与补证（限已选材料）']
+    def quote(row):
+        ref = row['citation']
+        return f'《{ref["path"]}》片段{ref["chunk"]}：' + (row.get('contextual_quote') or row['quote'])
+
+    if claims:
+        for index, claim in enumerate(claims, 1):
+            lines.append(f'请求{index}：{claim["quote"]}')
+            if claim['issue_indices']:
+                lines.append('相应争点：' + '、'.join(str(n + 1) for n in claim['issue_indices']))
+    elif not issues:
+        lines.extend('本次采用的材料：' + quote(row) for row in excerpts)
+    for index, issue in enumerate(issues, 1):
+        lines.append(f'争点{index}：' + quote(issue['claim'][0]))
+        for key, label in [('supporting', '拟支持该主张的材料'), ('opposing', '相反说法或证据限制'), ('legal_basis', '本案选入的规则及限制')]:
+            lines.extend(label + '：' + quote(row) for row in issue[key])
+        if not issue['legal_basis']:
+            lines.append('本争点未选入规则原文。材料范围内可以比对事实，不能据此确定法律适用。')
+    lines.extend(claim_evidence_steps(review))
+    if not review['claims']:
+        lines.append('下一步补证：按争议事项逐一比对双方原件，向陈述人查清所述事实、形成时间和载体；回读能改变结论的相反材料。')
+    for row in arithmetic:
+        lines.append('金额核对：' + row['minuend']['amount'] + ' − ' +
+                     ' − '.join(term['amount'] for term in row['subtrahends']) + ' = ' + row['result_yuan'] +
+                     '元。付款归属、性质及到期须依本案材料分别核实。')
+    if review['procedure']:
+        lines.append('程序、期限与下一步')
+        relevant = [row for item in review['procedure']['items'] for row in item['citations']]
+        lines.extend(dict.fromkeys('程序材料：' + quote(row) for row in relevant))
+        lines.append('分别按每份通知的案号、收件人、事项及文中写明的日期核对。明确指令按原文列示；内部提醒和其他案件的日期不能用于替本案推算。调取送达凭证、变更或延期通知，再判断是否另有期间。')
+    return '\n'.join(lines)
+
 
 def prepare_legal_review(raw,claims,bind):
     from source_bound_litigation import _shape,_list
-    _shape(raw,(),('claims','procedure'))
+    _shape(raw,(),('claims','procedure','research_note_id','authority_scope'))
+    scope = raw.get('authority_scope') or ('case_materials_only' if raw.get('research_note_id') else 'reference_guides')
+    if scope not in ('case_materials_only', 'reference_guides'):
+        raise ValueError('请选择仅用本案材料或允许参考法源。')
+    reference_guides = scope == 'reference_guides'
     results=[];lines=['请求权要件核查（拟选路径，尚未作事实或适用认定）',
-      '下列覆盖状态只表示本稿选入材料，不表示举证充分或要件成立；缺项只表示未选入。法源为2026-11-05编制核对，适用时点仍须复核。']
+      '下列覆盖状态只表示本稿选入材料，不表示举证充分或要件成立；缺项只表示未选入。',
+      '参考法源为2026-11-05编制核对，适用时点仍须复核。' if reference_guides else '本稿仅列本案材料中的依据。']
     seen=set()
     def refs(items):return [bind(ref) for ref in _list(items,'材料引用',10)]
     def show(group):
@@ -90,8 +164,12 @@ def prepare_legal_review(raw,claims,bind):
             key=element['key']
             if not isinstance(key,str) or key not in rules or key in provided:raise ValueError('要件key不适用于所选路径或重复。')
             provided[key]=element
-        elements=[];lines.extend(['',f'请求{idx+1}｜{title}',claims[idx]['quote'],articles,CIVIL_CODE])
+        elements=[];lines.extend(['',f'请求{idx+1}｜{title}',claims[idx]['quote']])
+        if reference_guides:
+            lines.extend([articles, CIVIL_CODE])
         for key,rule in rules.items():
+            if not reference_guides:
+                rule = REVIEW_LABELS[key]
             entry=provided.get(key,{})
             supporting=refs(entry.get('supporting',[]));opposing=refs(entry.get('opposing',[]))
             state=('both_sides' if supporting and opposing else 'support_only' if supporting else 'opposing_only' if opposing else 'unselected')
@@ -100,7 +178,7 @@ def prepare_legal_review(raw,claims,bind):
             lines.extend('拟支持原文：'+x for x in show(supporting));lines.extend('相反或限制原文：'+x for x in show(opposing))
             if not supporting:lines.append('未选入本要件支持材料，需补选或核对；不能认定事实不存在。')
         results.append({'claim_index':idx,'basis':basis,'elements':elements,'missing_support':[e['key'] for e in elements if not e['supporting']],
-                        'selected_basis_verified':False,'official_source':CIVIL_CODE})
+                        'selected_basis_verified':False,'official_source':CIVIL_CODE if reference_guides else None})
     procedure=None
     if raw.get('procedure') is not None:
         p=raw['procedure'];_shape(p,('route',),('items','remedy'));route=p['route']
@@ -111,18 +189,21 @@ def prepare_legal_review(raw,claims,bind):
             _shape(item,('key',),('citations',));key=item['key']
             if not isinstance(key,str) or key not in rules or key in chosen:raise ValueError('程序key不适用于该路线或重复。')
             chosen[key]=refs(item.get('citations',[]))
-        lines.extend(['','程序核查（路线候选，不是受理或期限结论）',
-                     '民事程序：民诉法第85、86、122、124、130、157、171至174条及各路径适用规则。' if source==CIVIL_PROCEDURE else '劳动争议程序：劳动争议调解仲裁法第2、5、21、27至29、47至50条。',source])
-        if route=='civil_first_instance':lines.append('民事时效法源：'+CIVIL_CODE)
+        lines.extend(['','程序核查（路线候选，不是受理或期限结论）'])
+        if reference_guides:
+            lines.extend(['民事程序：民诉法第85、86、122、124、130、157、171至174条及各路径适用规则。' if source==CIVIL_PROCEDURE else '劳动争议程序：劳动争议调解仲裁法第2、5、21、27至29、47至50条。',source])
+            if route=='civil_first_instance':lines.append('民事时效法源：'+CIVIL_CODE)
         items=[]
         for key,rule in rules.items():
+            if not reference_guides:
+                rule = REVIEW_LABELS[key]
             group=chosen.get(key,[]);items.append({'key':key,'condition':rule,'citations':group,'satisfied':None})
             lines.extend([rule,*(show(group) if group else ['本项未选入程序材料；须回读核实，不能认定手续未办或程序障碍不存在。'])])
-        procedure={'route':route,'items':items,'unselected':[i['key'] for i in items if not i['citations']],'route_verified':False,'official_source':source}
+        procedure={'route':route,'items':items,'unselected':[i['key'] for i in items if not i['citations']],'route_verified':False,'official_source':source if reference_guides else None}
         if p.get('remedy') is not None:
             from procedure_remedies import prepare_remedy
-            procedure['remedy']=prepare_remedy(p['remedy'],route,bind)
+            procedure['remedy']=prepare_remedy(p['remedy'],route,bind,reference_guides=reference_guides)
             lines.extend(['',procedure['remedy']['text']])
             for ref in procedure['remedy']['classification_citations']+[procedure['remedy']['service_citation']]:
                 if ref:lines.extend(['救济来源：'+ref['citation']['path'],ref['quote']])
-    return {'claims':results,'procedure':procedure,'legal_verified':False},'\n'.join(lines)
+    return {'claims':results,'procedure':procedure,'authority_scope':scope,'legal_verified':False},'\n'.join(lines)

@@ -1,0 +1,41 @@
+[
+  {
+    "batch": "E",
+    "explicit_summary": false,
+    "source_run": "specialties-20261127-e",
+    "raw_sha256": "171a3517d315ecffd67008221ef01098e3484de9cd5092b6ca7ccaebd4fb2ac6",
+    "original_note_count": 1,
+    "documents": 2,
+    "links": 2,
+    "note_count": 0,
+    "confirmed_note_ids": 0,
+    "verified_content_per_document": 10,
+    "verified_docx_digests": 2
+  },
+  {
+    "batch": "G",
+    "explicit_summary": false,
+    "source_run": "specialties-20261128-g",
+    "raw_sha256": "0f403b41006b260a11b666b5b7dd748b360dd1cd4713308f39f348a7913a3859",
+    "original_note_count": 2,
+    "documents": 2,
+    "links": 2,
+    "note_count": 1,
+    "confirmed_note_ids": 1,
+    "verified_content_per_document": 12,
+    "verified_docx_digests": 2
+  },
+  {
+    "batch": "E",
+    "explicit_summary": true,
+    "source_run": "specialties-20261127-e",
+    "raw_sha256": "171a3517d315ecffd67008221ef01098e3484de9cd5092b6ca7ccaebd4fb2ac6",
+    "original_note_count": 1,
+    "documents": 2,
+    "links": 2,
+    "note_count": 1,
+    "confirmed_note_ids": 1,
+    "verified_content_per_document": 10,
+    "verified_docx_digests": 2
+  }
+]

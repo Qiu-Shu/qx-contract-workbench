@@ -93,11 +93,25 @@ class ProcedureReview(Input):
 class LegalReview(Input):
     claims: list[ClaimReview] = Field(default_factory=list,max_length=20)
     procedure: ProcedureReview | None = None
+    research_note_id: str | None = Field(default=None, description='本案现行 legal_research_issue_memo 的 id。仅用附件时回核引文并保留原笔记索引；允许额外参考法源时可附入内部稿。')
+    authority_scope: Literal['case_materials_only', 'reference_guides'] | None = Field(default=None, description='仅依本案附件时用case_materials_only；允许额外参考法源时可用reference_guides。附争点笔记时默认仅用本案材料。')
 
 
 class SourceGroup(Input):
     subject_entry: StrictInt
     entries: list[StrictInt] = Field(min_length=1, max_length=40)
+
+
+class RegisterCheck(Input):
+    key: str
+    source_entries: list[StrictInt] = Field(min_length=1, max_length=40)
+    counter_entries: list[StrictInt] = Field(default_factory=list, max_length=40)
+    assessment: str = Field(min_length=1, max_length=800)
+
+
+class RegisterSpecialty(Input):
+    subject_entry: StrictInt
+    checks: list[RegisterCheck] = Field(min_length=1, max_length=8)
 
 
 class RegisterCitation(MaterialCitation):

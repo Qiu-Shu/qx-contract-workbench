@@ -5,8 +5,10 @@ description: "Use when the user needs Chinese legal work in the 监管合规 dom
 
 # 监管合规 · Harness 工作区入口
 
+需要合规专项审查的完整工作稿时，加载 `qx-compliance-work`。
+
 <!-- source-bound-route-v6 -->
-本案需要合规事项的原文台账及明确日期线索跟踪时，优先加载 `qx-source-registers`，按其范围和真实工具保存、导出。此入口不恢复旧停用工作流，也不代表完整领域审查通过；其他任务按实际可用能力处理，不能把通用自由记录当作同等来源保障。
+本案需要合规事项的原文台账及明确日期线索跟踪时，优先加载 `qx-source-registers`，按其范围和真实工具保存、导出。其他任务按实际可用能力处理，不能把通用自由记录当作同等来源保障。
 
 ## 工作台执行边界
 

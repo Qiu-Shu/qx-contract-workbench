@@ -13,7 +13,8 @@ from source_bound_litigation import _contextual_quote
 FIELDS = {
     'corporate': dict(agenda='议题', entity='主体', participants='人员', notice='通知',
                       meeting='会议', votes='票数', decision='决定', signature='签署',
-                      mandate='授权', debt='债务事项', follow_up='后续安排'),
+                      mandate='授权', debt='债务事项', follow_up='后续安排', roster='名册任职',
+                      charter='章程与权限', effectiveness='生效条件'),
     'compliance': dict(obligation='要求', responsible_party='责任主体', scope='适用范围',
                        deadline='截止日期', feedback_deadline='反馈日期', report_deadline='报送日期',
                        decision='业务决定', submission='提交情况', implementation='实施情况',
@@ -23,7 +24,8 @@ FIELDS = {
                agent='代理机构', registered_holder='登记权利人', licensor='许可人',
                licensee='被许可人', license_scope='许可范围', status='权利阶段',
                filing_date='申请日期', certificate_term='证载期限',
-               internal_estimate='内部预计期限', date_context='日期与事件原文线索', fees='费用'),
+               internal_estimate='内部预计期限', date_context='日期与事件原文线索', fees='费用',
+               developer='开发者', claimant='权利主张者', transfer='转让材料', official_status='官方状态材料'),
 }
 KINDS = {'corporate': 'corporate_record_draft', 'compliance': 'compliance_work', 'ip': 'ip_register'}
 TITLES = {'corporate': '公司事项原文台账', 'compliance': '合规事项原文台账', 'ip': '知识产权原文台账'}
@@ -248,7 +250,7 @@ def _compliance_tracking(rows, tracking):
 
 
 def save_source_bound_register(cases, case_id, domain, entries, request_id='', supersedes='',
-                               document_type='', filename='', tracking=None, source_groups=None):
+                               document_type='', filename='', tracking=None, source_groups=None, specialty_review=None):
     """Save literal case citations, never accept model-written event/effect states.
 
     entries: [{field: domain enum, citation: {path, sha256, chunk, quote}}].
@@ -332,8 +334,13 @@ def save_source_bound_register(cases, case_id, domain, entries, request_id='', s
                          'legal_effect': '待复核；程序不作法律效力判断。'})
 
         from source_grouping import group_sources
+        from register_specialties import register_reviews, review_groups, review_register
+        reviews = register_reviews(specialty_review) if specialty_review is not None else None
+        if reviews and source_groups is None:
+            source_groups = review_groups(reviews)
         grouping,grouping_text=group_sources(rows,source_groups) if source_groups is not None else (None,'')
-        cards = [copy.deepcopy(IP_RULE_CARD)] if domain == 'ip' else []
+        specialty, specialty_text = review_register(domain, rows, grouping, reviews) if reviews else (None, '')
+        cards = [copy.deepcopy(IP_RULE_CARD)] if domain == 'ip' and reviews is None else []
         lines = [TITLES[domain], '', NOTICE, '', '本轮整理状态：新整理稿，不改变材料所述历史事件。']
         for index, row in enumerate(rows, 1):
             ref = row['citation']
@@ -345,6 +352,8 @@ def save_source_bound_register(cases, case_id, domain, entries, request_id='', s
         for audit in classifications:
             lines.append(f'来源摘录{audit["entry"] + 1}：模型候选分类（未核验；不是事实字段）：{audit["requested_field"]}')
         if grouping_text: lines.extend(['',grouping_text])
+        if specialty_text:
+            lines.extend(['', specialty_text])
         tracked, tracking_text = _compliance_tracking(rows, tracking) if tracking is not None else (None, '')
         if tracking_text:
             lines.extend(['', tracking_text])
@@ -376,7 +385,10 @@ def save_source_bound_register(cases, case_id, domain, entries, request_id='', s
                 raise ValueError('导出期间来源变化，本次文稿已撤回。')
         summary = ('已保存本案来源底稿。' if saved else '更正发生冲突，本次未保存。')
         if published:
-            summary += f'已生成可编辑文稿：{published["relative_path"]}。正文与本次内部底稿一致。'
+            kind = '来源纪要' if document_type == 'minutes' else '拟议案'
+            summary += f'已生成可编辑{kind}：{published["relative_path"]}。其正文保存在本次底稿的“本次可编辑文稿正文”一节。'
+            if specialty_text:
+                summary += '完整专项分析另见本次保存笔记及按该笔记导出的内部复核稿。'
         summary += REVIEW_ACTIONS[domain] + '来源匹配不认证事实真实性或法律效力；本工具未提交、签署或对外发送。'
         if saved:
             qualifier_lines = {}
@@ -389,10 +401,13 @@ def save_source_bound_register(cases, case_id, domain, entries, request_id='', s
                 summary += '\n\n同片段限定语原文（与摘录的关系待核，不据此认定批准或完成）：\n' + '\n'.join(qualifier_lines.values())
         if saved and tracking_text:
             summary += '\n\n' + tracking_text
+        if saved and specialty_text:
+            summary += '\n\n' + specialty_text
         if saved and grouping:
             summary += f'\n已保存逐事项分组{len(grouping["groups"])}项；未分组{len(grouping["unassigned_entries"])}条，共享{len(grouping["shared_entries"])}条，具体来源和拟议关联见同一保存稿。'
         return {**note, 'saved': note.get('recorded') is not False, 'entries': rows,
                 'classification_audit': classifications, 'tracking': tracked,'grouping':grouping,
+                'specialty_review': specialty if saved else None,
                 'tracking_text': tracking_text if saved else '',
                 'rule_cards': cards, 'legal_verified': False, 'notice': NOTICE,
                 'review_actions': REVIEW_ACTIONS[domain], 'user_summary': summary,

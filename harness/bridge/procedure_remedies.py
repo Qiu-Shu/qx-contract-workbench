@@ -28,7 +28,7 @@ def _labels(text,label):
     return re.findall(r'(?:^|[\r\n；;。，,:：])\s*(?:'+label+r')\s*[:：]\s*([^\r\n；;。，,]+)',text)
 
 
-def prepare_remedy(raw,route,bind):
+def prepare_remedy(raw,route,bind,*,reference_guides=True):
     from source_bound_litigation import _shape,_list
     _shape(raw,('decision_kind','actor','classification_citations'),('service_citation',))
     kind,actor=raw['decision_kind'],raw['actor']
@@ -99,6 +99,10 @@ def prepare_remedy(raw,route,bind):
         else:
             action,days,_=BRANCHES[(kind,actor)]
             if foreign and route=='civil_appeal':days=30
+    if not reference_guides:
+        days = None
+        guidance = ['仅依本案材料核查，文书载明的期限原文须与适用对象、起算材料分别核对。']
+        sources = []
     if service is None:warnings.append('缺少收到/送达来源，不能从作出日或发出日推算。')
     elif days is not None:
         context=service['context'];matches=list(DATE.finditer(context))
@@ -107,7 +111,15 @@ def prepare_remedy(raw,route,bind):
         recipient_labels=re.findall(r'(?:受送达人|送达对象|收件人|签收人)\s*[:：]',context)
         recipient_ok=len(recipient_labels)==len(recipients) and (not recipients or (
             len(recipients)==1 and recipients[0]==(labels[0] if len(labels)==1 else expected)))
-        if not recipient_ok:
+        decision_numbers = set(_labels(joined, '案号|裁判案号|仲裁案号'))
+        receipt_numbers = set(_labels(context, '案号|裁判案号|仲裁案号'))
+        document_names = _labels(context, '送达文书|送达文书名称|文书名称')
+        expected_title = {'civil_judgment': r'(?:第一审|一审)?(?:民事)?判决书?',
+                          'civil_order': r'(?:第一审|一审)?(?:民事)?裁定书?'}.get(kind, r'(?:劳动(?:人事)?争议)?(?:仲裁)?裁决书?')
+        if len(decision_numbers | receipt_numbers) > 1 or any(
+                not re.fullmatch(expected_title, title.strip('《》 ')) for title in document_names):
+            warnings.append('送达材料的案号或文书名称与所选裁判冲突或不明确，未计算日期参考点。')
+        elif not recipient_ok:
             warnings.append('送达材料所列主体与救济主体不一致或无法对应，未计算日期参考点。')
         elif SPECIAL.search(context) or UNCERTAIN.search(context) or re.search(r'或|争议|不认可',context) or len(matches)!=1 or len(all_dates)!=1:
             warnings.append('送达片段不是唯一明确收到日期，或含争议/特殊方式，未计算日期参考点。')

@@ -7,6 +7,7 @@ const root=path.resolve(__dirname,'..');
 const methods=['authority-check','case-comparison','issue-memo','lecture-source-pack'];
 const names=methods.map(name=>'qx-'+name);
 const dossier='judge-background-dossier';
+const specialties=['qx-litigation-drafting','qx-employment-review','qx-corporate-records','qx-compliance-work','qx-ip-register'];
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const json=file=>JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
 function temporary(t){
@@ -25,14 +26,14 @@ async function discover(workspace,t,skillDir=path.join(workspace,'.dsh/skills'))
   assert.deepEqual(warnings,[]);return definitions;
 }
 
-test('research methods and the judge dossier are discoverable and invocable by the real Harness provider',async t=>{
+test('the Harness provider discovers and invokes research, dossier and all five practice skills',async t=>{
   const definitions=await discover(path.join(root,'workspace-seed'),t),byName=new Map(definitions.map(x=>[x.name,x]));
   const totals=json('config/practice-skill-additions.json');assert.equal(definitions.length,totals.discoveredCount);
   assert.equal(definitions.filter(x=>x.invocation.modelInvocable).length,totals.automaticallyAvailableCount);
   const {apply}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-tool-skill')).href);let tool;
   const hooks=[];
   apply({tools:{register:value=>{tool=value;},get:()=>tool},skills:{list:async()=>definitions,get:async name=>byName.get(name),snapshot:async()=>({skills:definitions,complete:true})},workingDirectory:{ensure:async()=>path.join(root,'workspace-seed')},on:(_,hook)=>hooks.push(hook)});
-  for(const name of [...names,dossier]){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);
+  for(const name of [...names,dossier,...specialties]){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);
     assert.equal(byName.get(name).invocation.userInvocable,true);
     assert.equal((await tool.execute({name},{signal:new AbortController().signal})).name,name);}
   assert.equal(definitions.filter(x=>!x.invocation.modelInvocable).length,36,'legacy disabled methods remain disabled');
@@ -100,6 +101,10 @@ test('normal installed initialization adds research methods without replacing cu
   assert.equal(initialize(payload,data).status,'unchanged');
   assert.ok(!fs.existsSync(path.join(data,'workspace',dossierDir)));
   fs.cpSync(path.join(root,'workspace-seed',dossierDir),path.join(payload,'workspace-seed',dossierDir),{recursive:true});
+  for(const name of specialties){
+    const relative=path.join('.dsh','skills',name);
+    fs.cpSync(path.join(root,'workspace-seed',relative),path.join(payload,'workspace-seed',relative),{recursive:true});
+  }
   fingerprint('b');
   assert.equal(initialize(payload,data).status,'initialized');
   const definitions=await discover(path.join(data,'workspace'),t),byName=new Map(definitions.map(x=>[x.name,x]));
@@ -108,13 +113,21 @@ test('normal installed initialization adds research methods without replacing cu
   assert.match(byName.get('my-method').content,/人工内容/);
   for(const name of names.slice(1))assert.equal(byName.get(name).invocation.modelInvocable,true);
   assert.equal(byName.get(dossier).invocation.modelInvocable,true);
+  for(const name of specialties)assert.equal(byName.get(name).invocation.modelInvocable,true);
   const otherWorkspace=path.join(folder,'other-workspace');fs.mkdirSync(otherWorkspace);
   const installed=JSON.parse(fs.readFileSync(path.join(data,'.local/dsh-home/profiles/web/cordis.patch.yml'),'utf8'));
   const configured=installed.flatMap(p=>p.insert||[]).find(entry=>entry.id==='skill-filesystem').config.customSkillDirs[0];
-  assert.ok((await discover(otherWorkspace,t,configured)).some(skill=>skill.name===dossier));
-  const customRule='律师保留的同名规则\n',userFile=path.join(data,'workspace',dossierDir,'SKILL.md');
+  const configuredSkills=new Set((await discover(otherWorkspace,t,configured)).map(skill=>skill.name));
+  for(const name of [dossier,...specialties])assert.ok(configuredSkills.has(name),name);
+  const customRule=custom.replace('qx-authority-check',dossier),userFile=path.join(data,'workspace',dossierDir,'SKILL.md');
   fs.writeFileSync(userFile,customRule);
+  const specialistFile=path.join(data,'workspace/.dsh/skills',specialties[0],'SKILL.md');
+  const specialistCustom=custom.replace('qx-authority-check',specialties[0]);
+  fs.writeFileSync(specialistFile,specialistCustom);
   fingerprint('c');
   assert.equal(initialize(payload,data).status,'initialized');
   assert.equal(fs.readFileSync(userFile,'utf8'),customRule);
+  assert.equal(fs.readFileSync(specialistFile,'utf8'),specialistCustom);
+  const customized=(await discover(otherWorkspace,t,configured)).find(skill=>skill.name===specialties[0]);
+  assert.equal(customized.invocation.modelInvocable,false);
 });

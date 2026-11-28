@@ -14,6 +14,7 @@ description: >
 - 接待入口转办案只使用律师确认摘要及实际来源会话，保留每项陈述的归属；不自动搬入全聊天或内部策略，不凭来源会话、同名案件推断 `case_id`。材料只写“要求核账”而未写提出者时，主体待核，不补成“我方要求”。
 - 每项事实按“来源原话→说话者/动作主体→可确定内容→未知内容”整理。别案题名里的“借款”不能补入本案摘要，转款陈述不确立借贷性质；“核账”不确立尚未付款。双方陈述有一致部分也仍保留陈述归属，不直接写“事实已确认”或未经核验认定诉讼自认、免证。
 - 记录用 `record_case_note` 追加，更正通过 `supersedes` 关联原记录。引文用实际路径、逐字片段和工具位置，不让模型计算偏移。未匹配引文如实待核，不吞掉正文。
+- 专项任务按目标分派：诉讼文书用 `qx-litigation-drafting`、劳动用工审查用 `qx-employment-review`、公司治理档案用 `qx-corporate-records`、合规专项审查用 `qx-compliance-work`、知识产权登记用 `qx-ip-register`。
 - 证据命题、三性与实务摘要按需加载 `qx-evidence-analysis`。只加载当前有关的方法。
 - 来源绑定的条件文稿加载 `qx-source-drafting`；劳动解除条件清单及明确情景联合归档加载 `qx-employment-checklist`；公司/合规/IP原文台账加载 `qx-source-registers`。这些目标优先执行对应来源工具，不再用下述自由正文记录或通用Word生成替代并声称同等保障。完整法律论证及其他业务部分仍须单独说明完成范围。
 - 具体技能按需要选：时间线用 `legal-zh-litigation-chronology`，阶段简报用 `legal-zh-litigation-matter-briefing`。无需同时加载。

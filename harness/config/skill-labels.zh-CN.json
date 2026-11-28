@@ -1,6 +1,11 @@
 {
   "version": 1,
   "labels": {
+    "qx-litigation-drafting": "诉讼文书与律师函草拟",
+    "qx-employment-review": "劳动用工审查与情景计算",
+    "qx-corporate-records": "公司会议记录与决定草稿",
+    "qx-compliance-work": "合规台账与整改跟踪",
+    "qx-ip-register": "知识产权资产台账",
     "judge-background-dossier": "法官背调与开庭提纲",
     "qx-authority-check": "法源与版本核验",
     "qx-case-comparison": "类案对比",

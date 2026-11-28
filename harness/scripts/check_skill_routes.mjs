@@ -50,15 +50,15 @@ async function referenceFiles(folder) {
   return result;
 }
 
-export async function checkSkillRoutes(projectRoot = root) {
+export async function checkSkillRoutes(projectRoot = root, workspace = 'workspace') {
   const spec = JSON.parse(await readFile(join(projectRoot, 'config/skill-lifecycle.json'), 'utf8'));
-  const catalog = JSON.parse(await readFile(join(projectRoot, 'workspace/legal-library/skill-catalog.json'), 'utf8'));
+  const catalog = JSON.parse(await readFile(join(projectRoot, workspace, 'legal-library/skill-catalog.json'), 'utf8'));
   const disabled = new Set(spec.skills.filter(row => row.action === 'disable').map(row => row.name));
   const additions = JSON.parse(await readFile(join(projectRoot, 'config/practice-skill-additions.json'), 'utf8'));
   const withheld = new Set(additions.withheld || []);
   const unavailable = new Set([...disabled, ...withheld]);
   const report = {disabled: disabled.size, withheld: withheld.size, activeSkills: 0, scannedFiles: 0, violations: []};
-  for (const location of ['workspace/.dsh/skills', 'config/skills']) {
+  for (const location of [join(workspace, '.dsh/skills'), 'config/skills']) {
     const folder = join(projectRoot, location);
     for (const entry of await readdir(folder, {withFileTypes: true})) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;

@@ -281,6 +281,7 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
         prepared_claims.append({'request':ref,'quote':quote,'span':span,'issue_indices':indices,
                                 'legal_verified':False})
     prepared_review,review_text=None,''
+    research_note = None
     if legal_review is not None:
         from litigation_review import prepare_legal_review
         def bind_review(raw,include_context=False):
@@ -289,6 +290,18 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
             used[ref['path']]=sources[ref['path']]
             return {'citation':ref,'quote':quote,'span':span,**({'context':text} if include_context else {})}
         prepared_review,review_text=prepare_legal_review(legal_review,prepared_claims,bind_review)
+        research_id = legal_review.get('research_note_id')
+        if research_id is not None:
+            research_note = next((note for note in snapshot['notes']
+                                  if note['id'] == research_id and note['kind'] == 'legal_research_issue_memo'), None)
+            if research_note is None or not research_note['content'].strip() or research_note['warnings']:
+                raise ValueError('请使用本案现行、内容可读且引文没有警告的争点研究笔记。')
+            for citation in research_note['citations']:
+                ref = {key: citation[key] for key in ('path', 'sha256', 'chunk', 'quote', 'start', 'end') if key in citation}
+                if 'quote' not in ref and 'exact_quote' in citation:
+                    ref['quote'] = citation['exact_quote']
+                if citation.get('status') != 'matched' or bind_review(ref)['citation']['link_id'] != citation.get('link_id'):
+                    raise ValueError('争点研究引用的材料版本已变化，请回读后更新。')
     conditional = bool(prepared_brief and prepared_brief['request_text'])
     selected_sections = {key: sum(r['section'] == key for r in rows) for key in SECTIONS}
     if document_type == 'procedure_review' and not (prepared_review or {}).get('procedure'):
@@ -324,6 +337,15 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
     audit = _document(title + ' — 内部来源核对稿（勿对外发送）')
     draft.add_paragraph(LIMITS)
     audit.add_paragraph(f'案件ID：{case_id}')
+    analysis_text = ''
+    if prepared_review and prepared_review['authority_scope'] == 'case_materials_only':
+        from litigation_review import claim_evidence_steps, material_analysis
+        analysis_text = material_analysis(prepared_claims, prepared_issues, prepared_review, arithmetic, rows)
+        audit.add_heading('承办人核对意见', 1)
+        for line in analysis_text.splitlines():
+            audit.add_paragraph(line)
+        if research_note:
+            audit.add_paragraph('相关案件笔记（原稿在案，可另行查阅）：' + research_note['id'])
     if prepared_brief:
         audit.add_paragraph(json.dumps(prepared_brief, ensure_ascii=False, indent=2))
     if document_type in REMEDY_DOCUMENTS:
@@ -401,10 +423,21 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
         unlinked=[str(i+1) for i in range(len(prepared_issues)) if i not in linked]
         if unlinked: draft.add_paragraph('尚未关联请求的争点：'+ '、'.join(unlinked)+'；请核对是否遗漏。')
         audit.add_paragraph(json.dumps(prepared_claims,ensure_ascii=False,indent=2))
+        if analysis_text and prepared_review['claims']:
+            draft.add_heading('请求成立的条件及待补证据', 1)
+            for line in claim_evidence_steps(prepared_review):
+                draft.add_paragraph(line)
     if review_text:
         draft.add_heading('请求权与程序工作底稿',1)
         for line in review_text.splitlines():draft.add_paragraph(line)
         audit.add_paragraph(json.dumps(prepared_review,ensure_ascii=False,indent=2))
+    if research_note and not analysis_text:
+        audit.add_heading('逐项说理与补证意见（内部研究，待承办律师复核）', 1)
+        audit.add_paragraph('案件争点笔记：' + research_note['id'])
+        if research_note['source']:
+            audit.add_paragraph('研究来源：' + research_note['source'])
+        for line in research_note['content'].splitlines():
+            audit.add_paragraph(line)
     draft.add_heading('独立风险提示（待审）', 1)
     draft.add_paragraph('引用和计算不证明请求成立；来源完整性、责任条件、程序期限及实际可实现范围须复核。'
                         '本提示不表示客户已接受风险说明或已经认可任何方案。')
@@ -444,6 +477,10 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
         user_summary += f'已保存来源绑定请求对应{len(prepared_claims)}项；逐项列明争点关联和未关联缺口，不合并金额或认证请求成立。'
     if prepared_issues:
         user_summary += f'已保存来源绑定争点{len(prepared_issues)}项，分别列出拟支持、相反或限制材料与法律依据；空组仅表示未选入，分类及适用仍待核。'
+    if analysis_text:
+        user_summary += '内部核对稿已按本次选入的原文列出诉讼主张、论证条件与补证动作。'
+    elif research_note:
+        user_summary += '内部核对稿已附本案争点研究笔记全文及研究来源，供复核说理与补证行动。'
     if missing_sections:
         user_summary += '本稿待补章节：' + '、'.join(labels[key] for key in missing_sections) + '。'
     if missing_roles:
@@ -453,6 +490,11 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
                      '未选入的观点不代表已写入正文。事实、角色、请求及法律适用仍须律师审核，文稿不可直接提交或发出。')
 
     def check_sources():
+        if research_note:
+            with cases.db() as db:
+                if db.execute('SELECT 1 FROM legal_notes WHERE case_id=? AND supersedes=?',
+                              (case_id, research_note['id'])).fetchone():
+                    raise ValueError('争点研究笔记已被更正，请采用当前版本。')
         now = {x['path']: x for x in cases.materials(case_id)}
         for path, original in used.items():
             current = now.get(path)
@@ -474,6 +516,8 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
             target.unlink()
         raise
     return {**output, 'internal_path': internal['path'], 'internal_sha256': internal['sha256'],
+            **({'research_note_id': research_note['id']} if research_note else {}),
+            **({'case_material_analysis': analysis_text} if analysis_text else {}),
             'body_text': '\n'.join(p.text for p in draft.paragraphs),'claims':prepared_claims,'legal_review':prepared_review,
             'internal_text': '\n'.join(p.text for p in audit.paragraphs),
             'case_id': case_id, 'document_type': document_type,

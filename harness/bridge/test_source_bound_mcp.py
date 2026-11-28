@@ -12,7 +12,17 @@ from check_business_mcp import client, call
 def test_mcp_describes_nested_brief_and_tracking_before_generation(tmp_path):
     async def run():
         async with client('business_server.py', tmp_path) as legal:
-            tools = {t.name: t.input_schema for t in (await legal.list_tools()).tools}
+            definitions = {t.name: t for t in (await legal.list_tools()).tools}
+            tools = {name: t.input_schema for name, t in definitions.items()}
+            catalog_path = Path(__file__).resolve().parents[1] / 'plugins/lazy-mcp/catalogs/qx_legal.json'
+            shipped = {row['name']: row for row in json.loads(catalog_path.read_bytes())['tools']}
+            assert {'get_workflow', 'build_source_bound_litigation', 'assess_employment_terms',
+                    'save_employment_review', 'save_source_bound_register'} <= shipped.keys()
+            assert shipped.keys() == definitions.keys()
+            for name, tool in definitions.items():
+                live = tool.model_dump(by_alias=True, exclude_none=True)
+                for field in ('description', 'inputSchema', 'outputSchema', 'execution'):
+                    assert shipped[name].get(field) == live.get(field), (name, field)
             schema = tools['build_source_bound_litigation']
             assert 'LitigationBrief' in schema.get('$defs', {}), 'brief is an opaque dict; callers cannot locate calculation_index'
             assert 'calculation_index' in schema['$defs']['LitigationBrief']['properties']

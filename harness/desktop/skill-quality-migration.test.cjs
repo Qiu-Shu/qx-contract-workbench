@@ -25,9 +25,64 @@ function fixture(t){
  fs.writeFileSync(manifest,JSON.stringify(spec));
  return {data,payload,file,seed,manifest,spec,run:()=>migrateInstalledSkillQuality({data,payload,portableConfig:[],seedInstructions:'# App\n\n## Skill 质量与法源核验\nNew rules\n\n## Skill 调用与停用\nLifecycle rules\n\n## 实务专项替代方法\nPractice rules\n\n## 来源约束交付\nProtected delivery rules\n'})};
 }
+test('v7 replaces obsolete shipped routing and preserves lawyer-edited chapters on repeated initialization',t=>{
+ const f=fixture(t),heading='实务专项替代方法',custom='## 来源约束交付\r\n我的定制流程。';
+ const old='## '+heading+'\n五项待验。',next='## '+heading+'\n按据核对。';
+ const example=['~~~markdown',old.replaceAll('\n','\r\n'),'~~~','',''].join('\r\n');
+ const file=path.join(f.data,'workspace/AGENTS.md');
+ const resource=f.spec.resources[0],status='legal-library/workbench/skill-status.md';
+ for(const dir of [path.join(f.payload,'workspace-seed'),path.join(f.data,'workspace')])
+  fs.writeFileSync(path.join(dir,status),'status');
+ f.spec.resources.push({...resource,path:status,sha256:sha('status')});
+ Object.assign(f.spec,{version:'skill-quality-v7',previousInstructionSections:{
+   [heading]:sha(old),'来源约束交付':sha('## 来源约束交付\n旧版默认')}});
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ fs.writeFileSync(file,example+old.replaceAll('\n','\r\n')+'\r\n\r\n'+custom+'\r\n');
+ const options={...f,portableConfig:[],seedInstructions:next+'\n\n## 来源约束交付\n新默认\n\n## 五项实务专项\n新路由\n'};
+ migrateInstalledSkillQuality(options);
+ const result=fs.readFileSync(file,'utf8');
+ assert.equal(result,example+next.replaceAll('\n','\r\n')+'\r\n\r\n'+custom+'\r\n\r\n## 五项实务专项\r\n新路由\r\n');
+ migrateInstalledSkillQuality(options);assert.equal(fs.readFileSync(file,'utf8'),result);
+});
+
 test('known default updates with backup; custom instructions survive; restart is idempotent',t=>{
  const f=fixture(t),first=f.run();assert.equal(fs.readFileSync(f.file,'utf8'),'new');assert.equal(fs.readFileSync(path.join(first.backupDirectory,'.dsh__skills__example__SKILL.md'),'utf8'),'old');
  const notes=fs.readFileSync(path.join(f.data,'workspace/AGENTS.md'),'utf8');assert.match(notes,/Keep this/);assert.match(notes,/New rules/);assert.equal(f.run().status,'already-applied');
+});
+
+test('r7 combines deployed P, S and earlier instructions while preserving lawyer text and fenced examples',t=>{
+ const headings=['实务专项替代方法','来源约束交付','已验证程序与材料关联','已验证救济文稿与跨文件候选'];
+ const chapter=(heading,label)=>'## '+heading+'\n'+label+' '+heading;
+ const oldLine='- 默认案件记录指引',newLine='- 默认案件记录指引（保留修订视图）';
+ const previous=Object.fromEntries(headings.map(name=>[name,sha(chapter(name,'既有默认'))]));
+ const sections=(count,current)=>headings.slice(0,count).map(h=>chapter(h,current?'新默认':'既有默认'));
+ const finalHeading='## 五项实务专项\n五项入口';
+ const format=blocks=>blocks.join('\n\n').replaceAll('\n','\r\n')+'\r\n';
+ const example=['~~~~markdown',oldLine,'~~~',chapter(headings[0],'既有默认'),'~~~~'].join('\n');
+ for(const [version,revision,fromS] of [[6,6,false],[7,5,true],[3,1,false]]){
+   const f=fixture(t),installed=path.join(f.data,'workspace/AGENTS.md'),seed=path.join(f.payload,'workspace-seed/AGENTS.md');
+   const status='legal-library/workbench/skill-status.md';
+   for(const base of [path.join(f.payload,'workspace-seed'),path.join(f.data,'workspace')])fs.writeFileSync(path.join(base,status),'status');
+   f.spec.resources.push({path:status,sha256:sha('status')});
+   const stock=sections(4,fromS),target=sections(4,true),custom=chapter(headings[1],'律师改写');
+   stock[1]=custom;target[1]=custom;
+   const original=format([example,revision===6?newLine:oldLine,...stock,...(fromS?[finalHeading]:[])]);
+   fs.writeFileSync(installed,original);
+   const oldSeed=format([revision===6?newLine:oldLine,...sections(4,fromS),...(fromS?[finalHeading]:[])]);
+   const apply=text=>migrateInstalledSkillQuality({...f,portableConfig:[],seedInstructions:text});
+   Object.assign(f.spec,{version:'skill-quality-v'+version,fileRevision:revision});
+   fs.writeFileSync(f.manifest,JSON.stringify(f.spec));fs.writeFileSync(seed,oldSeed);
+   assert.equal(apply(oldSeed).status,'applied');
+   const finalSeed=format([newLine,...sections(4,true),finalHeading]);
+   Object.assign(f.spec,{version:'skill-quality-v7',fileRevision:7,previousInstructionSections:previous,
+     caseNoteInstruction:{previousSha256:sha(oldLine),sha256:sha(newLine)}});
+   fs.writeFileSync(seed,finalSeed);fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+   assert.equal(apply(finalSeed).status,'applied');
+   const expected=format([example,newLine,...target,finalHeading]);
+   assert.equal(fs.readFileSync(installed,'utf8'),expected,'deployed v'+version+'/r'+revision);
+   assert.equal(apply(finalSeed).status,'already-applied');
+   assert.equal(fs.readFileSync(installed,'utf8'),expected);
+ }
 });
 test('user edits are preserved, including an existing custom quality section',t=>{
  const f=fixture(t);fs.writeFileSync(f.file,'lawyer custom');const text='# User\n\n## Skill 质量与法源核验\nMy rules\n';fs.writeFileSync(path.join(f.data,'workspace/AGENTS.md'),text);

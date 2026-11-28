@@ -3,11 +3,11 @@ import json
 import re
 from source_bound_litigation import _reference, _contextual_quote
 from employment_review import calculate_employment_amount
+from noncompete_conditions import RELEASE_RULES, SOURCE as INTERPRETATION_ONE
 
 
 LAW_URL = 'https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_0abfdd261c03417b949df19d869add8d.html'
 REGULATION_URL = 'https://www.beijing.gov.cn/zhengce/gwywj/201105/t20110506_780976.html'
-INTERPRETATION_ONE = 'https://www.hncourt.gov.cn/public/detail.php?id=183584'
 INTERPRETATION_TWO = 'https://www.court.gov.cn/fabu/xiangqing/472691.html'
 
 _TERMS = {
@@ -31,7 +31,9 @@ _TERMS = {
         '先区分在职与离职后限制，核人员范围、实际知悉或接触的秘密及保密事项；仅签字、职务名称或缺保密材料不能替代核查，也不能把接触状态未知认定为未接触。（劳动合同法第23、24条；劳动争议解释二第13、14条）',
         '离职后限制核范围、地域与秘密的对应、期限上限二年及按月补偿；在职限制的补偿问题另核，不能直接照搬离职后规则。范围超过合理比例的部分与条款全部效力须区分。（第23、24条；解释二第13、14条）',
         '核是否启动、实际履行、补偿支付、有效约定和违约事实，再讨论停止履行、返还补偿或违约金；签字不自动证明违约成立。规则时间适用、地方标准及损失证据另审。（解释二第15条及相关解释）',
-    ], [LAW_URL, INTERPRETATION_TWO]),
+        '补偿标准先核约定、适用地区与实际履行。离职后补偿没有约定且劳动者已履行时，才核解释一第36条的补充规则。已明确约定时不自动按工资的30%补差；未见转账记录也不能推断未支付。',
+        RELEASE_RULES,
+    ], [LAW_URL, INTERPRETATION_ONE, INTERPRETATION_TWO]),
 }
 
 

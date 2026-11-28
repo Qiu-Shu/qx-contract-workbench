@@ -21,6 +21,14 @@ _WORKFLOWS = {
 }
 _ALIASES = {'sales': 'reception', 'court': 'hearing'}
 _ALIASES.update({value[0]: key for key, value in _WORKFLOWS.items()})
+_SPECIALTIES = {
+    'litigation': ('qx-litigation-drafting', '诉讼文书'),
+    'employment': ('qx-employment-review', '劳动用工审查'),
+    'corporate': ('qx-corporate-records', '公司治理档案'),
+    'compliance': ('qx-compliance-work', '合规专项审查'),
+    'ip': ('qx-ip-register', '知识产权登记'),
+}
+_ALIASES.update({skill: name for name, (skill, _) in _SPECIALTIES.items()})
 
 
 def workflow(name: str) -> dict:
@@ -28,8 +36,15 @@ def workflow(name: str) -> dict:
     if not isinstance(name, str):
         raise ValueError('请提供工作方法名称。')
     selected = _ALIASES.get(name.strip(), name.strip())
+    if selected in _SPECIALTIES:
+        skill, title = _SPECIALTIES[selected]
+        # Route via the provider so the workspace's customized or disabled Skill is respected.
+        method = f'请用 Harness 的 skill 工具加载 {skill} 获取当前工作区的专项方法。'
+        return {'name': selected, 'title': title, 'version': VERSION, 'output_protocol': 'natural_language',
+                'method': method, 'method_sha256': hashlib.sha256(method.encode()).hexdigest(),
+                'suggested_skills': [skill], 'sources': [], 'references': [], 'adaptation': {}}
     if selected not in _WORKFLOWS:
-        raise ValueError('未知工作方法；可选 ' + '、'.join(_WORKFLOWS) + '。')
+        raise ValueError('未知工作方法；可选 ' + '、'.join((*_WORKFLOWS, *_SPECIALTIES)) + '。')
     skill, title, suggested = _WORKFLOWS[selected]
     directory = (SKILLS if SKILLS.is_dir() else PACKAGED_SKILLS) / skill
     try:

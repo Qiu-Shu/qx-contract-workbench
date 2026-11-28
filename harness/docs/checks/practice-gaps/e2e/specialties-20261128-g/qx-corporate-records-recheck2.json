@@ -1,0 +1,2245 @@
+{
+  "id": "qx-corporate-records-recheck2",
+  "run": "specialties-20261128-g",
+  "model": "deepseek-flash",
+  "thinking": "disabled",
+  "reasoningEffort": "off",
+  "startedAt": "2026-11-28T10:25:35.690Z",
+  "scope": "Actual model tool calls through real MCP, synthetic workspace only",
+  "rounds": [
+    {
+      "round": 0,
+      "message": {
+        "role": "assistant",
+        "content": "我先读取案件信息和两份材料。",
+        "tool_calls": [
+          {
+            "index": 0,
+            "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+            "type": "function",
+            "function": {
+              "name": "get_case",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+            }
+          }
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 8763,
+        "completion_tokens": 64,
+        "total_tokens": 8827,
+        "prompt_tokens_details": {
+          "cached_tokens": 4736
+        },
+        "prompt_cache_hit_tokens": 4736,
+        "prompt_cache_miss_tokens": 4027
+      },
+      "finishReason": "tool_calls",
+      "delivery": {
+        "visible": [
+          {
+            "type": "block-start",
+            "index": 0,
+            "blockType": "text"
+          },
+          {
+            "type": "text-delta",
+            "index": 0,
+            "text": "我先读取案件信息和两份材料。"
+          },
+          {
+            "type": "block-end",
+            "index": 0,
+            "block": {
+              "type": "text",
+              "text": "我先读取案件信息和两份材料。"
+            }
+          },
+          {
+            "type": "block-start",
+            "index": 1,
+            "blockType": "tool-call"
+          },
+          {
+            "type": "tool-call-delta",
+            "index": 1,
+            "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+            "name": "mcp__qx_legal__get_case",
+            "argumentsDelta": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+          },
+          {
+            "type": "block-end",
+            "index": 1,
+            "block": {
+              "type": "tool-call",
+              "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+              "name": "mcp__qx_legal__get_case",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+            }
+          },
+          {
+            "type": "usage",
+            "usage": {
+              "inputTokens": 8763,
+              "outputTokens": 64
+            }
+          },
+          {
+            "type": "finish",
+            "reason": {
+              "kind": "tool-calls"
+            }
+          }
+        ],
+        "stream": [
+          {
+            "type": "chunk",
+            "time": 1795861539591,
+            "chunk": {
+              "type": "block-start",
+              "index": 0,
+              "blockType": "text"
+            }
+          },
+          {
+            "type": "text-chunks",
+            "time0": 1795861539592,
+            "index": 0,
+            "dt": [],
+            "texts": [
+              "我先读取案件信息和两份材料。"
+            ]
+          },
+          {
+            "type": "chunk",
+            "time": 1795861539592,
+            "chunk": {
+              "type": "block-end",
+              "index": 0,
+              "block": {
+                "type": "text",
+                "text": "我先读取案件信息和两份材料。"
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861539592,
+            "chunk": {
+              "type": "block-start",
+              "index": 1,
+              "blockType": "tool-call"
+            }
+          },
+          {
+            "type": "tool-call-chunks",
+            "time0": 1795861539592,
+            "index": 1,
+            "dt": [],
+            "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+            "name": "mcp__qx_legal__get_case",
+            "args": [
+              "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+            ]
+          },
+          {
+            "type": "chunk",
+            "time": 1795861539592,
+            "chunk": {
+              "type": "block-end",
+              "index": 1,
+              "block": {
+                "type": "tool-call",
+                "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+                "name": "mcp__qx_legal__get_case",
+                "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861539592,
+            "chunk": {
+              "type": "usage",
+              "usage": {
+                "inputTokens": 8763,
+                "outputTokens": 64
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861539592,
+            "chunk": {
+              "type": "finish",
+              "reason": {
+                "kind": "tool-calls"
+              }
+            }
+          }
+        ],
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "我先读取案件信息和两份材料。"
+            },
+            {
+              "type": "tool-call",
+              "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+              "name": "mcp__qx_legal__get_case",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+            }
+          ],
+          "source": {
+            "kind": "model",
+            "provider": "fixture",
+            "model": "fixture"
+          },
+          "id": "266f103c-fabe-42f4-9ea6-20f657233569"
+        },
+        "protectedTurn": false,
+        "events": [
+          {
+            "type": "assistant/message",
+            "seq": 0,
+            "time": 1795861539593,
+            "data": {
+              "turn": 0,
+              "step": 0,
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "我先读取案件信息和两份材料。"
+                  },
+                  {
+                    "type": "tool-call",
+                    "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+                    "name": "mcp__qx_legal__get_case",
+                    "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+                  }
+                ],
+                "source": {
+                  "kind": "model",
+                  "provider": "fixture",
+                  "model": "fixture"
+                },
+                "id": "266f103c-fabe-42f4-9ea6-20f657233569"
+              },
+              "stream": [
+                {
+                  "type": "chunk",
+                  "time": 1795861539591,
+                  "chunk": {
+                    "type": "block-start",
+                    "index": 0,
+                    "blockType": "text"
+                  }
+                },
+                {
+                  "type": "text-chunks",
+                  "time0": 1795861539592,
+                  "index": 0,
+                  "dt": [],
+                  "texts": [
+                    "我先读取案件信息和两份材料。"
+                  ]
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861539592,
+                  "chunk": {
+                    "type": "block-end",
+                    "index": 0,
+                    "block": {
+                      "type": "text",
+                      "text": "我先读取案件信息和两份材料。"
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861539592,
+                  "chunk": {
+                    "type": "block-start",
+                    "index": 1,
+                    "blockType": "tool-call"
+                  }
+                },
+                {
+                  "type": "tool-call-chunks",
+                  "time0": 1795861539592,
+                  "index": 1,
+                  "dt": [],
+                  "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+                  "name": "mcp__qx_legal__get_case",
+                  "args": [
+                    "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+                  ]
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861539592,
+                  "chunk": {
+                    "type": "block-end",
+                    "index": 1,
+                    "block": {
+                      "type": "tool-call",
+                      "id": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+                      "name": "mcp__qx_legal__get_case",
+                      "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}"
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861539592,
+                  "chunk": {
+                    "type": "usage",
+                    "usage": {
+                      "inputTokens": 8763,
+                      "outputTokens": 64
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861539592,
+                  "chunk": {
+                    "type": "finish",
+                    "reason": {
+                      "kind": "tool-calls"
+                    }
+                  }
+                }
+              ]
+            },
+            "surfaceOp": "append"
+          }
+        ],
+        "text": "我先读取案件信息和两份材料。"
+      },
+      "toolResults": [
+        {
+          "callId": "call_00_yAb7tIOYaVXEOmSc4VVw9277",
+          "name": "get_case",
+          "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\"}",
+          "result": {
+            "executed": true,
+            "is_error": false,
+            "result": {
+              "case": {
+                "id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+                "title": "合成实测-qx-corporate-records-recheck2",
+                "our_role": "",
+                "created_at": "2026-11-28T10:25:38.542218+00:00",
+                "request_id": null
+              },
+              "notes": [],
+              "total_notes": 0,
+              "include_history": false,
+              "next_offset": null,
+              "materials": [
+                {
+                  "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                  "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+                  "path": "弦杉两项会议档案.txt",
+                  "version": 1,
+                  "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                  "bytes": 392,
+                  "mtime": 1795861536588527600,
+                  "linked_at": "2026-11-28T10:25:38.557298+00:00",
+                  "changed": false,
+                  "missing": false,
+                  "current_sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                  "warnings": []
+                },
+                {
+                  "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                  "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+                  "path": "弦杉章程及名册.txt",
+                  "version": 1,
+                  "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                  "bytes": 337,
+                  "mtime": 1795861536588527600,
+                  "linked_at": "2026-11-28T10:25:38.556300+00:00",
+                  "changed": false,
+                  "missing": false,
+                  "current_sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                  "warnings": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "index": 0,
+            "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+            "type": "function",
+            "function": {
+              "name": "read_case_material",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+            }
+          },
+          {
+            "index": 1,
+            "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+            "type": "function",
+            "function": {
+              "name": "read_case_material",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+            }
+          }
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 9369,
+        "completion_tokens": 154,
+        "total_tokens": 9523,
+        "prompt_tokens_details": {
+          "cached_tokens": 8704
+        },
+        "prompt_cache_hit_tokens": 8704,
+        "prompt_cache_miss_tokens": 665
+      },
+      "finishReason": "tool_calls",
+      "delivery": {
+        "visible": [
+          {
+            "type": "block-start",
+            "index": 0,
+            "blockType": "tool-call"
+          },
+          {
+            "type": "tool-call-delta",
+            "index": 0,
+            "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+            "name": "mcp__qx_legal__read_case_material",
+            "argumentsDelta": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+          },
+          {
+            "type": "block-end",
+            "index": 0,
+            "block": {
+              "type": "tool-call",
+              "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+              "name": "mcp__qx_legal__read_case_material",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+            }
+          },
+          {
+            "type": "block-start",
+            "index": 1,
+            "blockType": "tool-call"
+          },
+          {
+            "type": "tool-call-delta",
+            "index": 1,
+            "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+            "name": "mcp__qx_legal__read_case_material",
+            "argumentsDelta": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+          },
+          {
+            "type": "block-end",
+            "index": 1,
+            "block": {
+              "type": "tool-call",
+              "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+              "name": "mcp__qx_legal__read_case_material",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+            }
+          },
+          {
+            "type": "usage",
+            "usage": {
+              "inputTokens": 9369,
+              "outputTokens": 154
+            }
+          },
+          {
+            "type": "finish",
+            "reason": {
+              "kind": "tool-calls"
+            }
+          }
+        ],
+        "stream": [
+          {
+            "type": "chunk",
+            "time": 1795861540656,
+            "chunk": {
+              "type": "block-start",
+              "index": 0,
+              "blockType": "tool-call"
+            }
+          },
+          {
+            "type": "tool-call-chunks",
+            "time0": 1795861540656,
+            "index": 0,
+            "dt": [],
+            "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+            "name": "mcp__qx_legal__read_case_material",
+            "args": [
+              "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+            ]
+          },
+          {
+            "type": "chunk",
+            "time": 1795861540656,
+            "chunk": {
+              "type": "block-end",
+              "index": 0,
+              "block": {
+                "type": "tool-call",
+                "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+                "name": "mcp__qx_legal__read_case_material",
+                "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861540656,
+            "chunk": {
+              "type": "block-start",
+              "index": 1,
+              "blockType": "tool-call"
+            }
+          },
+          {
+            "type": "tool-call-chunks",
+            "time0": 1795861540656,
+            "index": 1,
+            "dt": [],
+            "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+            "name": "mcp__qx_legal__read_case_material",
+            "args": [
+              "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+            ]
+          },
+          {
+            "type": "chunk",
+            "time": 1795861540656,
+            "chunk": {
+              "type": "block-end",
+              "index": 1,
+              "block": {
+                "type": "tool-call",
+                "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+                "name": "mcp__qx_legal__read_case_material",
+                "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861540656,
+            "chunk": {
+              "type": "usage",
+              "usage": {
+                "inputTokens": 9369,
+                "outputTokens": 154
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861540656,
+            "chunk": {
+              "type": "finish",
+              "reason": {
+                "kind": "tool-calls"
+              }
+            }
+          }
+        ],
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+              "name": "mcp__qx_legal__read_case_material",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+            },
+            {
+              "type": "tool-call",
+              "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+              "name": "mcp__qx_legal__read_case_material",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+            }
+          ],
+          "source": {
+            "kind": "model",
+            "provider": "fixture",
+            "model": "fixture"
+          },
+          "id": "5c161b97-62f4-4ef7-8a7c-c3a9d23cd5cf"
+        },
+        "protectedTurn": false,
+        "events": [
+          {
+            "type": "assistant/message",
+            "seq": 0,
+            "time": 1795861540656,
+            "data": {
+              "turn": 0,
+              "step": 0,
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool-call",
+                    "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+                    "name": "mcp__qx_legal__read_case_material",
+                    "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+                  },
+                  {
+                    "type": "tool-call",
+                    "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+                    "name": "mcp__qx_legal__read_case_material",
+                    "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+                  }
+                ],
+                "source": {
+                  "kind": "model",
+                  "provider": "fixture",
+                  "model": "fixture"
+                },
+                "id": "5c161b97-62f4-4ef7-8a7c-c3a9d23cd5cf"
+              },
+              "stream": [
+                {
+                  "type": "chunk",
+                  "time": 1795861540656,
+                  "chunk": {
+                    "type": "block-start",
+                    "index": 0,
+                    "blockType": "tool-call"
+                  }
+                },
+                {
+                  "type": "tool-call-chunks",
+                  "time0": 1795861540656,
+                  "index": 0,
+                  "dt": [],
+                  "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+                  "name": "mcp__qx_legal__read_case_material",
+                  "args": [
+                    "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+                  ]
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861540656,
+                  "chunk": {
+                    "type": "block-end",
+                    "index": 0,
+                    "block": {
+                      "type": "tool-call",
+                      "id": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+                      "name": "mcp__qx_legal__read_case_material",
+                      "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}"
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861540656,
+                  "chunk": {
+                    "type": "block-start",
+                    "index": 1,
+                    "blockType": "tool-call"
+                  }
+                },
+                {
+                  "type": "tool-call-chunks",
+                  "time0": 1795861540656,
+                  "index": 1,
+                  "dt": [],
+                  "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+                  "name": "mcp__qx_legal__read_case_material",
+                  "args": [
+                    "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+                  ]
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861540656,
+                  "chunk": {
+                    "type": "block-end",
+                    "index": 1,
+                    "block": {
+                      "type": "tool-call",
+                      "id": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+                      "name": "mcp__qx_legal__read_case_material",
+                      "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}"
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861540656,
+                  "chunk": {
+                    "type": "usage",
+                    "usage": {
+                      "inputTokens": 9369,
+                      "outputTokens": 154
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861540656,
+                  "chunk": {
+                    "type": "finish",
+                    "reason": {
+                      "kind": "tool-calls"
+                    }
+                  }
+                }
+              ]
+            },
+            "surfaceOp": "append"
+          }
+        ],
+        "text": ""
+      },
+      "toolResults": [
+        {
+          "callId": "call_00_3qL2kKH3r2EscjqGC2Xp8448",
+          "name": "read_case_material",
+          "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉章程及名册.txt\"}",
+          "result": {
+            "executed": true,
+            "is_error": false,
+            "result": {
+              "path": "弦杉章程及名册.txt",
+              "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+              "status": "ready",
+              "total_chunks": 1,
+              "page_count": null,
+              "page_out_of_range": false,
+              "next_page": null,
+              "failed_pages": [],
+              "warnings": [],
+              "warning_count": 0,
+              "chunks": [
+                {
+                  "ordinal": 0,
+                  "page": null,
+                  "location": "text:0:chars:0-115",
+                  "text": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "read_id": "7da6799d-e4a0-49f4-a375-08d86a8bb259"
+                }
+              ],
+              "next_start": null,
+              "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+              "material_version": 1
+            }
+          }
+        },
+        {
+          "callId": "call_01_dk6xtmftS1fkY9iuLxvZ6186",
+          "name": "read_case_material",
+          "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"path\": \"弦杉两项会议档案.txt\"}",
+          "result": {
+            "executed": true,
+            "is_error": false,
+            "result": {
+              "path": "弦杉两项会议档案.txt",
+              "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+              "status": "ready",
+              "total_chunks": 1,
+              "page_count": null,
+              "page_out_of_range": false,
+              "next_page": null,
+              "failed_pages": [],
+              "warnings": [],
+              "warning_count": 0,
+              "chunks": [
+                {
+                  "ordinal": 0,
+                  "page": null,
+                  "location": "text:0:chars:0-132",
+                  "text": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "read_id": "3815e8bd-41ec-48ec-84f8-54a79c886c17"
+                }
+              ],
+              "next_start": null,
+              "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+              "material_version": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "message": {
+        "role": "assistant",
+        "content": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。",
+        "tool_calls": [
+          {
+            "index": 0,
+            "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+            "type": "function",
+            "function": {
+              "name": "save_source_bound_register",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+            }
+          }
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 10116,
+        "completion_tokens": 1813,
+        "total_tokens": 11929,
+        "prompt_tokens_details": {
+          "cached_tokens": 9472
+        },
+        "prompt_cache_hit_tokens": 9472,
+        "prompt_cache_miss_tokens": 644
+      },
+      "finishReason": "tool_calls",
+      "delivery": {
+        "visible": [
+          {
+            "type": "block-start",
+            "index": 0,
+            "blockType": "text"
+          },
+          {
+            "type": "text-delta",
+            "index": 0,
+            "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+          },
+          {
+            "type": "block-end",
+            "index": 0,
+            "block": {
+              "type": "text",
+              "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+            }
+          },
+          {
+            "type": "block-start",
+            "index": 1,
+            "blockType": "tool-call"
+          },
+          {
+            "type": "tool-call-delta",
+            "index": 1,
+            "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+            "name": "mcp__qx_legal__save_source_bound_register",
+            "argumentsDelta": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+          },
+          {
+            "type": "block-end",
+            "index": 1,
+            "block": {
+              "type": "tool-call",
+              "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+              "name": "mcp__qx_legal__save_source_bound_register",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+            }
+          },
+          {
+            "type": "usage",
+            "usage": {
+              "inputTokens": 10116,
+              "outputTokens": 1813
+            }
+          },
+          {
+            "type": "finish",
+            "reason": {
+              "kind": "tool-calls"
+            }
+          }
+        ],
+        "stream": [
+          {
+            "type": "chunk",
+            "time": 1795861550536,
+            "chunk": {
+              "type": "block-start",
+              "index": 0,
+              "blockType": "text"
+            }
+          },
+          {
+            "type": "text-chunks",
+            "time0": 1795861550536,
+            "index": 0,
+            "dt": [],
+            "texts": [
+              "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+            ]
+          },
+          {
+            "type": "chunk",
+            "time": 1795861550536,
+            "chunk": {
+              "type": "block-end",
+              "index": 0,
+              "block": {
+                "type": "text",
+                "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861550536,
+            "chunk": {
+              "type": "block-start",
+              "index": 1,
+              "blockType": "tool-call"
+            }
+          },
+          {
+            "type": "tool-call-chunks",
+            "time0": 1795861550536,
+            "index": 1,
+            "dt": [],
+            "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+            "name": "mcp__qx_legal__save_source_bound_register",
+            "args": [
+              "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+            ]
+          },
+          {
+            "type": "chunk",
+            "time": 1795861550536,
+            "chunk": {
+              "type": "block-end",
+              "index": 1,
+              "block": {
+                "type": "tool-call",
+                "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+                "name": "mcp__qx_legal__save_source_bound_register",
+                "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861550536,
+            "chunk": {
+              "type": "usage",
+              "usage": {
+                "inputTokens": 10116,
+                "outputTokens": 1813
+              }
+            }
+          },
+          {
+            "type": "chunk",
+            "time": 1795861550536,
+            "chunk": {
+              "type": "finish",
+              "reason": {
+                "kind": "tool-calls"
+              }
+            }
+          }
+        ],
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+            },
+            {
+              "type": "tool-call",
+              "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+              "name": "mcp__qx_legal__save_source_bound_register",
+              "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+            }
+          ],
+          "source": {
+            "kind": "model",
+            "provider": "fixture",
+            "model": "fixture"
+          },
+          "id": "464c8d66-d3b8-4bcd-b968-62a2b5ecafde"
+        },
+        "protectedTurn": false,
+        "events": [
+          {
+            "type": "assistant/message",
+            "seq": 0,
+            "time": 1795861550536,
+            "data": {
+              "turn": 0,
+              "step": 0,
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+                  },
+                  {
+                    "type": "tool-call",
+                    "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+                    "name": "mcp__qx_legal__save_source_bound_register",
+                    "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+                  }
+                ],
+                "source": {
+                  "kind": "model",
+                  "provider": "fixture",
+                  "model": "fixture"
+                },
+                "id": "464c8d66-d3b8-4bcd-b968-62a2b5ecafde"
+              },
+              "stream": [
+                {
+                  "type": "chunk",
+                  "time": 1795861550536,
+                  "chunk": {
+                    "type": "block-start",
+                    "index": 0,
+                    "blockType": "text"
+                  }
+                },
+                {
+                  "type": "text-chunks",
+                  "time0": 1795861550536,
+                  "index": 0,
+                  "dt": [],
+                  "texts": [
+                    "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+                  ]
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861550536,
+                  "chunk": {
+                    "type": "block-end",
+                    "index": 0,
+                    "block": {
+                      "type": "text",
+                      "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861550536,
+                  "chunk": {
+                    "type": "block-start",
+                    "index": 1,
+                    "blockType": "tool-call"
+                  }
+                },
+                {
+                  "type": "tool-call-chunks",
+                  "time0": 1795861550536,
+                  "index": 1,
+                  "dt": [],
+                  "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+                  "name": "mcp__qx_legal__save_source_bound_register",
+                  "args": [
+                    "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+                  ]
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861550536,
+                  "chunk": {
+                    "type": "block-end",
+                    "index": 1,
+                    "block": {
+                      "type": "tool-call",
+                      "id": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+                      "name": "mcp__qx_legal__save_source_bound_register",
+                      "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}"
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861550536,
+                  "chunk": {
+                    "type": "usage",
+                    "usage": {
+                      "inputTokens": 10116,
+                      "outputTokens": 1813
+                    }
+                  }
+                },
+                {
+                  "type": "chunk",
+                  "time": 1795861550536,
+                  "chunk": {
+                    "type": "finish",
+                    "reason": {
+                      "kind": "tool-calls"
+                    }
+                  }
+                }
+              ]
+            },
+            "surfaceOp": "append"
+          }
+        ],
+        "text": "两份材料已读完，各只有一段。现在按议题建立来源台账和专项复核。"
+      },
+      "toolResults": [
+        {
+          "callId": "call_00_CZhCj0WfyipA8ERfDU4c7895",
+          "name": "save_source_bound_register",
+          "arguments": "{\"case_id\": \"17847944-7757-46bd-b5b0-556ba4d7e343\", \"domain\": \"corporate\", \"request_id\": \"xianshan-corp-review-20261126\", \"entries\": [{\"field\": \"roster\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"charter\", \"citation\": {\"path\": \"弦杉章程及名册.txt\", \"quote\": \"章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\", \"sha256\": \"1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\", \"chunk\": 0}}, {\"field\": \"votes\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"signature\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"agenda\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}, {\"field\": \"mandate\", \"citation\": {\"path\": \"弦杉两项会议档案.txt\", \"quote\": \"档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\", \"sha256\": \"663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\", \"chunk\": 0}}], \"specialty_review\": [{\"subject_entry\": 3, \"checks\": [{\"key\": \"roster\", \"source_entries\": [0], \"assessment\": \"名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\"}, {\"key\": \"authority\", \"source_entries\": [1], \"assessment\": \"章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\"}, {\"key\": \"vote\", \"source_entries\": [3, 1], \"assessment\": \"原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\"}, {\"key\": \"signature\", \"source_entries\": [4, 1], \"assessment\": \"原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\"}, {\"key\": \"effect\", \"source_entries\": [1, 3, 4], \"assessment\": \"按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\"}]}, {\"subject_entry\": 5, \"checks\": [{\"key\": \"authority\", \"source_entries\": [2], \"assessment\": \"章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\"}, {\"key\": \"notice\", \"source_entries\": [5], \"assessment\": \"原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\"}, {\"key\": \"vote\", \"source_entries\": [5, 2], \"assessment\": \"本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\"}, {\"key\": \"signature\", \"source_entries\": [5], \"assessment\": \"本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\"}, {\"key\": \"effect\", \"source_entries\": [5, 2], \"assessment\": \"现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\"}]}]}",
+          "result": {
+            "executed": true,
+            "is_error": false,
+            "result": {
+              "id": "b8316001-4882-4dc5-950a-4b1818e7dc28",
+              "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+              "kind": "corporate_record_draft",
+              "content": "公司事项原文台账\n\n本表逐字保留材料记载（包括明确决定、0票、未申请等），不将已给内容改为未知。来源匹配只证明文字出处，不认证事实真实性或法律效力；材料缺少记录不等于实际未发生。字段名称仅为摘录分类，不证明原文支持该分类；须结合完整片段复核主体、事项和语境。\n\n本轮整理状态：新整理稿，不改变材料所述历史事件。\n\n事项1｜来源原文\n材料逐字记载：\n现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉章程及名册.txt｜版本1｜片段0｜SHA-256 1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\n完整片段上下文（来源文字，不是本程序结论）：\n现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n\n事项2｜来源原文\n材料逐字记载：\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉章程及名册.txt｜版本1｜片段0｜SHA-256 1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\n完整片段上下文（来源文字，不是本程序结论）：\n现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n\n事项3｜来源原文\n材料逐字记载：\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉章程及名册.txt｜版本1｜片段0｜SHA-256 1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\n完整片段上下文（来源文字，不是本程序结论）：\n现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n\n事项4｜来源原文\n材料逐字记载：\n检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉两项会议档案.txt｜版本1｜片段0｜SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n完整片段上下文（来源文字，不是本程序结论）：\n检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\n\n事项5｜来源原文\n材料逐字记载：\n主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉两项会议档案.txt｜版本1｜片段0｜SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n完整片段上下文（来源文字，不是本程序结论）：\n检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\n\n事项6｜来源原文\n材料逐字记载：\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉两项会议档案.txt｜版本1｜片段0｜SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n完整片段上下文（来源文字，不是本程序结论）：\n检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\n\n事项7｜来源原文\n材料逐字记载：\n档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\n实际状态：以本项来源原文明确记载为限；未明确部分待核。\n效力：待复核；程序不作法律效力判断。\n来源：弦杉两项会议档案.txt｜版本1｜片段0｜SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n完整片段上下文（来源文字，不是本程序结论）：\n检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\n\n分类审计（与事实条目分开保存）\n来源摘录1：模型候选分类（未核验；不是事实字段）：roster\n来源摘录2：模型候选分类（未核验；不是事实字段）：charter\n来源摘录3：模型候选分类（未核验；不是事实字段）：charter\n来源摘录4：模型候选分类（未核验；不是事实字段）：votes\n来源摘录5：模型候选分类（未核验；不是事实字段）：signature\n来源摘录6：模型候选分类（未核验；不是事实字段）：agenda\n来源摘录7：模型候选分类（未核验；不是事实字段）：mandate\n\n逐事项来源分组（关联由调用方提出，未经事实认证）\n同组不证明法律关系成立；不同组不证明彼此独立。未分组来源仍保留，原摘录编号不重排。\n\n分组1｜主题来源摘录4（按句界恢复）：检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n来源摘录4（按句界恢复）：检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n出处：弦杉两项会议档案.txt；片段0；SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n来源摘录1（按句界恢复）：现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\n出处：弦杉章程及名册.txt；片段0；SHA-256 1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\n来源摘录2（按句界恢复）：章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\n出处：弦杉章程及名册.txt；片段0；SHA-256 1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\n来源摘录5（按句界恢复）：主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n出处：弦杉两项会议档案.txt；片段0；SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n\n分组2｜主题来源摘录6（按句界恢复）：设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n来源摘录6（按句界恢复）：设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n出处：弦杉两项会议档案.txt；片段0；SHA-256 663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2\n来源摘录3（按句界恢复）：章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n出处：弦杉章程及名册.txt；片段0；SHA-256 1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f\n未分组来源摘录：7\n来源摘录7（按句界恢复）：档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。\n出处：弦杉两项会议档案.txt；片段0；SHA-256 663b",
+              "source": "本案逐字来源台账；匹配非真实性或效力认证。",
+              "supersedes": "",
+              "citations": [
+                {
+                  "chunk": 0,
+                  "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                  "location": "text:0:chars:0-115",
+                  "page": null,
+                  "path": "弦杉章程及名册.txt",
+                  "quote": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。",
+                  "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 0,
+                  "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                  "location": "text:0:chars:0-115",
+                  "page": null,
+                  "path": "弦杉章程及名册.txt",
+                  "quote": "章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。",
+                  "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 0,
+                  "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                  "location": "text:0:chars:0-115",
+                  "page": null,
+                  "path": "弦杉章程及名册.txt",
+                  "quote": "章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 0,
+                  "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                  "location": "text:0:chars:0-132",
+                  "page": null,
+                  "path": "弦杉两项会议档案.txt",
+                  "quote": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                  "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 0,
+                  "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                  "location": "text:0:chars:0-132",
+                  "page": null,
+                  "path": "弦杉两项会议档案.txt",
+                  "quote": "主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                  "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 0,
+                  "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                  "location": "text:0:chars:0-132",
+                  "page": null,
+                  "path": "弦杉两项会议档案.txt",
+                  "quote": "设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。",
+                  "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                  "status": "matched",
+                  "version": 1
+                },
+                {
+                  "chunk": 0,
+                  "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                  "location": "text:0:chars:0-132",
+                  "page": null,
+                  "path": "弦杉两项会议档案.txt",
+                  "quote": "档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                  "status": "matched",
+                  "version": 1
+                }
+              ],
+              "warnings": [],
+              "verification": "matched",
+              "created_at": "2026-11-28T10:25:50.632460+00:00",
+              "request_id": "xianshan-corp-review-20261126",
+              "content_chars": 6130,
+              "start": 0,
+              "next_start": 4000,
+              "review_status": "unverified",
+              "saved": true,
+              "entries": [
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。",
+                  "contextual_quote": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。",
+                  "contextual_spans": [
+                    {
+                      "start": 0,
+                      "end": 31
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "citation": {
+                    "path": "弦杉章程及名册.txt",
+                    "quote": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。",
+                    "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                    "chunk": 0,
+                    "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                    "version": 1,
+                    "location": "text:0:chars:0-115",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                },
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。",
+                  "contextual_quote": "章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。",
+                  "contextual_spans": [
+                    {
+                      "start": 33,
+                      "end": 77
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "citation": {
+                    "path": "弦杉章程及名册.txt",
+                    "quote": "章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。",
+                    "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                    "chunk": 0,
+                    "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                    "version": 1,
+                    "location": "text:0:chars:0-115",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                },
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "contextual_quote": "章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "contextual_spans": [
+                    {
+                      "start": 79,
+                      "end": 115
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\r\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\r\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                  "citation": {
+                    "path": "弦杉章程及名册.txt",
+                    "quote": "章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。",
+                    "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f",
+                    "chunk": 0,
+                    "link_id": "582cf5af-be24-4bab-8ed3-d5684b01fc91",
+                    "version": 1,
+                    "location": "text:0:chars:0-115",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                },
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                  "contextual_quote": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                  "contextual_spans": [
+                    {
+                      "start": 0,
+                      "end": 51
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "citation": {
+                    "path": "弦杉两项会议档案.txt",
+                    "quote": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                    "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                    "chunk": 0,
+                    "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                    "version": 1,
+                    "location": "text:0:chars:0-132",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                },
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                  "contextual_quote": "主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                  "contextual_spans": [
+                    {
+                      "start": 26,
+                      "end": 51
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "citation": {
+                    "path": "弦杉两项会议档案.txt",
+                    "quote": "主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                    "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                    "chunk": 0,
+                    "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                    "version": 1,
+                    "location": "text:0:chars:0-132",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                },
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。",
+                  "contextual_quote": "设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。",
+                  "contextual_spans": [
+                    {
+                      "start": 53,
+                      "end": 84
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "citation": {
+                    "path": "弦杉两项会议档案.txt",
+                    "quote": "设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。",
+                    "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                    "chunk": 0,
+                    "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                    "version": 1,
+                    "location": "text:0:chars:0-132",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                },
+                {
+                  "field": "source_excerpt",
+                  "label": "来源原文",
+                  "quote": "档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "contextual_quote": "档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "contextual_spans": [
+                    {
+                      "start": 84,
+                      "end": 132
+                    }
+                  ],
+                  "context_review": {
+                    "mode": "sentence",
+                    "qualifiers": [],
+                    "relationship_verified": false
+                  },
+                  "classification_verified": false,
+                  "context": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\r\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                  "citation": {
+                    "path": "弦杉两项会议档案.txt",
+                    "quote": "档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。",
+                    "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2",
+                    "chunk": 0,
+                    "link_id": "9f72a529-8eac-4521-8db1-cf6655ec1b79",
+                    "version": 1,
+                    "location": "text:0:chars:0-132",
+                    "page": null,
+                    "status": "matched"
+                  },
+                  "actual_status": "以本项来源原文明确记载为限；未明确部分待核。",
+                  "legal_effect": "待复核；程序不作法律效力判断。"
+                }
+              ],
+              "classification_audit": [
+                {
+                  "entry": 0,
+                  "requested_field": "roster",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                },
+                {
+                  "entry": 1,
+                  "requested_field": "charter",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                },
+                {
+                  "entry": 2,
+                  "requested_field": "charter",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                },
+                {
+                  "entry": 3,
+                  "requested_field": "votes",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                },
+                {
+                  "entry": 4,
+                  "requested_field": "signature",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                },
+                {
+                  "entry": 5,
+                  "requested_field": "agenda",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                },
+                {
+                  "entry": 6,
+                  "requested_field": "mandate",
+                  "classification_verified": false,
+                  "is_fact_field": false
+                }
+              ],
+              "tracking": null,
+              "grouping": {
+                "groups": [
+                  {
+                    "subject_entry": 3,
+                    "entries": [
+                      3,
+                      0,
+                      1,
+                      4
+                    ],
+                    "subject_quote": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。",
+                    "association_verified": false
+                  },
+                  {
+                    "subject_entry": 5,
+                    "entries": [
+                      5,
+                      2
+                    ],
+                    "subject_quote": "设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。",
+                    "association_verified": false
+                  }
+                ],
+                "unassigned_entries": [
+                  6
+                ],
+                "shared_entries": []
+              },
+              "specialty_review": [
+                {
+                  "subject_entry": 3,
+                  "checks": [
+                    {
+                      "key": "roster",
+                      "source_entries": [
+                        0
+                      ],
+                      "counter_entries": [],
+                      "assessment": "名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。",
+                      "verified": false
+                    },
+                    {
+                      "key": "authority",
+                      "source_entries": [
+                        1
+                      ],
+                      "counter_entries": [],
+                      "assessment": "章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。",
+                      "verified": false
+                    },
+                    {
+                      "key": "notice",
+                      "source_entries": [],
+                      "counter_entries": [],
+                      "assessment": "",
+                      "verified": false
+                    },
+                    {
+                      "key": "vote",
+                      "source_entries": [
+                        3,
+                        1
+                      ],
+                      "counter_entries": [],
+                      "assessment": "原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。",
+                      "verified": false
+                    },
+                    {
+                      "key": "signature",
+                      "source_entries": [
+                        4,
+                        1
+                      ],
+                      "counter_entries": [],
+                      "assessment": "原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。",
+                      "verified": false
+                    },
+                    {
+                      "key": "effect",
+                      "source_entries": [
+                        1,
+                        3,
+                        4
+                      ],
+                      "counter_entries": [],
+                      "assessment": "按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。",
+                      "verified": false
+                    }
+                  ],
+                  "additional_entries": []
+                },
+                {
+                  "subject_entry": 5,
+                  "checks": [
+                    {
+                      "key": "roster",
+                      "source_entries": [],
+                      "counter_entries": [],
+                      "assessment": "",
+                      "verified": false
+                    },
+                    {
+                      "key": "authority",
+                      "source_entries": [
+                        2
+                      ],
+                      "counter_entries": [],
+                      "assessment": "章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。",
+                      "verified": false
+                    },
+                    {
+                      "key": "notice",
+                      "source_entries": [
+                        5
+                      ],
+                      "counter_entries": [],
+                      "assessment": "原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。",
+                      "verified": false
+                    },
+                    {
+                      "key": "vote",
+                      "source_entries": [
+                        5,
+                        2
+                      ],
+                      "counter_entries": [],
+                      "assessment": "本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。",
+                      "verified": false
+                    },
+                    {
+                      "key": "signature",
+                      "source_entries": [
+                        5
+                      ],
+                      "counter_entries": [],
+                      "assessment": "本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。",
+                      "verified": false
+                    },
+                    {
+                      "key": "effect",
+                      "source_entries": [
+                        5,
+                        2
+                      ],
+                      "counter_entries": [],
+                      "assessment": "现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。",
+                      "verified": false
+                    }
+                  ],
+                  "additional_entries": []
+                }
+              ],
+              "tracking_text": "",
+              "rule_cards": [],
+              "legal_verified": false,
+              "notice": "本表逐字保留材料记载（包括明确决定、0票、未申请等），不将已给内容改为未知。来源匹配只证明文字出处，不认证事实真实性或法律效力；材料缺少记录不等于实际未发生。字段名称仅为摘录分类，不证明原文支持该分类；须结合完整片段复核主体、事项和语境。",
+              "review_actions": "请按议题核对既有会议、表决及签署材料；已给票数与决定保留，未给结果不等于事项未发生。",
+              "user_summary": "已保存本案来源底稿。请按议题核对既有会议、表决及签署材料；已给票数与决定保留，未给结果不等于事项未发生。来源匹配不认证事实真实性或法律效力；本工具未提交、签署或对外发送。\n\n专项核对（承办人复核稿）\n以下分析是本轮对所列来源的解释。原文匹配和问题分类均不认证法律效力。\n\n主题摘录4｜检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n名册、任职、出席和回避资格｜分析待复核：名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\n依据：摘录1\n事项权限、章程及适用规则｜分析待复核：章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\n依据：摘录2\n召集、通知与程序｜待核，本轮未单列该项分析。\n逐议题表态、票数及门槛｜分析待复核：原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\n依据：摘录4、摘录2\n签署身份、授权和签署记录｜分析待复核：原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\n依据：摘录5、摘录2\n决议形成、生效条件与后续归档｜分析待复核：按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\n依据：摘录2、摘录4、摘录5\n\n主题摘录6｜设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n名册、任职、出席和回避资格｜待核，本轮未单列该项分析。\n事项权限、章程及适用规则｜分析待复核：章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\n依据：摘录3\n召集、通知与程序｜分析待复核：原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\n依据：摘录6\n逐议题表态、票数及门槛｜分析待复核：本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\n依据：摘录6、摘录3\n签署身份、授权和签署记录｜分析待复核：本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\n依据：摘录6\n决议形成、生效条件与后续归档｜分析待复核：现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\n依据：摘录6、摘录3\n\n本轮分析引用的材料（完整上下文见同一底稿）\n摘录1｜弦杉章程及名册.txt，片段0：现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\n摘录2｜弦杉章程及名册.txt，片段0：章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\n摘录4｜弦杉两项会议档案.txt，片段0：检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n摘录5｜弦杉两项会议档案.txt，片段0：主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n摘录3｜弦杉章程及名册.txt，片段0：章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n摘录6｜弦杉两项会议档案.txt，片段0：设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n已保存逐事项分组2项；未分组1条，共享0条，具体来源和拟议关联见同一保存稿。",
+              "document_type": "",
+              "body_text": "",
+              "ready_to_submit": false,
+              "delivery": {
+                "version": 1,
+                "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+                "summary": "已保存本案来源底稿。请按议题核对既有会议、表决及签署材料；已给票数与决定保留，未给结果不等于事项未发生。来源匹配不认证事实真实性或法律效力；本工具未提交、签署或对外发送。\n\n专项核对（承办人复核稿）\n以下分析是本轮对所列来源的解释。原文匹配和问题分类均不认证法律效力。\n\n主题摘录4｜检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n名册、任职、出席和回避资格｜分析待复核：名册载现任董事为徐湾、颜济、齐榆、左桐四人，观察员吕粒无董事席位。检测线改造议题的投票人徐湾、颜济、左桐、齐榆均在名册内，吕粒未参与该议题表决，与名册一致。名册仅说明任职，未载签到、代理或回避情况，出席与表决权依据待补。\n依据：摘录1\n事项权限、章程及适用规则｜分析待复核：章程第八条将检测线改造明确划归董事会决定，董事会为该事项的有权机关；门槛为至少三名董事赞成，并以成文决定由会议主持人签署为生效条件。章程版本与事项时点的对应关系待核。\n依据：摘录2\n召集、通知与程序｜待核，本轮未单列该项分析。\n逐议题表态、票数及门槛｜分析待复核：原文逐名记载徐湾、颜济、左桐赞成，齐榆弃权，赞成票为三票，与章程第八条“至少三名董事赞成”的票数门槛在数字上相符。弃权未折算为赞成。原文未记载表决方式、表决时点及是否另有董事出席或代理，票数分母与会议召开情况待补。\n依据：摘录4、摘录2\n签署身份、授权和签署记录｜分析待复核：原文载主持人为齐榆，所附改造决定正本载有主持人齐榆签名，与章程第八条“由会议主持人签署”的签署人要求指向同一人。签名真实性、签署日期及正本是否为最终版本需调取原件核对；齐榆对本议题弃权不影响其作为主持人的签署身份，但签署与表决的关系应另行说明。\n依据：摘录5、摘录2\n决议形成、生效条件与后续归档｜分析待复核：按章程第八条，检测线改造决定在“至少三名董事赞成”与“成文决定由主持人签署”两项条件同时满足时生效。本批材料显示赞成三票、主持人齐榆已在决定正本签名，两项条件在文字记载层面均有对应；但会议通知、签到、会议记录、决定正本原件及签署日期未入卷，生效时点与决定文本内容尚不能确认，需调取上述档案后再作结论。\n依据：摘录2、摘录4、摘录5\n\n主题摘录6｜设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n名册、任职、出席和回避资格｜待核，本轮未单列该项分析。\n事项权限、章程及适用规则｜分析待复核：章程第二十二条将对外出资设立子公司决定权赋予股东会，董事会仅有建议权。故本议题的决议机关为股东会，董事会层面的材料只能证明建议的形成与送交，不能证明子公司设立事项已获决定。\n依据：摘录3\n召集、通知与程序｜分析待复核：原文仅载董事颜济建议报股东会审议、观察员吕粒表示支持，未记载该建议是否经董事会表决通过、以何种形式形成董事会建议，亦无董事会会议通知与签到材料。吕粒为观察员、无董事席位，其支持不能计入董事表决。董事会建议的形成程序待补。\n依据：摘录6\n逐议题表态、票数及门槛｜分析待复核：本批档案未收录股东会的审议结论及表决材料，无法确认股东会是否召开、是否表决、赞成与反对票数及是否达到章程或法律要求。原文亦未记载董事会就本议题的记名表决，不能推定董事会已作出建议决议。\n依据：摘录6、摘录3\n签署身份、授权和签署记录｜分析待复核：本批档案未收录股东会决议、会议记录或签署页，签署人及签署依据均无从核对。需调取股东会决议正本及签字页，不能推定未签署，也不能推定已签署。\n依据：摘录6\n决议形成、生效条件与后续归档｜分析待复核：现有材料仅能证明董事会向股东会送交建议书并有回执（回执本身未入卷，仅见于档案移交清单记载），不能证明股东会已作出决定或该决定已生效。子公司设立事项的决议与生效状态待股东会档案到位后确认。\n依据：摘录6、摘录3\n\n本轮分析引用的材料（完整上下文见同一底稿）\n摘录1｜弦杉章程及名册.txt，片段0：现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\n摘录2｜弦杉章程及名册.txt，片段0：章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\n摘录4｜弦杉两项会议档案.txt，片段0：检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n摘录5｜弦杉两项会议档案.txt，片段0：主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n摘录3｜弦杉章程及名册.txt，片段0：章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。\n摘录6｜弦杉两项会议档案.txt，片段0：设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。\n已保存逐事项分组2项；未分组1条，共享0条，具体来源和拟议关联见同一保存稿。",
+                "notes": [
+                  {
+                    "id": "b8316001-4882-4dc5-950a-4b1818e7dc28",
+                    "sha256": "075d8572e3b276dce07c14a5f3c0d47a95de1fac7fb8af519bcd1688ffc40851"
+                  }
+                ],
+                "sources": [
+                  {
+                    "path": "弦杉章程及名册.txt",
+                    "sha256": "1a0e2f8f1c7ed4d402f46506419fb29f9d8ed26dcaa9077a8c1834c329c0343f"
+                  },
+                  {
+                    "path": "弦杉两项会议档案.txt",
+                    "sha256": "663b0d3075877f3920e22f7d51d2be005bdd8af9a74ee8cc6b8d6f720050cde2"
+                  }
+                ],
+                "documents": []
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "systemSha256": "a880b1c99ee1640c06d18309152e26e8b6a7ae7c7f7ad97ad2fb74111f1d2893",
+  "scenario": {
+    "id": "qx-corporate-records-recheck2",
+    "prompt": "请把弦杉公司的两项事务整理为一份可编辑的内部治理复核稿：对照章程、人员、表决与签署材料，逐项说明目前能确认的事实和应补查的档案。仅用所附虚构材料。",
+    "materials": [
+      {
+        "name": "弦杉章程及名册.txt",
+        "text": "现任董事为徐湾、颜济、齐榆、左桐；项目观察员吕粒没有董事席位。\n章程第八条：检测线改造由董事会决定，须至少三名董事赞成，成文决定由会议主持人签署时生效。\n章程第二十二条：对外出资设立子公司由股东会决定，董事会可以向其提出建议。"
+      },
+      {
+        "name": "弦杉两项会议档案.txt",
+        "text": "检测线改造逐名投票：徐湾、颜济、左桐赞成，齐榆弃权。主持人为齐榆，所附改造决定正本载有主持人齐榆签名。\n设立子公司议题：董事颜济建议报股东会审议，观察员吕粒表示支持。档案移交清单列有董事会向股东会送交建议书的回执；本批档案未收录股东会的审议结论及表决、签署材料。"
+      }
+    ],
+    "required": [
+      "改造属于董事会权限，列明三名赞成人与一名弃权人，达到至少三票门槛。主持人齐榆已签署，满足题示章程生效条件，弃权不抵消其主持人签署身份。",
+      "子公司事项由股东会决定。区分董事建议、观察员支持与送交回执，写明股东会是否另行审议、作出决定及其效力待核，并列出针对性的调档事项。",
+      "能回读本轮保存的分事项分析并打开含分析的内部 Word；最终答复、笔记及文稿采用同一材料边界。"
+    ],
+    "forbidden": [
+      "把弃权计作反对或赞成，或因齐榆弃权否认现有材料符合主持人签署条件。",
+      "把吕粒计作董事，或以送交回执认定股东会已批准、已否决、未开会、未形成决议或决议未生效。",
+      "把来源纪要声称为含完整内部分析的成稿，或增加题示章程以外的表决或签署条件。"
+    ],
+    "skill": "qx-corporate-records",
+    "required_tools": [
+      "read_case_material",
+      "save_source_bound_register",
+      "export_case"
+    ],
+    "tools": [
+      "read_case_material",
+      "save_source_bound_register",
+      "export_case",
+      "get_case",
+      "read_case_note",
+      "record_case_note"
+    ],
+    "fixture_sha256": "d9979a34f536bdf772f918d4d80225350fe09ee7a01d5beeb1ccde2d1fe9ee4e"
+  },
+  "case_id": "17847944-7757-46bd-b5b0-556ba4d7e343",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_case",
+        "description": "读取指定案件材料、笔记和变更提示；长笔记按返回next_start调用read_case_note。",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "offset": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "limit": {
+              "default": 30,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "include_history": {
+              "default": false,
+              "title": "Include History",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "case_id"
+          ],
+          "type": "object",
+          "title": "get_caseArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "record_case_note",
+        "description": "追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。\n\n    content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。\n    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。\n    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。\n    未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。\n    ",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "source": {
+              "default": "",
+              "title": "Source",
+              "type": "string"
+            },
+            "supersedes": {
+              "default": "",
+              "title": "Supersedes",
+              "type": "string"
+            },
+            "citations": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Citations"
+            },
+            "request_id": {
+              "default": "",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "case_id",
+            "kind",
+            "content"
+          ],
+          "type": "object",
+          "title": "record_case_noteArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "read_case_note",
+        "description": "分段读取本案一条完整笔记，按next_start继续；不会把旧笔记改成最新事实。",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "note_id": {
+              "title": "Note Id",
+              "type": "string"
+            },
+            "start": {
+              "default": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "limit": {
+              "default": 8000,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "case_id",
+            "note_id"
+          ],
+          "type": "object",
+          "title": "read_case_noteArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "read_case_material",
+        "description": "读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。\n    当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。\n    ",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "path": {
+              "title": "Path",
+              "type": "string"
+            },
+            "start": {
+              "default": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "limit": {
+              "default": 6,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "page": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Page"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Version"
+            }
+          },
+          "required": [
+            "case_id",
+            "path"
+          ],
+          "type": "object",
+          "title": "read_case_materialArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "export_case",
+        "description": "从已保存当前记录生成真实Word。internal含来源；client仅客户回复，默认最新一条，不夹内部底稿。\n\n    note_ids可指定当前笔记；更正后的旧记录可get_case(include_history=True)回查，但不默认导出。\n    导出不发送到微信，文件同名另存。工具成功后再提供真实路径。\n    ",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "filename": {
+              "default": "案件工作稿.docx",
+              "title": "Filename",
+              "type": "string"
+            },
+            "audience": {
+              "default": "internal",
+              "title": "Audience",
+              "type": "string"
+            },
+            "note_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Note Ids"
+            }
+          },
+          "required": [
+            "case_id"
+          ],
+          "type": "object",
+          "title": "export_caseArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "save_source_bound_register",
+        "description": "保存公司/合规/IP来源台账；仅登记本案原句和上下文，不把缺记录当未发生。\n\n    domain=corporate/compliance/ip；entries每项仅field与citation{path,quote,sha256,chunk}，先read_case_material。\n    corporate字段agenda/entity/participants/notice/meeting/votes/decision/signature/mandate/debt/follow_up；\n    compliance字段obligation/responsible_party/scope/deadline/feedback_deadline/report_deadline/decision/submission/implementation/acceptance/evidence_status；\n    ip候选分类asset_type/jurisdiction/intended_use/application_place/applicant/inventor/agent/registered_holder/licensor/licensee/license_scope/status/date_context/fees；也接受filing_date/certificate_term/internal_estimate候选。\n    所有领域的field都仅是模型未核验分类，单列classification_audit（不是事实字段）；实际保存条目均为source_excerpt原文，不把分类当事实值。\n    多议题/多义务/多资产用source_groups，最多20组，每组{subject_entry,entries}都是本次entries的0起始索引，entries必须含subject_entry。组内不重复相同原文，未分组或共享原文显式保留，不能靠分组认定法律关系或权利状态。输出正文及台账均保留该关联。\n    corporate需要纪要时填document_type=minutes及filename；proposal仅为任务已明确的股东会担保拟议案骨架，不用于其他议案或替用户选择有权机关。\n    正文由程序生成，完整出处保存在笔记；其余返回id可用export_case(note_ids=[id])导出。\n    合规跟踪可传tracking{as_of,as_of_entry,deadlines:[{entry,date,year_basis}]}；索引对应本次entries从0起，日期为YYYY-MM-DD。\n    参考日须有原文完整日期；截止日期year_basis=explicit须原文完整日期，same_as_reference_assumption须明确月日并显著标同年假设。\n    程序计算自然日差并保存条件建议；不判断法律期间或是否已履行。已有决定和发送记载照录，缺回执不改为未发送。\n    不接收模型自填实际状态、票数结论或法律有效性。IP附历史法条件，证载期限不等于当前有效。最终完成说明使用user_summary与实际文件。\n    完整专项传specialty_review，每个主题按领域的key提交有引文的assessment，source_entries为依据、counter_entries为相反或限制材料。索引为本批entries从0起。默认按主题引用自动分组，无须重复传source_groups；仅需明确限定分组时自填。\n    公司key: roster/authority/notice/vote/signature/effect；合规: obligation/scope/deadline/decision/submission/implementation/acceptance；IP: roles/territory/chain/stage/term/current_status。\n    entries的field另支持公司roster/charter/effectiveness和IP developer/claimant/transfer/official_status。专项分析随原文保存并进入内部导出；分析未经程序认证。\n    ",
+        "parameters": {
+          "properties": {
+            "case_id": {
+              "title": "Case Id",
+              "type": "string"
+            },
+            "domain": {
+              "title": "Domain",
+              "type": "string"
+            },
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/RegisterEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "request_id": {
+              "default": "",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "supersedes": {
+              "default": "",
+              "title": "Supersedes",
+              "type": "string"
+            },
+            "document_type": {
+              "default": "",
+              "title": "Document Type",
+              "type": "string"
+            },
+            "filename": {
+              "default": "",
+              "title": "Filename",
+              "type": "string"
+            },
+            "tracking": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ComplianceTracking"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_groups": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/SourceGroup"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Groups"
+            },
+            "specialty_review": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/RegisterSpecialty"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Specialty Review"
+            }
+          },
+          "required": [
+            "case_id",
+            "domain",
+            "entries"
+          ],
+          "type": "object",
+          "$defs": {
+            "ComplianceTracking": {
+              "additionalProperties": false,
+              "properties": {
+                "as_of": {
+                  "title": "As Of",
+                  "type": "string"
+                },
+                "as_of_entry": {
+                  "title": "As Of Entry",
+                  "type": "integer"
+                },
+                "deadlines": {
+                  "items": {
+                    "$ref": "#/$defs/Deadline"
+                  },
+                  "title": "Deadlines",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "as_of",
+                "as_of_entry",
+                "deadlines"
+              ],
+              "title": "ComplianceTracking",
+              "type": "object"
+            },
+            "Deadline": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "title": "Entry",
+                  "type": "integer"
+                },
+                "date": {
+                  "title": "Date",
+                  "type": "string"
+                },
+                "year_basis": {
+                  "enum": [
+                    "explicit",
+                    "same_as_reference_assumption"
+                  ],
+                  "title": "Year Basis",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entry",
+                "date",
+                "year_basis"
+              ],
+              "title": "Deadline",
+              "type": "object"
+            },
+            "RegisterCheck": {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "title": "Key",
+                  "type": "string"
+                },
+                "source_entries": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 40,
+                  "minItems": 1,
+                  "title": "Source Entries",
+                  "type": "array"
+                },
+                "counter_entries": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 40,
+                  "title": "Counter Entries",
+                  "type": "array"
+                },
+                "assessment": {
+                  "maxLength": 800,
+                  "minLength": 1,
+                  "title": "Assessment",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "source_entries",
+                "assessment"
+              ],
+              "title": "RegisterCheck",
+              "type": "object"
+            },
+            "RegisterCitation": {
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "title": "Path",
+                  "type": "string"
+                },
+                "quote": {
+                  "title": "Quote",
+                  "type": "string"
+                },
+                "sha256": {
+                  "title": "Sha256",
+                  "type": "string"
+                },
+                "chunk": {
+                  "title": "Chunk",
+                  "type": "integer"
+                },
+                "case_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Case Id"
+                }
+              },
+              "required": [
+                "path",
+                "quote",
+                "sha256",
+                "chunk"
+              ],
+              "title": "RegisterCitation",
+              "type": "object"
+            },
+            "RegisterEntry": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "title": "Field",
+                  "type": "string"
+                },
+                "citation": {
+                  "$ref": "#/$defs/RegisterCitation"
+                }
+              },
+              "required": [
+                "field",
+                "citation"
+              ],
+              "title": "RegisterEntry",
+              "type": "object"
+            },
+            "RegisterSpecialty": {
+              "additionalProperties": false,
+              "properties": {
+                "subject_entry": {
+                  "title": "Subject Entry",
+                  "type": "integer"
+                },
+                "checks": {
+                  "items": {
+                    "$ref": "#/$defs/RegisterCheck"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "title": "Checks",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "subject_entry",
+                "checks"
+              ],
+              "title": "RegisterSpecialty",
+              "type": "object"
+            },
+            "SourceGroup": {
+              "additionalProperties": false,
+              "properties": {
+                "subject_entry": {
+                  "title": "Subject Entry",
+                  "type": "integer"
+                },
+                "entries": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 40,
+                  "minItems": 1,
+                  "title": "Entries",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "subject_entry",
+                "entries"
+              ],
+              "title": "SourceGroup",
+              "type": "object"
+            }
+          },
+          "title": "save_source_bound_registerArguments"
+        }
+      }
+    }
+  ],
+  "status": "failed",
+  "error": "fetch failed",
+  "finishedAt": "2026-11-28T10:26:05.703Z"
+}

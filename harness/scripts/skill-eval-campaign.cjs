@@ -15,10 +15,25 @@ function paymentEvaluationPaths(root, selected, env=process.env) {
  if (!selected.some(id => id.startsWith('contract-payment-'))) return null;
  if (!selected.every(id => ids.includes(id)) || env.QX_SKILL_EVAL_CAMPAIGN || env.QX_SKILL_EVAL_SNAPSHOT)
   throw Error('Run the three payment scenarios separately from other evaluation campaigns');
+ return boundedCampaign(root, 'contract-payment-evaluation');
+}
+
+function specialtyEvaluationPaths(root, selected, env=process.env) {
+ const ids = ['qx-litigation-drafting','qx-employment-review','qx-corporate-records','qx-compliance-work','qx-ip-register'];
+ const skillFor = id => id.replace(/-recheck[0-9]*$/, '');
+ if (!selected.some(id => ids.some(skill => id === skill || id.startsWith(skill + '-')))) return null;
+ const exists = id => require('node:fs').existsSync(path.join(root, 'evals/practice-specialties', id + '.json'));
+ if (new Set(selected.map(skillFor)).size !== selected.length || !selected.every(id => ids.includes(skillFor(id)) && exists(id)) ||
+     env.QX_SKILL_EVAL_CAMPAIGN || env.QX_SKILL_EVAL_SNAPSHOT)
+  throw Error('Run each specialty once per batch, separately from other campaigns');
+ return boundedCampaign(root, 'practice-specialties-20261126');
+}
+
+function boundedCampaign(root, folder) {
  // All worktrees of the same checkout share one ledger, independent of run ID.
  const commonDir = require('node:child_process').execFileSync('git',
   ['rev-parse','--path-format=absolute','--git-common-dir'], {cwd:root,encoding:'utf8',windowsHide:true}).trim();
- const dir = path.join(path.dirname(commonDir),'harness','.local','contract-payment-evaluation');
+ const dir = path.join(path.dirname(commonDir),'harness','.local',folder);
  return {budgetFile:path.join(dir,'budget.json'),cap:5,candidateRoot:null};
 }
 
@@ -32,4 +47,4 @@ async function lockPaymentEvaluation(budgetFile) {
  return () => server.close();
 }
 
-module.exports={evaluationPaths,paymentEvaluationPaths,lockPaymentEvaluation};
+module.exports={evaluationPaths,paymentEvaluationPaths,specialtyEvaluationPaths,lockPaymentEvaluation};
