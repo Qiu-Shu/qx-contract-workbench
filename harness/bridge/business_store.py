@@ -375,7 +375,7 @@ class CaseStore(MaterialStore):
             case = self._case(db, case_id)
             condition = '' if include_history else ' AND NOT EXISTS(SELECT 1 FROM legal_notes newer WHERE newer.case_id=n.case_id AND newer.supersedes=n.id)'
             total = db.execute('SELECT COUNT(*) FROM legal_notes n WHERE case_id=?'+condition, (case_id,)).fetchone()[0]
-            rows = db.execute('SELECT * FROM legal_notes n WHERE case_id=?'+condition+' ORDER BY created_at,id LIMIT ? OFFSET ?', (case_id, limit, offset))
+            rows = db.execute('SELECT * FROM legal_notes n WHERE case_id=?'+condition+' ORDER BY n.created_at,n.rowid LIMIT ? OFFSET ?', (case_id, limit, offset))
             notes = [self._note(row) for row in rows]
             materials = self._materials(db, case_id, include_history)
         return {'case': case, 'notes': notes, 'total_notes': total, 'include_history': include_history,
@@ -388,7 +388,7 @@ class CaseStore(MaterialStore):
             case = self._case(db, case_id)
             rows = db.execute('SELECT * FROM legal_notes n WHERE case_id=? AND NOT EXISTS('
                 'SELECT 1 FROM legal_notes newer WHERE newer.case_id=n.case_id AND newer.supersedes=n.id) '
-                'ORDER BY created_at,id', (case_id,)).fetchall()
+                'ORDER BY n.created_at,n.rowid', (case_id,)).fetchall()
             return {'case': case, 'notes': [self._note(row, limit=len(row['content'])) for row in rows],
                     'materials': self._materials(db, case_id)}
 
@@ -489,7 +489,7 @@ class CaseStore(MaterialStore):
         warnings = [warning for m in materials for warning in m['warnings']]
         matches = []
         with self.db() as db:
-            notes = db.execute('SELECT id,kind,content FROM legal_notes n WHERE case_id=? AND instr(content,?)>0 AND NOT EXISTS(SELECT 1 FROM legal_notes newer WHERE newer.case_id=n.case_id AND newer.supersedes=n.id) ORDER BY created_at,id', (case_id, query))
+            notes = db.execute('SELECT id,kind,content FROM legal_notes n WHERE case_id=? AND instr(content,?)>0 AND NOT EXISTS(SELECT 1 FROM legal_notes newer WHERE newer.case_id=n.case_id AND newer.supersedes=n.id) ORDER BY n.created_at,n.rowid', (case_id, query))
             for row in notes:
                 left = max(0, row['content'].find(query)-120)
                 matches.append({'kind': 'note', 'note_id': row['id'], 'note_kind': row['kind'], 'excerpt': row['content'][left:left+600]})

@@ -48,15 +48,25 @@ def test_internal_export_distinguishes_old_citation_from_current_material(cases)
             and current['sha256'] in current_section and '版本 2' in current_section)
 
 
-def test_client_export_contains_only_latest_client_body(cases):
+def test_client_export_contains_only_latest_client_body(cases, monkeypatch):
     case_id = cases.create('虚构客户案例')['id']
+    monkeypatch.setattr('business_store.stamp', lambda: '2026-11-28T00:00:00.000000+00:00')
     cases.add_note(case_id, 'internal_note', '内部策略标记771。')
-    cases.add_note(case_id, 'client_reply', '旧回复标记772。')
-    cases.add_note(case_id, 'client_reply', '您好，请补充付款凭证。', source='内部来源标记773')
-    text = word_text(api.export_case(case_id, 'client.docx', audience='client'))
+    ids = iter(['ffffffff-ffff-4fff-8fff-ffffffffffff', '00000000-0000-4000-8000-000000000001'])
+    monkeypatch.setattr('business_store.uuid4', lambda: next(ids))
+    older = cases.add_note(case_id, 'client_reply', '付款旧回复标记772。')
+    latest = cases.add_note(case_id, 'client_reply', '您好，请补充付款凭证。', source='内部来源标记773')
+    saved = api.export_case(case_id, 'client.docx', audience='client')
+    text = word_text(saved)
 
+    assert saved['note_ids'] == [latest['id']]
     assert ('您好，请补充付款凭证。' in text
             and all(marker not in text for marker in ('771', '772', '773', '当前关联材料版本')))
+    selected = api.export_case(case_id, 'selected.docx', audience='client', note_ids=[older['id']])
+    assert selected['note_ids'] == [older['id']] and '旧回复标记772' in word_text(selected)
+    ordered = [older['id'], latest['id']]
+    assert [cases.get(case_id, offset=offset, limit=1)['notes'][0]['id'] for offset in (1, 2)] == ordered
+    assert [row['note_id'] for row in cases.search(case_id, '付款')['matches']] == ordered
 
 
 def test_client_export_rejects_selected_internal_note(cases):
