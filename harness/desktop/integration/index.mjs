@@ -22,7 +22,7 @@ export function apply(ctx, config = {}){
   const materialWorkspace = config.workspace || (process.env.QX_INSTALL_DATA && join(process.env.QX_INSTALL_DATA,'workspace'));
   installContractComparison(ctx, {materialWorkspace});
   ctx.on('qx/privacy/realname-scope',args=>realnameScope(ctx,materialWorkspace||args.workspace,args));
-  const workflows=installWorkflows(ctx);
+  const workflows=installWorkflows(ctx,{materialWorkspace});
   installKnowledge(ctx,{model:createKnowledgeModel(ctx),inheritFrom:session=>{
     const flow=workflows.get(session);return flow?.handoffConfirmedAt?flow.sourceSessionId:null;
   }});

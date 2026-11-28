@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WorkflowStore,instructionsFor,installWorkflows} from './business-workflows.mjs';
@@ -125,4 +126,110 @@ test('the first saved checkpoint binds a legacy workflow to its profile and surv
   assert.equal(saved.profileId,'profile-a');assert.equal(saved.contextGeneration,3);assert.equal(saved.sessionId,'contract');assert.ok(saved.runId);
   process.env.QX_CONTEXT_GENERATION='5';
   assert.deepEqual(store.update('contract',{review:'full',revision:2}).runScope,saved);
+});
+
+test('contract turn admission pins the case before tool execution and rejects late results across restart',async t=>{
+  const {dir,store}=fixture(t),session={id:'contract'},agent={session};
+  const a='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  store.update(session.id,{mode:'contract',revision:0});
+  let binding={project:'task-contract',revision:0},writes=[];
+  function boot(){
+    const hooks=new Map();
+    installWorkflows({on:(name,handler)=>hooks.set(name,handler),serial:async(name,id)=>{
+      assert.equal(name,'qx/knowledge/resolve-session');assert.equal(id,session.id);return {...binding};
+    },effect:fn=>fn(),systemPrompt:{context:()=>()=>{}},connection:{fetch:{register(){}}}},{directory:dir});
+    const signal=new AbortController().signal;
+    return {
+      start:turn=>hooks.get('agent/pre-step')({agent,turn,step:1,signal},async()=>({kind:'enter'})),
+      call(turn,callId,tool,arguments_,execute){
+        const name='mcp__qx_legal__'+tool;
+        hooks.get('session/event')(session,{type:'assistant/message',data:{turn,message:{content:[{type:'tool-call',id:callId,name}]}}});
+        return hooks.get('tools/execute')({agent,callId,name,arguments:arguments_,signal},execute);
+      },
+      end:turn=>hooks.get('session/event')(session,{type:'turn/end',data:{turn}}),
+    };
+  }
+  const host=boot();
+  await host.start(1);
+  await host.call(1,'create','create_case',{},async()=>({value:{structuredContent:{id:a}}}));
+  binding={project:a,revision:1}; // The existing knowledge post-execute hook adopts the new case.
+  const write=case_id=>async()=>{writes.push(case_id);return {value:{id:'note',case_id}};};
+  await host.call(1,'save-a','record_case_note',{case_id:a},write(a));
+  const first=store.get(session.id).runScope;
+  assert.equal(first.caseId,a);assert.equal(first.turn,1);
+  await assert.rejects(host.call(1,'write-b','record_case_note',{case_id:b},write(b)),/案件|归属/);
+  let entered,finish;
+  const started=new Promise(resolve=>{entered=resolve;}),gate=new Promise(resolve=>{finish=resolve;});
+  const late=host.call(1,'delayed','record_case_note',{case_id:a},async()=>{
+    writes.push(a);entered();await gate;return {value:{id:'old-note',case_id:a}};
+  });
+  await started;binding={project:b,revision:2};
+  finish();await assert.rejects(late,/案件|归属/);
+  assert.equal((await host.start(1)).kind,'reject','another model step cannot consume the new case during the old turn');
+  await assert.rejects(host.call(1,'after-bind','export_case',{case_id:b},write(b)),/案件|归属/);
+  host.end(1);
+  const reopened=boot();
+  assert.deepEqual(store.get(session.id).runScope,first);
+  assert.equal((await reopened.start(1)).kind,'reject','unfinished/previous admission cannot start the same turn after restart');
+  assert.equal((await reopened.start(2)).kind,'enter');
+  await assert.rejects(reopened.call(1,'stale','record_case_note',{case_id:b},write(b)),/案件|归属/);
+  await reopened.call(2,'new-turn','record_case_note',{case_id:b},write(b));
+  const second=store.get(session.id).runScope;
+  assert.notEqual(second.runId,first.runId);assert.equal(second.caseId,b);
+  assert.deepEqual(writes,[a,a,b],'the old completed write stays under A; no late write reaches B');
+});
+
+test('bound legal workflows and ordinary conversations share case and material version admission',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'qx-scope-')),store=new WorkflowStore(dir),workspace=join(dir,'workspace');
+  mkdirSync(join(workspace,'.qx-materials'),{recursive:true});
+  const db=new DatabaseSync(join(workspace,'.qx-materials','index.sqlite'));t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  db.exec('CREATE TABLE legal_material_links(case_id TEXT,path TEXT,link_id TEXT,version INTEGER,sha256 TEXT);CREATE TABLE legal_hearings(id TEXT,case_id TEXT)');
+  const a='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',old='a'.repeat(64),replacement='b'.repeat(64);
+  const insert=db.prepare('INSERT INTO legal_material_links VALUES(?,?,?,?,?)');
+  insert.run(a,'terms.txt','old',1,old);db.prepare('INSERT INTO legal_hearings VALUES(?,?)').run('hearing-b',b);
+  const hooks=new Map(),lookups=[],cases=new Map();let seq=0,bodyRuns=0;
+  const host={on:(name,handler)=>hooks.set(name,handler),serial:async(name,id)=>{
+    lookups.push([name,id]);return cases.get(id)||{project:'inbox',revision:0};
+  },effect:fn=>fn(),systemPrompt:{context(){}},connection:{fetch:{register(){}}}};
+  installWorkflows(host,{directory:dir,materialWorkspace:workspace});
+  const enter=async(id,mode,turn=1)=>{
+    if(mode)store.update(id,{mode,revision:0});
+    const agent={session:{id}},signal=new AbortController().signal;
+    const admission=await hooks.get('agent/pre-step')({agent,turn,signal,messages:[]},()=>({kind:'enter'}));
+    assert.equal(admission.kind,'enter');
+    const run=(name,args,body=async()=>{bodyRuns++;return {value:{}};})=>{
+      const callId='id-'+(++seq),exec={name,callId,agent,signal,arguments:args};
+      hooks.get('session/event')(agent.session,{type:'assistant/message',data:{turn,message:{content:[{type:'tool-call',id:callId,name}]}}});
+      return hooks.get('tools/execute')(exec,()=>body(exec.arguments));
+    };
+    return {run};
+  };
+  await enter('plain',null);assert.equal(store.get('plain'),null);
+  assert.deepEqual(lookups.filter(row=>row[1]==='plain').map(row=>row[0]),['qx/knowledge/current-binding']);
+  const active=[];
+  for(const mode of ['contract','case','hearing','reception',null]){
+    const id='session-'+(mode||'free');
+    cases.set(id,{project:a,revision:1});
+    const {run}=await enter(id,mode);
+    assert.deepEqual(store.get(id).runScope.materialVersions,[{path:'terms.txt',link_id:'old',version:1,sha256:old}]);
+    await assert.rejects(run('mcp__qx_legal__record_case_note',{case_id:b}),/案件|归属/);
+    await assert.rejects(run('mcp__qx_legal__record_hearing_turn',{hearing_id:'hearing-b'}),/案件|归属/);
+    active.push({id,run});
+  }
+  assert.equal(store.list().some(row=>row.sessionId==='session-free'),false);
+  assert.equal(instructionsFor(store.get('session-free')),'');
+  insert.run(a,'terms.txt','new',2,replacement);
+  const [{run}]=active;
+  const read='mcp__qx_legal__read_case_material';
+  await run(read,{case_id:a,path:'terms.txt'},async args=>{
+    assert.equal(args.version,1);return {value:{case_id:a,path:'terms.txt',sha256:old,material_version:1,chunks:[{text:'old'}]}};
+  });
+  await assert.rejects(run(read,{case_id:a,path:'terms.txt',version:2}),/材料版本|固定/);
+  await assert.rejects(run(read,{case_id:a,path:'terms.txt'},async()=>({value:{case_id:a,path:'terms.txt',sha256:replacement,material_version:2}})),/材料版本|固定/);
+  await assert.rejects(run('mcp__qx_legal__search_case_materials',{case_id:a,query:'new'}),/材料版本|固定/);
+  for(const {id,run:call} of active){
+    cases.set(id,{project:b,revision:2});
+    await assert.rejects(call('mcp__qx_materials__write_word_draft',{filename:'late.docx'}),/案件|归属/);
+  }
+  assert.equal(bodyRuns,0);
 });

@@ -25,6 +25,7 @@ export function installKnowledge(ctx,{store=new KnowledgeStore(join(resolve(proc
   ctx.provide?.('qxKnowledge',knowledge);
   async function ensureScope(session){contentScope(session);return isContentSession(session)?CONTENT_PROJECT:runner.ensureScope(session);}
   installRealnameReceipts(ctx,store,ensureScope);
+  ctx.on?.('qx/knowledge/current-binding',session=>store.bindingInfo(id(session)));
   ctx.on?.('qx/knowledge/resolve-session',async session=>{await ensureScope(id(session));return store.bindingInfo(session);});
   // Read existing attachment references only. No extraction, upload or model call.
   ctx.on?.('qx/knowledge/compare-scope',async session=>{
