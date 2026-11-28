@@ -113,7 +113,7 @@ test('真实 Electron 匹配系统浏览器事务，退出和冷启动遵守本�
   await instance.close(); instance=undefined;
   instance=await desktop(scratch,origin);
   assert.equal(await instance.call('location'),join(migrated,'.local','desktop-data'));
-  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:users.get(email),displayName:'甲律师'},platformModelEnabled:false});
+  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:users.get(email),displayName:'甲律师'},platformModelEnabled:false,platformModel:null});
   await instance.close(); instance=undefined;
   await app.close(); app=undefined;
   instance=await desktop(scratch,origin);
@@ -126,7 +126,7 @@ test('真实 Electron 匹配系统浏览器事务，退出和冷启动遵守本�
   await rename(migrated,join(scratch,'detached-drive-a'));
   instance=await desktop(scratch,origin);
   assert.notEqual(await instance.call('location'),join(migrated,'.local','desktop-data'));
-  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:users.get(second),displayName:'乙律师'},platformModelEnabled:false});
+  assert.deepEqual(await instance.call('view'),{status:'authenticated',user:{id:users.get(second),displayName:'乙律师'},platformModelEnabled:false,platformModel:null});
   assert.equal(await instance.call('saved'),null);
   assert.equal(await instance.call('hasSyntheticKey'),false);
   assert.equal((await instance.call('exitAccount')).revoked,true);
