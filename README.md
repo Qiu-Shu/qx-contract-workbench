@@ -2,13 +2,15 @@
 
 面向律师的 Windows 桌面工作台：在一个输入框里处理接待、合同审查、材料整理和模拟法庭，也可按业务方向持续整理拓客内容。
 
-**当前源码与 Windows x64 候选版本为 0.2.22。** GitHub 正式下载仍为 [0.2.19](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19)。0.2.22 候选尚未取得 Windows 发布者签名，现有客户端继续使用原正式更新渠道。[使用说明](harness/README.md) · [构建与签名](harness/packaging/README.md)
+**Windows x64 候选 0.2.22 已打包，并上传至 GitHub Release 草稿。** GitHub 正式下载仍为 [0.2.19](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19)。0.2.22 候选尚未取得 Windows 发布者签名，现有客户端继续使用原正式更新渠道。[使用说明](harness/README.md) · [构建与签名](harness/packaging/README.md)
 
 ## 0.2.22 个人律师版
 
 - 在案件内起草诉讼文书、审查劳动用工、整理公司治理材料、跟踪合规整改及复核知识产权登记。五项技能共用案件材料、笔记和 Word 导出。
 - 在回答旁打开依据，可回到保存时的 PDF、TXT 或 Word 版本，分别查看原始稿与接受修订稿。来源不足时保留意见并标出待核事项。
 - 退出重开可恢复意见和案件材料。默认导出最新保存的意见，也能指定历史稿。个人账号版可接入已配置的云服务，桌面候选默认沿用用户自己的模型配置。
+
+0.2.22 候选安装器为 646,181,412 字节，SHA-256 为 `107ccb0b00dd0b9635e54a1a4ab307349631da0fe0982a8b82fe5e9c4ceb3914`。从安装器解出的 53,325 个文件与构建输入一致。已从 GitHub 草稿取回全部六份附件并核验摘要。
 
 五项技能以合成案件完成了保存、重开回读、引文定位及七份 Word 文件核对。合同另在 Windows 原生窗口完成恢复与导出失败重试。第二台 Windows 的安装和升级测试、律师人工审核按本轮决定跳过。[五项专项记录](harness/docs/2026-11-28-五项实务专项验收.md) · [集成记录](harness/docs/personal-launch/STATUS.md)
 

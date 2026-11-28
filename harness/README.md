@@ -1,6 +1,6 @@
 # 庭序 律师 AI · 使用说明
 
-当前源码与 Windows 候选为 **0.2.22**。公开正式下载为 [0.2.19](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19)。候选提供五项实务技能、依据侧栏、归档原文和保存恢复。下文的 0.2.19 安装说明适用于既有公开版。[集成记录](docs/personal-launch/STATUS.md) · [候选构建](packaging/README.md)
+Windows x64 候选 **0.2.22** 已完成打包与 GitHub 草稿附件核验。公开正式下载为 [0.2.19](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19)。候选提供五项实务技能、依据侧栏、归档原文和保存恢复。下文的 0.2.19 安装说明适用于既有公开版。[集成记录](docs/personal-launch/STATUS.md) · [候选构建](packaging/README.md)
 
 ## 开始使用
 

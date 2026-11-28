@@ -1,5 +1,19 @@
 # 个人律师版实施记录
 
+## Windows x64 候选 0.2.22 · 2026-11-28
+
+打包源码提交 [f795ee2](https://github.com/Qiu-Shu/qx-contract-workbench/commit/f795ee2df941ef7c56d2ace8c3d47581021ead09) 已快进同步到 GitHub 默认分支，包含远端原有的旧工作台退役记录。本次构建使用同一份干净源码和七个固定升级输入。
+
+| 交付 | 实际结果 |
+|---|---|
+| 安装器 | `Qunxing-Workbench-0.2.22-Setup.exe`，646,181,412 字节，SHA-256 `107ccb0b00dd0b9635e54a1a4ab307349631da0fe0982a8b82fe5e9c4ceb3914`。一次完整构建，解包 53,325 项与输入一致。 |
+| 包内核验 | 41 项源码与 Git blob 字节一致，24 项配置和结构断言通过。覆盖五项实务种子、依据栏两处部署、平台调用组件、28 个 MCP 工具及 v7/rev7 迁移清单。第二台 Windows 的新装、升级实测依用户决定跳过。 |
+| GitHub | Release 草稿 `v0.2.22-rc.1`（ID 461588675），目标为上述打包提交。安装器、blockmap、latest.unsigned.yml、release-evidence.json、internal-verification.json、SHA256SUMS.txt 六份附件在上传后均已独立完整下载，字节数和 SHA-256 一致。 |
+| 正式渠道 | 公开 Latest 为 v0.2.19，当前客户端公钥实核其公开更新清单签名通过。本机安装登记仍为 0.2.20。当前构建未配置原 Ed25519 私钥，本机个人证书库亦无可用代码签名证书。本次未生成正式自动更新清单、未覆盖安装。 |
+| 清理 | 既有测试与备份夹具、旧 0.2.21 候选安装器及 blockmap 共 2,556,828,202 逻辑字节。本次生成的 staging、实解目录和差分中间文件共 23,257,101,249 逻辑字节。合计 25,813,929,451（24.04 GiB），115 条路径逐项复核消失。现用预览、用户数据与备份、集中升级基线、旧 QA 证据和新候选制品保留。 |
+
+本地证据在 `.local/release-0.2.22-record/` 下的 github-source.json、github-assets-verified.json、package-features.json、prior-cleanup.json 和 build-cleanup.json。最终制品在 `.local/personal-release-0.2.22/`。下方旧记录中的 0.2.21 安装器链接用于追溯已退役的原位置，实物指纹和验收记录继续保留。
+
 ## M-20261128-01 / r3 · 本轮总表
 
 共享目录 `C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch`，主机 local。M 单独维护本表及此 checkout 的 Git。P 初次移交的总表 blob 为 `920c83c43f011e9e3e3329872431f22e771d7c2b`；“交付结论”起为保留的历史记录。本轮按用户决定跳过律师审核及第二台干净 Windows 的新装、升级测试。下一步确认 Windows 发布者主体并取得代码签名证书。
