@@ -166,11 +166,16 @@ export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
     const record=db.prepare('SELECT citations FROM legal_notes WHERE id=? AND case_id=? AND kind=?').get(note.id,note.case_id,note.kind);
     const saved=record&&JSON.parse(record.citations)[args.row];
     if(!saved||saved.status!=='matched'||!submitted||
-      ['status','path','sha256','link_id','version','revision_mode','chunk','page','location','quote','exact_quote','start','end']
+      ['status','case_id','path','sha256','link_id','version','revision_mode','read_id','chunk','page','location','quote','exact_quote','start','end']
         .some(key=>submitted[key]!==saved[key])) throw comparisonError('历史意见的引文与保存记录不符，请重新读取意见。',409);
     const mode=saved.revision_mode, quote=saved.quote??saved.exact_quote;
-    if (!/\.docx$/i.test(saved.path) || (mode!=null && mode!=='original' && mode!=='accepted_view') ||
-        typeof quote!=='string'||!quote) throw comparisonError('该项没有可回看的 Word 原文。',409);
+    if(typeof saved.path!=='string'||!saved.path.trim()||typeof saved.link_id!=='string'||!saved.link_id.trim()||
+      !Number.isSafeInteger(saved.version)||saved.version<1||!/^[a-f0-9]{64}$/.test(saved.sha256)||
+      !Number.isSafeInteger(saved.chunk)||saved.chunk<0||typeof quote!=='string'||!quote.trim()||
+      (saved.case_id!==undefined&&saved.case_id!==note.case_id))
+      throw comparisonError('该项缺少可核对的归档材料位置。',409);
+    if(mode!=null && (!/\.docx$/i.test(saved.path) || (mode!=='original' && mode!=='accepted_view')))
+      throw comparisonError('记录的修订视图与材料类型不符。',409);
     const table=mode?'legal_word_revision_chunks':'legal_material_chunks';
     const chunks=db.prepare(`SELECT c.ordinal,c.location,c.text,c.page FROM ${table} c
       JOIN legal_material_links l USING(link_id) WHERE l.link_id=? AND l.case_id=? AND l.path=? AND l.version=? AND l.sha256=?
@@ -185,7 +190,10 @@ export async function locateNoteSource(ctx, scope, materialWorkspace, args) {
           saved.end>codePoints.length||codePoints.slice(saved.start,saved.end).join('')!==quote))) {
       throw comparisonError('该意见对应的修订视图或原文片段无法核对。',409);
     }
-    return {...excerpt(saved,chunk,chunks,saved.version,mode),archived:true,quote};
+    // Printed-page citations must not show the previous page as part of the selected source.
+    const context=chunk.page==null?chunks:chunks.filter(row=>row.page===chunk.page);
+    const value=excerpt(saved,chunk,context,saved.version,mode);
+    return {...value,reference:{...value.reference,link_id:saved.link_id,chunk:chunk.ordinal},archived:true,quote};
   } catch(error) {
     if (error.status) throw error;
     throw comparisonError('无法读取该意见保存时的原文片段。',409);

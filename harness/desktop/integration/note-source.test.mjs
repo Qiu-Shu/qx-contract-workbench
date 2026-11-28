@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {installContractComparison} from './contract-compare-api.mjs';
+import {locateNoteSource} from './contract-source.mjs';
 
 test('historical opinions open the saved Word view even after replacement, without opening the physical file', async t => {
   const root=await mkdtemp(join(tmpdir(),'qx-note-source-'));
@@ -101,4 +102,56 @@ test('historical opinions open the saved Word view even after replacement, witho
   assert.equal((await open(0)).status,409,'never borrow the other view');
   db.exec("DELETE FROM legal_material_chunks");
   assert.equal((await open(2)).status,409,'a missing old snapshot cannot borrow either named view');
+});
+
+test('saved PDF and text citations locate the pinned archive after replacement or removal',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'qx-nonword-source-'));
+  await mkdir(join(root,'.qx-materials'));
+  const db=new DatabaseSync(join(root,'.qx-materials','index.sqlite'));
+  t.after(async()=>{db.close();await rm(root,{recursive:true,force:true});});
+  db.exec(`CREATE TABLE legal_notes(id TEXT,case_id TEXT,kind TEXT,citations TEXT);
+    CREATE TABLE legal_material_links(link_id TEXT,case_id TEXT,path TEXT,sha256 TEXT,version INTEGER);
+    CREATE TABLE legal_material_chunks(link_id TEXT,ordinal INTEGER,page INTEGER,location TEXT,text TEXT);`);
+  const case_id='case-a',pdf={path:'合同.pdf',link_id:'pdf-v1',version:1,sha256:'a'.repeat(64),status:'matched',
+    chunk:8,page:3,location:'pdf:page:3:chars:0-11',quote:'验收付款',start:2,end:6};
+  const txt={path:'补充.txt',link_id:'txt-v2',version:2,sha256:'b'.repeat(64),status:'matched',
+    chunk:0,page:null,location:'text:chars:0-6',exact_quote:'验收付款'};
+  const note={id:'review',case_id,kind:'contract_review',citations:[pdf,txt]};
+  const link=db.prepare('INSERT INTO legal_material_links VALUES(?,?,?,?,?)');
+  const chunk=db.prepare('INSERT INTO legal_material_chunks VALUES(?,?,?,?,?)');
+  const original='😀应验收付款。';
+  for(const citation of note.citations){
+    link.run(citation.link_id,case_id,citation.path,citation.sha256,citation.version);
+    chunk.run(citation.link_id,citation.chunk,citation.page,citation.location,original);
+  }
+  chunk.run(pdf.link_id,7,2,'pdf:page:2','上一页含有另一项价款');
+  chunk.run(pdf.link_id,9,3,'pdf:page:3','本页后续约定');
+  link.run('replacement',case_id,pdf.path,'c'.repeat(64),2);
+  chunk.run('replacement',8,3,pdf.location,'同名新版本也写有验收付款');
+  await writeFile(join(root,pdf.path),'同名替换稿');
+  const save=()=>db.prepare('INSERT OR REPLACE INTO legal_notes(rowid,id,case_id,kind,citations) VALUES(1,?,?,?,?)')
+    .run(note.id,case_id,note.kind,JSON.stringify(note.citations));
+  save();
+  const ctx={sessionQuery:{readSurface:async()=>({events:[
+    {type:'assistant/message',data:{turn:1,message:{content:[{type:'tool-call',id:'read',name:'mcp__qx_legal__read_case_note'}]}}},
+    {type:'tool/result',data:{turn:1,message:{toolCallId:'read',content:[{type:'text',text:JSON.stringify(note)}]}}}
+  ]})}};
+  const scope={root,sessionId:'chat',binding:{project:case_id}};
+  const locate=row=>locateNoteSource(ctx,scope,root,{row,callId:'read'});
+  for(const [i,source] of note.citations.entries()){
+    const result=await locate(i);
+    assert.equal(result.archived,true);assert.equal(result.absolutePath,undefined);
+    assert.equal(result.text,original);assert.equal(result.quote,'验收付款');
+    assert.deepEqual(result.reference,{path:source.path,link_id:source.link_id,version:source.version,sha256:source.sha256,
+      chunk:source.chunk,paragraph:source.chunk+1,page:source.page,location:source.location});
+    assert.deepEqual(result.context.map(row=>row.text),i?[original]:[original,'本页后续约定']);
+  }
+  scope.binding.project='case-b';await assert.rejects(locate(0),{status:403});scope.binding.project=case_id;
+  pdf.read_id='forged-history';await assert.rejects(locate(0),{status:409});delete pdf.read_id;
+  for(const changed of [{status:'unverified'},{revision_mode:'original'},{start:3,end:7},{page:4},{sha256:'f'.repeat(64)}]){
+    note.citations[0]={...pdf,...changed};save();await assert.rejects(locate(0),{status:409});
+  }
+  note.citations[0]=pdf;save();
+  db.prepare('DELETE FROM legal_material_chunks WHERE link_id=? AND ordinal=?').run(pdf.link_id,pdf.chunk);
+  await assert.rejects(locate(0),{status:409},'never borrow a chunk from the new version or the other file');
 });
