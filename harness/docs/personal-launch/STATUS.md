@@ -1,24 +1,24 @@
 # 个人律师版实施记录
 
-## M-20261128-01 / r2 · 本轮总表
+## M-20261128-01 / r3 · 本轮总表
 
-共享目录 `C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch`，主机 local。本表由 M 单独维护。P 于 r1 移交的原表 blob 为 `920c83c43f011e9e3e3329872431f22e771d7c2b`，下方保留原记录。用户指定本轮跳过律师审核。正式安装 0.2.20；旧 0.2.21 安装器源自 `05500d2`。本轮无新安装器、无正式安装或发布。
+共享目录 `C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch`，主机 local。M 单独维护本表及此 checkout 的 Git。P 初次移交的总表 blob 为 `920c83c43f011e9e3e3329872431f22e771d7c2b`；“交付结论”起为保留的历史记录。本轮按用户决定跳过律师审核。
 
-**集成产品提交** `9202486d67184d382aeee4e5c26785f3dcffe08f`，分支 `codex/personal-launch`。基点 `48586eb1`，9 个本地产品提交、73 个差异文件。此 checkout 的 Git 写入者是 M。产品提交以后若只提交分表与本表，仍以上述 SHA 验收产品。
+**产品提交** `7b4e19f3e248cd9c677f9041c9498316f60595df`，分支 `codex/personal-launch`，两亲本 `7a19096` 与 `0f7e8f8`。**后续验收提交** `4ab2b670c00aef03d6709dfad313298d253ac9d0` 仅更新两条原生账号测试期望。正式安装复查为 0.2.20，旧 0.2.21 候选来自 `05500d2`。本轮未打包、安装或发布。
 
-| 会话 / 原线程 | 工作区与交接 | 当前交付与文件所有权 |
-|---|---|---|
-| P · `01a21e4d-2da7-7812-9cfb-72b4ebac58a4` | personal-launch；r2 ACK，已接收并 RELEASED。[P 分表](STATUS.platform.md) | 合同来源/回执、RunScope、保存恢复/导出、IPC、个人账号/云及 CI。T04-A/C `4d12d46`、`a58a8d7`，T04-B `48f026e`，T04-D `9202486`，T03/T09-A `2c0e221`，平台 `2affcfa`。46 个最终文件指纹已核对。 |
-| U · `01a22091-4cde-7433-8534-64388a2a4ad7` | 同一 personal-launch；r2 ACK，三批已接收并 RELEASED。[U 分表](STATUS.ui.md) | 依据栏及业务界面 `65ee58e`（27 项）、归档入口 `e7fba96`、键盘 `db85bf9`。接收后将 index.mjs 明确交 P 补 T04 的 materialWorkspace。 |
-| S · `01a216b0-8c1e-7da1-8316-17b0c9088f04` | `C:\律师项目\AI-Shixiong-five-skills`，`codex/five-practice-skills`，HEAD 与共同祖先 `dc048255`。S 是该 checkout 唯一 Git 写入者。 | 原线程工具已投递；CLI 仅成功排队、未能恢复。尚无 r2 ACK 与 STATUS.skills.md。五项未提交内容保留，未移交。请在原 S 会话发送“继续，按 M-20261128-01/r2 总表回执”，由 S 在本共享目录写分表，再唤醒 M。 |
+| 会话 | 工作区、负责人及已收差异 |
+|---|---|
+| S · `01a216b0-8c1e-7da1-8316-17b0c9088f04` | 独立 `C:\律师项目\AI-Shixiong-five-skills`，`codex/five-practice-skills`，r2/r3 ACK，RELEASED。诉讼、劳动、公司、合规、知产及专用测试冻结于 `0f7e8f8`。126 条路径全部接收，116 项与 S 原 blob 相同。实际沙盒升级、provider、材料/Word 及旧入口已独立核验。[S 分表](STATUS.skills.md) |
+| P · `01a21e4d-2da7-7812-9cfb-72b4ebac58a4` | 共享 personal-launch，r2/r3 ACK，RELEASED。r2 的 46 项平台变更含 T04 合同来源与任务绑定、IPC、账号、云、更新和 CI。r3 九条公共接线及 README 按十条指纹验收，另接两条原生账号测试期望。重复资源已核实释放。[P 分表](STATUS.platform.md) |
+| U · `01a22091-4cde-7433-8534-64388a2a4ad7` | 共享 personal-launch，r2 ACK，RELEASED。依据栏及业务布局 `65ee58e`、原文归档入口 `e7fba96`、键盘焦点 `db85bf9`。其后入口的 materialWorkspace 已交 P，r3 无前端文件变更。[U 分表](STATUS.ui.md) |
 
-T04 专业输出归 S，运行和持久化归 P，展示归 U。共用材料身份通过既有案例、会话、材料链接/版本、SHA、回执、段号、页码/原文位置以及 Word 修订视图核对；不足以定位时保留正文及原因。S 与 P 历史改动有八个重叠路径：harness/bridge/business_server.py、harness/config/skill-quality-upgrades.json、harness/config/workspace-AGENTS.md、harness/desktop/installed-migrations.cjs、harness/desktop/skill-quality-migration.test.cjs、harness/packaging/payload-config/skill-quality-upgrades.json、harness/plugins/lazy-mcp/catalogs/qx_legal.json、harness/workspace-seed/AGENTS.md。仅在 S 回执并冻结后，由 P 逐条接收公共接线；保留 P 的平台条目与 S 的专业条目、自改指令及原禁用项。
+**集成验收。** `node scripts/test-suite.cjs offline` 退出 0。Node 889 通过、19 跳过；Python 630 通过、6 跳过，另有 63 个通过的子测试。`node scripts/test-suite.cjs windows` 退出 0，Node 与 Python 各 57/57。相对个人版父提交的变更范围完全等于 S 的 126 路径；两份 v7/rev7 清单 193/196 项、四段旧指纹，包内专用三条保留；真实 stdio 28 个工具匹配。200 项可发现，164 项可自动调用，36 项历史停用。[离线](../../../.local/m-coord-20261128/r3-7b4e19f3-offline.json) · [Windows](../../../.local/m-coord-20261128/r3-7b4e19f3-windows.json) · [双亲及清单](../../../.local/m-coord-20261128/r3-7b4e19f3-integration-audit.json)
 
-**工程验收。** [当前源码原生闭环](../../../.local/m-coord-20261128/final-9202486-summary.json)：合成材料、真实 MCP、同案两份存档、两次原生进程、60%/50% 原文及 Word 失败重试成功，外部模型 0。Windows 专项 Node/Python 各 57/57。开发 Node 24.22.3 全量 882 通过、19 跳过，Python 601 通过、1 个既有诉讼稀疏分段失败、6 跳过、另 68 子测试通过。[开发全量](../../../.local/m-coord-20261128/final-offline-dev.json) · [包内 Node 与 Windows](../../../.local/m-coord-20261128/final-suite.json)。包内 Node 24.22.1 首轮全量出现 Promptfoo 探针 10 秒超时；开发 Node 专项 7/7。大文件校验结束后，原载荷重新执行[网络专项](../../../.local/m-coord-20261128/final-network-post-cleanup.log) 7/7，[全组 Node](../../../.local/m-coord-20261128/final-offline-node-post-cleanup.log) 882 通过、19 跳过、0 失败。相同的 S 工作树稀疏段正反例独立 2/2，尚待合入。真实模型五项原记录有诉讼、劳动、知产的 Word；公司和合规各 18 轮，0 笔记/Word。[核账与实物](../../../.local/m-coord-20261128/skills-ordinal/model-audit.json)。五项独立上限 5 元，77 笔历史入账约 ¥3.494231，按缓存另估 ¥1.427732；合同样例预算不混用。
+**五项与合同。** 五项在关闭再开 MCP 后回读 12 份归档、6 条笔记、7 份新 Word，54 条引文匹配，跨案 10/10 拒绝。合同在两次真实 Windows Electron 启动间恢复两条意见，v1 双视图命中 60%/50%，无法定位的来源保留正文；导出 409 后重试 200，Word 实物 37,086 字节，原件未变。首轮验收夹具残留旧工具目录，实测同案对照后换为本提交目录通过。[五项](../../../.local/m-coord-20261128/five-replay-7b4e19f3.json) · [合同](../../../.local/m-coord-20261128/r3-src-7b4e19f3e2-summary.json) · [目录对照](../../../.local/m-coord-20261128/r3-7b4e19f3e2-catalog-control.json)
 
-**资源。** P 与 U 均对 `.local/evidence-ui-integration/stage` 内 base、upgrade-bases、container、upgrade-containers 四个具体目录 RELEASED。四处均已由 M 核实并移除，372,618 个文件、17,406,091,920 逻辑字节。七棵文件树、七份内层压缩载荷与集中原包对应，无额外条目、重解析点或活跃消费者。保留 win-unpacked 演示、正式安装、七份原始升级基线、唯一内部候选、用于 S 接续的 QA 运行时和合成证据。若复跑旧 stage 的整树核验，先从集中原包重提取基线。
+**平台与历史模型。** 依据与键盘 73/73，作用域 54/54，账号/更新 48/48。真实 Harness、临时 PG、模拟上游及双库恢复通过。3 笔模拟结算共 57 microcredit，1 笔中断待核对，无重复发送。原生账号精确断言补充 BYOK 默认模型值后，Electron/Chrome/PG 1/1。S 已有 15 个合成案件、113 次历史 DeepSeek 请求，含断线预留估算 2.19739816 元/原合计 5 元，账单未核。本轮新增模型请求 0。第二台干净 Windows、原生 Mac、签名、公证、远端 CI、真实生产邮件/云部署/账单和试点未验，T11 后置。[平台](../../../.local/m-coord-20261128/platform-7b4e19f3e2/result.json) · [原生账号复验](../../../.local/m-coord-20261128/platform-4ab2b670c0/result.json) · [历史实测](../checks/practice-specialties-20261128.json)
 
-U 自清 560 文件，其中 558 个计 12,687,117 字节，另 2 个未计。M 的验收执行人自清四处 129,305,782 逻辑字节。P 的两个旧合成探针在 P 会话遭自动审批拒绝，移交后核对无使用者、无不明数据，M 以单个明确绝对路径普通删除，分别 209,170,549 与 12,288 字节，均已复核不存在。四处共享目录的首次合并强制递归命令被自动审批拒绝，未执行；之后逐项核对，用普通的单文件/单目录操作完成。本轮可计总量 17,757,267,656 逻辑字节，另 2 个未计量文件；历史 21 项未重复计入。[共享校验](../../../.local/m-coord-20261128/cleanup-preflight.json) · [四目录与两探针](../../../.local/m-coord-20261128/cleanup-result.json) · [M 验收临时目录](../../../.local/m-coord-20261128/final-9202486-cleanup.json)。
+**清理。** r1/r2 累计 17,757,267,656 逻辑字节，含四处共享 staging。r3 测试相关新增 158,828,233，计入 P 两次旧 pytest 12,865,458、P 移交 stdio 954,718、平台临时根 524,420、失败合同夹具三份重复种子 50,976,007、M 的离线 pytest-91 共 93,507,630。另删除已转成最终报告的 M 草稿 `.local/m-coord-20261128/r3-summary-draft.md`，8,065 字节。全轮合计 **17,916,103,954 逻辑字节**，另有 2 个早期文件未计量。历史 21 项未重复统计。原包、基线、演示、QA 运行时、合成原件/Word/证据、用户数据及工作树保留。pytest-89、90 无唯一起源，均保留。[旧阶段清单](../../../.local/m-coord-20261128/cleanup-result.json) · [P 两次 pytest](../../../.local/p-platform-r3/integrated.json) · [移交夹具](../../../.local/m-coord-20261128/r3-p-cleanup.json) · [平台临时根](../../../.local/m-coord-20261128/platform-7b4e19f3e2/cleanup.json) · [重复种子](../../../.local/m-coord-20261128/r3-contract-final-cleanup.json) · [离线 pytest](../../../.local/m-coord-20261128/pytest-91-cleanup.json)
 
 ## 交付结论
 

@@ -1,4 +1,41 @@
-# P 平台交接 · RELEASED
+# P 平台交接 · r3 RELEASED
+
+ACK M-20261128-01/r3。共享分支 codex/personal-launch，父提交 7a1909632e3935f84f3fb5a7b6fe734438a92638，S 提交 0f7e8f856719489de38ef82c4982af742bb21c5e。P 已完成四处内容冲突、公共接线九条及 README 的核对，M 已接收，交付路径和资源现已 RELEASED。Git 和总表由 M 写入。COORD_ROOT 为 C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch。
+
+| 工作树路径 | 冻结 Git blob | 已完成的集成 |
+|---|---|---|
+| harness/bridge/business_server.py | `92f0ed94fa91693fa9362d68fc9c31b14854ee87` | M 已按冻结版本提交 |
+| harness/config/skill-quality-upgrades.json | `fe704a80b47a0d99005d63594c19f60b95619020` | M 已按冻结版本提交 |
+| harness/packaging/payload-config/skill-quality-upgrades.json | `8e927ad0a2e199ae317c4c8afc2257270bded9d2` | M 已按冻结版本提交 |
+| harness/desktop/installed-migrations.cjs | `1de6c8695d18d37c286d6fbd72da0d9b45334364` | M 已按冻结版本提交 |
+| harness/desktop/skill-quality-migration.test.cjs | `15f0a45a709f304e7ed5cf4d6888bc0c7b278ecf` | M 已按冻结版本提交 |
+| harness/plugins/lazy-mcp/catalogs/qx_legal.json | `4ce61c9e5d747c8e0d06ff434dce03d18454d799` | M 已按冻结版本提交 |
+| harness/bridge/test_source_bound_mcp.py | `fd018b53240e76ddb61446eb1fe400f4a19c655e` | M 已按冻结版本提交 |
+| harness/config/workspace-AGENTS.md | `27ebd073dc2115f359b4749a9294c8325bfc62be` | 自动合入已提交 |
+| harness/workspace-seed/AGENTS.md | `9e3397de41ef1b3a6d639870185c5e2503e4067e` | 自动合入已提交 |
+| harness/README.md | `4a73be421d2ec83e6131f457bf1a5198e279e3cc` | 自动合入已提交 |
+
+**T01–T02、T04、T09。** 两份迁移清单合至 v7/fileRevision 7，开发清单 193 个文件条目，包内 196 个。包内另有三条窄路由、独立 sourceBaseline，两侧既有条目和四段已知指纹均已核对。恢复 stock 提示时保留律师 Markdown 围栏内的示例、修改过的技能及 CRLF。三路真实父版源码、种子及清单先执行原版迁移，再升级至 v7/r7；第二次启动文件字节不变。实际 Python MCP 的 28 项工具与懒加载目录逐项核对，补回诉讼文书工具遗漏的保存与回执说明，并扩展原 stdio 回归至全部工具。五项专业方法继续使用 S 的交付。三份自动合入文档逐字匹配独立三方合并结果，保留 36 条停用记录。
+
+| 复核入口 | 实际结果 |
+|---|---|
+| [三版实际升级脚本](../../../.local/p-platform-r3/parent-upgrade-replay.cjs) 和 [回执](../../../.local/p-platform-r3/parent-upgrade-replay.json) | 3/3，退出 0。P v6/r6、S v7/r5、共同基线 v6/r4 均升级成功；重启无二次改写。 |
+| [业务 stdio](../../../.local/p-platform-r3/business-stdio.log) 和 [目录、归档、Word 回执](../../../.local/p-r3-stdio/stdio-results.jsonl) | 28/28 工具，双 Word 视图读到原稿 60% 与修订稿 50%；移走原件、进程重启后可回读；37,033 字节 DOCX，错选存档回执被拒。 |
+| [专业链与导出](../../../.local/p-platform-r3/specialty-and-export.log) | 退出 0，41 通过、14 个子断言通过、1 跳过，缺旧原仓绝对路径。 |
+| [路由与作用域](../../../.local/p-platform-r3/skill-discovery-and-scope.log) | 退出 0，23/23。 |
+| [安装迁移](../../../.local/p-platform-r3/installed-upgrades.log) | 退出 0，35 通过、2 跳过，分别缺本机历史路由记录和基线样本。 |
+
+[冻结清单、指纹、命令和退出码](../../../.local/p-platform-r3/ready.json) 的 SHA-256 为 7987ca97d86a3851b9c3189ac3c38396e94ce399a5a2d91fba372f176923fb85。M 接收的产品提交为 **7b4e19f3e248cd9c677f9041c9498316f60595df**。已实查两个亲本、10/10 个 Git blob 与九份证据 SHA，索引冲突为 0。[集成核对和资源移交](../../../.local/p-platform-r3/integrated.json)，SHA-256 为 01f4b2446d050c5ae81b73f4b0447cebc0b8d1da4ccb246277a2e3883eedb654。
+
+P 测试进程已结束。正式安装仍为 0.2.20。M 在产品提交 7b4e19f 运行[离线回归](../../../.local/m-coord-20261128/r3-7b4e19f3-offline.json)与[Windows 回归](../../../.local/m-coord-20261128/r3-7b4e19f3-windows.json)，均退出 0。[Windows 原生合同记录](../../../.local/m-coord-20261128/r3-src-7b4e19f3e2-summary.json)绑定两次退出重开、归档双视图及 Word 失败重试后的文件摘要。
+
+P 自清两个合成 pytest 目录，204 个文件、12,865,458 逻辑字节。[M 回收余下的 12 个文件](../../../.local/m-coord-20261128/r3-p-cleanup.json)，954,718 逻辑字节，已复核目录不存在。原登记 34.68 GiB 的 21 处打包和回放路径逐项核对为 21/21 不存在。M 随后清除[离线专项临时目录](../../../.local/m-coord-20261128/pytest-91-cleanup.json)和[失败合同夹具的三处重复种子](../../../.local/m-coord-20261128/r3-contract-final-cleanup.json)。本次协调累计可计 17,916,095,889 逻辑字节，历史清单未重复相加。
+
+## r3 原生账号测试补项 · RELEASED
+
+唯一测试路径 harness/cloud-api/test/electron.test.mjs。以产品 7b4e19f 为父提交，M 单独接收为 4ab2b670c00aef03d6709dfad313298d253ac9d0，复核仅一个文件。两处 deepEqual 保留账号和状态断言并补入 platformModel:null。原 blob 8c6f7af7159225587bce41a913b3581eef2385df，提交 blob 与冻结值 2491d1454b5f1a189748daaa6cbb3b5662b17b86 一致。P 的 node --check 和 git diff --check 均退出 0。M 用真实 Electron、独立 Chrome 和临时 PostgreSQL 复跑该入口，1/1 通过，退出 0。P 已释放该路径。[原生账号回执](../../../.local/m-coord-20261128/platform-4ab2b670c0/result.json)
+
+## r2 历史交接 · RELEASED
 
 ACK M-20261128-01/r2（已于 r1 首次接入）。COORD_ROOT 为 C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch。工作区 C:\律师项目\AI-Shixiong-personal-launch，分支 codex/personal-launch。M 独写 Git 和总表。总表初次移交 blob 920c83c43f011e9e3e3329872431f22e771d7c2b，原内容由 M 保留。P 未暂存、提交、切分支或合并。独占交付文件和运行资源均已 RELEASED。
 
