@@ -2,7 +2,7 @@
 
 ## M-20261128-01 / r3 · 本轮总表
 
-共享目录 `C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch`，主机 local。M 单独维护本表及此 checkout 的 Git。P 初次移交的总表 blob 为 `920c83c43f011e9e3e3329872431f22e771d7c2b`；“交付结论”起为保留的历史记录。本轮按用户决定跳过律师审核。
+共享目录 `C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch`，主机 local。M 单独维护本表及此 checkout 的 Git。P 初次移交的总表 blob 为 `920c83c43f011e9e3e3329872431f22e771d7c2b`；“交付结论”起为保留的历史记录。本轮按用户决定跳过律师审核及第二台干净 Windows 的新装、升级测试。下一步确认 Windows 发布者主体并取得代码签名证书。
 
 **产品提交** `7b4e19f3e248cd9c677f9041c9498316f60595df`，分支 `codex/personal-launch`，两亲本 `7a19096` 与 `0f7e8f8`。**后续验收提交** `4ab2b670c00aef03d6709dfad313298d253ac9d0` 仅更新两条原生账号测试期望。正式安装复查为 0.2.20，旧 0.2.21 候选来自 `05500d2`。本轮未打包、安装或发布。
 
