@@ -32,6 +32,6 @@
     "embedded-postgres": "17.12.0-beta.19",
     "esbuild": "0.28.2",
     "playwright-core": "1.65.1",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   }
 }
