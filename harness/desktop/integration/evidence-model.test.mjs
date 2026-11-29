@@ -26,6 +26,132 @@ const search = (address=url,title='参考资料',turn=1,start=1) => [
 ];
 const plain = value => JSON.parse(JSON.stringify(value));
 
+const lawName = '中华人民共和国合成资料查阅条例';
+const lawUrl = 'https://www.gov.cn/test-law';
+const lawBody = '# '+lawName+'\n\n第七条　第一款　登记测试文件。\n第二款　应当核对合成记录。\n\n第八条之一　仅处理虚构材料。\n此行未标明款序。';
+const lawRead = (seq,body,partial=false) => [call(seq,'law'+seq,'web_fetch',{url:lawUrl}),
+  result(seq+1,'law'+seq,fetched(body,lawUrl),{url:lawUrl,statusCode:200,truncated:partial})];
+const lawView = (body,options,partial=false) => {
+  const model=build([...lawRead(1,body,partial),answer(3,'law',lawUrl)]);
+  return api().lawProvision(api().citationsForMessage(model,model.messages[0])[0],options);
+};
+
+test('a fetched law header, article and explicit paragraph scope the literal clicked sentence',()=>{
+  const view=lawView(lawBody,{quote:'应当核对合成记录。',context:'《'+lawName+'》第七条第二款'});
+  assert.equal(view.title,lawName);assert.equal(view.article,'第七条');assert.equal(view.paragraph,'第二款');
+  assert.equal(view.status,'located');assert.equal(view.quote,'应当核对合成记录。');
+  assert.ok(view.text.includes(view.quote));assert.ok(!view.text.includes('登记测试文件'));assert.ok(!view.text.includes('第八条'));
+  const unnumbered=lawView(lawBody,{quote:'此行未标明款序。'});
+  assert.equal(unnumbered.article,'第八条之一');assert.equal(unnumbered.paragraph,'');assert.match(unnumbered.note,/款/);
+});
+
+test('legal paragraphs require actual blocks, not line wrapping, items or extracted paragraph indices',()=>{
+  const first='先登记一份合成资料。',second='随后复核测试材料。';
+  for(const boundary of ['\n\n','\n　　']){
+    const v=lawView(lawName+'\n第九条　'+first+boundary+second,{quote:second});
+    assert.equal(v.paragraph,'第二款');assert.ok(!v.text.includes(first));
+  }
+  for(const body of [first+'\n'+second,first+'\n\n（一）'+second,'测试文字在此换\n\n行。\n\n'+second]){
+    const v=lawView(lawName+'\n第九条　'+body,{quote:second});
+    assert.equal(v.article,'第九条');assert.equal(v.paragraph,'');assert.equal(v.quote,second);
+  }
+  const partial=lawView(lawBody,{quote:'应当核对合成记录。'},true);
+  assert.equal(partial.status,'partial');assert.equal(partial.paragraph,'第二款');
+});
+
+test('the answer cannot supply a missing title, a guessed clause, or a provision within another statute',()=>{
+  const quote='应当核对合成记录。';
+  for(const [body,context] of [
+    [lawBody,'《别的虚构条例》第七条第二款'],[lawBody,'第十二条'],[lawBody,'第七条第一款'],
+    [lawBody+'\n\n# 另一合成条例\n第七条　'+quote,'第七条'],
+    ['# '+lawName+'\n目录\n第七条　测试目录项\n第八条　另一目录项','第七条'],
+  ]){
+    const v=lawView(body,{quote,context});
+    assert.equal(v?.quote||'','');assert.equal(v?.paragraph||'','');
+  }
+  const internal=lawView(lawName+'\n第九条　按第十条办理。',{quote:'按第十条办理。',context:'“按第十条办理。”出处'});
+  assert.equal(internal.article,'第九条');
+  const named=lawView(lawBody,{context:'《'+lawName+'》第七条第二款'});
+  assert.equal(named.article,'第七条');assert.equal(named.paragraph,'第二款');assert.equal(named.quote,'');
+});
+
+test('repeated sentences are only highlighted in a scope that disambiguates them',()=>{
+  const quote='应当核对合成记录。', body=lawBody+'\n第九条　'+quote;
+  assert.equal(lawView(body,{quote}).quote,'');
+  const v=lawView(body,{quote,context:'第七条第二款'});
+  assert.equal(v.quote,quote);assert.equal(v.article,'第七条');assert.equal(v.paragraph,'第二款');
+  const repeat=lawView(lawBody.replace(quote,quote+quote),{quote,context:'第七条第二款'});
+  assert.equal(repeat.quote,'');
+});
+
+test('later law reads, search summaries and failed links cannot manufacture a verified original',()=>{
+  const entries=[...search(lawUrl,lawName),answer(3,'summary',lawUrl),...lawRead(4,lawBody),answer(6,'read',lawUrl)];
+  const model=build(entries), [summary,read]=model.messages.map(m=>api().citationsForMessage(model,m)[0]);
+  const options={quote:'应当核对合成记录。',context:'《'+lawName+'》第七条第二款'};
+  const v=api().lawProvision(summary,options);
+  assert.equal(v.status,'summary');assert.equal(v.article,'');assert.equal(v.text,'');assert.equal(v.quote,'');
+  assert.equal(api().lawProvision(read,options).paragraph,'第二款');
+  const failModel=build([call(1,'bad','web_fetch',{url:lawUrl}),result(2,'bad','HTTP error',{url:lawUrl,statusCode:404},1,true),answer(3,'fail',lawUrl)]);
+  const failure=api().lawProvision(api().citationsForMessage(failModel,failModel.messages[0])[0],options);
+  assert.equal(failure.status,'failed');assert.equal(failure.title,'');assert.equal(failure.article,'');
+  const unknown=build([answer(1,'unknown',lawUrl)]);
+  assert.equal(api().lawProvision(api().citationsForMessage(unknown,unknown.messages[0])[0],options).status,'unresolved');
+  assert.equal(api().lawProvision({type:'website',url:'https://example.org/news',title:'新闻',status:'read-text',text:lawBody},{quote:options.quote}),null);
+});
+
+test('the fetched page must corroborate a search title, and contents and attachments are not the host statute',()=>{
+  const quote='应当核对合成记录。',context='《'+lawName+'》第七条';
+  for (const body of ['# 办事指南\n第七条　'+quote,
+    '# '+lawName+'\n目　录\n第七条　'+quote,
+    '# '+lawName+'\n第六条　登记资料。\n附件：样表\n第七条　'+quote]){
+    const model=build([...search(lawUrl,lawName),...lawRead(3,body),answer(5,'m',lawUrl)]);
+    const view=api().lawProvision(api().citationsForMessage(model,model.messages[0])[0],{quote,context});
+    assert.equal(view.article,'');assert.equal(view.quote,'');
+  }
+  const formatted='# '+lawName+'（2025年修订）\n\n**第八条**　受理人须核对编号。\n\n经办人应当注明登记时间。\n\n**第九条**　办理完毕后归档。';
+  const known=lawView(formatted,{quote:'经办人应当注明登记时间。',context:'《'+lawName+'》第8条第2款'});
+  assert.equal(known.title,lawName+'（2025年修订）');assert.equal(known.article,'第八条');assert.equal(known.paragraph,'第二款');
+  assert.equal(lawView(formatted,{context:'《'+lawName+'（2024年修订）》第8条'}).article,'');
+});
+
+test('click-local label, adjacent quote and complete literal sentence recover the correct fetched edition',()=>{
+  const old='应当核对旧版合成记录。',now='应当核对新版合成记录。';
+  const docs=[...lawRead(1,lawBody.replace('应当核对合成记录。',old)),...lawRead(3,lawBody.replace('应当核对合成记录。',now))];
+  for (const citation of ['[第七条：“'+old+'”]('+lawUrl+')', '[第七条]('+lawUrl+')规定：“'+old+'”', old+' [第7条]('+lawUrl+')']){
+    const model=build([...docs,answer(5,'both',citation+'\n\n“'+now+'”[第七条]('+lawUrl+')')]);
+    const [a,b]=api().citationsForMessage(model,model.messages[0]);
+    assert.notEqual(a.id,b.id);assert.equal(a.text.includes(old),true);assert.equal(b.text.includes(now),true);
+    assert.deepEqual(plain(a.citedQuotes),[old]);
+  }
+  assert.equal(api().hasSentence(lawBody,'核对合成记录。'),false);
+  const editions=build([...lawRead(1,lawBody),...lawRead(3,lawBody.replace('登记测试文件。','登记别的文件。')),
+    answer(5,'same','“应当核对合成记录。”[第七条第二款]('+lawUrl+')')]);
+  const ambiguous=api().citationsForMessage(editions,editions.messages[0])[0];
+  assert.equal(ambiguous.text,undefined);assert.equal(ambiguous.status,'unresolved');
+  assert.match(api().lawProvision(ambiguous,{context:'第七条第二款'}).note,/版本/);
+});
+
+test('a law in the knowledge library is located inside the exact referenced chunk and version',()=>{
+  const sha='a'.repeat(64),doc='00000000-0000-4000-8000-000000000099',quote='应当核对合成记录。',ctx='《'+lawName+'》第七条第二款';
+  const reference=n=>'KB:'+doc+':'+n+':'+sha.slice(0,12)+':'+'b'.repeat(16);
+  const record=(title,chunk,text)=>({document_id:doc,title,sha256:sha,chunks:[{ordinal:chunk,text,citation:reference(chunk)}]});
+  const entries=[call(1,'kb','mcp__qx_knowledge__read_knowledge',{document_id:doc}),
+    result(2,'kb',record(lawName+'.pdf',2,lawBody))];
+  for(const [token,expected] of [[reference(2),true],[reference(1),false],[reference(2).replace(/b{16}$/,'c'.repeat(16)),false]]){
+    const model=build([...entries,answer(3,'kb',token)]);
+    const source=api().citationsForMessage(model,model.messages[0])[0];
+    assert.equal(!!source,expected);
+    if(source){const view=api().lawProvision(source,{quote,context:ctx});
+      assert.equal(view.article,'第七条');assert.equal(view.paragraph,'第二款');assert.equal(view.status,'partial');
+      const neutral=api().lawProvision({...source,title:'资料一.pdf'},{quote,context:ctx});
+      assert.equal(neutral.title,lawName);assert.equal(neutral.paragraph,'第二款');
+      assert.equal(api().lawProvision({...source,text:'第七条　'+quote},{quote,context:ctx}).article,'');
+      assert.equal(api().lawProvision({...source,title:'案件合同.pdf'},{quote,context:ctx}),null);
+      assert.equal(api().lawProvision({...source,status:'search-summary',text:undefined},{quote,context:ctx}).status,'summary');
+    }
+  }
+});
+
 test('safe URLs retain query versions, order and SPA anchors while rejecting unsafe destinations',()=>{
   const {safeUrl}=api();
   assert.equal(safeUrl('HTTPS://EXAMPLE.ORG:443/a?version=2&x=1&x=2#/law/3'),'https://example.org/a?version=2&x=1&x=2#/law/3');

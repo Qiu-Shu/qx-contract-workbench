@@ -64,6 +64,27 @@ test('source focus highlights only a literal quoted passage present in the saved
   assert.equal(quote('第十二条明确规定',{text:'双方应当明确约定通知期限。'}),'');
   assert.equal(quote('“并未出现的原文”',{text:'双方应当明确约定通知期限。'}),'');
 });
+test('a clicked legal citation takes only its attached sentence and location, including a quotation after the link',async()=>{
+  const window=await load();
+  vm.runInNewContext(await readFile(new URL('./evidence-model.js',import.meta.url),'utf8'),{window,URL});
+  const {citationText:bind}=window.qxEvidenceModel;
+  const first=bind('上一句涉及《其他办法》第九条。依《演示办法》第三条：“应当当场登记。”（','原文','）。');
+  assert.equal(first.quote,'应当当场登记。');
+  assert.match(first.context,/第三条/);
+  assert.doesNotMatch(first.context,/第九条/);
+  const second=bind('。','《演示办法》第四条','规定：“申请可以撤回。”下一句。');
+  assert.equal(second.quote,'申请可以撤回。');
+  assert.match(second.context,/第四条/);
+  assert.equal(bind('','“申请可以撤回。”','').quote,'申请可以撤回。');
+  assert.equal(bind('请核对来源。','原文','。另一处说“无关的话”。').quote,'');
+  assert.equal(bind('“甲方应当签收。”（','条文','）规定：“乙方应当留存。”').quote,'');
+  assert.equal(bind('“甲方应当签收。”','“乙方应当留存。”','').quote,'');
+  assert.equal(bind('','前一来源','“下一来源的句子。”',false,true).quote,'');
+  assert.equal(bind('规定：“前一来源的句子。”','另一来源','',true).quote,'');
+  const plain=bind('见下一句。材料应当签章。','原文','。');
+  assert.equal(plain.sentence,'材料应当签章。');
+  assert.equal(bind('','法规原文','').sentence,'');
+});
 test('a document original is revalidated through the existing citation API and cannot land in a different session',async()=>{
   const {qxReadEvidenceDocument:read}=await load();
   const id='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',sha='a'.repeat(64),reference=`KB:${id}:0:${sha.slice(0,12)}:${'b'.repeat(16)}`;
@@ -78,6 +99,72 @@ test('a document original is revalidated through the existing citation API and c
   await assert.rejects(read(source,stale),/对话/);
   await assert.rejects(read({...source,reference:'file:///secret'},options),/引用/);
   assert.equal(calls,1);
+});
+
+test('clicking a reused URL opens the answer-bound edition even when both cards contain the same quotation',async()=>{
+  const w=await load({Event}),url='https://example.org/law',quote='收到后应当登记。',message={id:'m',turn:1,seq:9};
+  const byEdition=['old','recent'].map(id=>({id,url,turn:1,citedQuotes:[quote]}));
+  const data={messages:[message],sources:byEdition};
+  let opened,edition='old';
+  w.qxEvidenceModel={build:()=>data,citationsForMessage:()=>byEdition,safeUrl:value=>value,
+    citationText:(_before,label)=>({quote,context:label}),citedWebVersion:(_data,ref,answer)=>{
+      assert.equal(ref.context,'第六条');assert.equal(ref.url,url);assert.equal(answer,message);return {id:edition};
+    }};
+  w.location={origin:'https://test.local'};w.dispatchEvent=()=>{};
+  const mounted=observable('s'),ctx={sidebarRight:{mounted,openTab:(_kind,{params})=>{opened=params},active:()=>null},
+    sidebarRightTabs:{register:()=>()=>{}},sessions:{list:observable({}),binding:()=>null},
+    slots:{inject:(_name,attach)=>attach(),register:()=>()=>{}}};
+  const anchor={tagName:'A',textContent:'第六条',getAttribute:()=>url,closest:()=>null};
+  const React={createElement:(_type,props)=>props,useMemo:fn=>fn(),useSyncExternalStore:(_subscribe,get)=>get(),
+    useRef:()=>({current:{contains:el=>el===anchor}}),useLayoutEffect(){}};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  const {onClickCapture}=w.qxEvidenceReply({sessionId:'s',messageId:'m',messageSeq:9,turn:1});
+  const event={button:0,detail:1,target:{closest:()=>anchor},preventDefault(){},stopPropagation(){}};
+  onClickCapture(event);assert.equal(opened.sourceId,'old');assert.equal(opened.asOfSeq,9);
+  edition='unmatched';onClickCapture(event);assert.equal(opened.sourceId,undefined);assert.equal(opened.uncertainVersion,true);
+  dispose();
+});
+
+test('checking a regulation in the library keeps the original answer’s summary and places the later text under its own label',async()=>{
+  const w=await load({Event,AbortController}),slots=new Map(),states=[],effects=[];
+  const summary={id:'law-kb',turn:1,latestSeq:4,recorded:true,type:'document',documentId:'doc',reference:'ref',
+    title:'演示材料',status:'search-summary',excerpt:'搜索时取得的摘要',locators:[{label:'片段 2'}]};
+  const message={id:'m',turn:1,seq:5};
+  const law={title:'演示办法',article:'',paragraph:'',note:'仅有检索摘要。',quote:'',text:''};
+  const original='本段前文。申请应当登记。';
+  w.qxEvidenceModel={build:()=>({messages:[message],sources:[summary],latestTurn:1}),citationsForMessage:()=>[summary],
+    safeUrl:()=>null,lawProvision:source=>source.status==='read-text'?{...law,article:'第二条',paragraph:'第一款',quote:'申请应当登记。',text:original,note:''}:law};
+  w.qxReadEvidenceDocument=async()=>({text:original});w.dispatchEvent=()=>{};
+  const mounted=observable('s'),eventSource=observable({entries:[]});
+  const ctx={sidebarRight:{mounted},sidebarRightTabs:{register:()=>()=>{}},sessions:{list:observable({}),binding:()=>({eventSource})},
+    slots:{inject:(_name,attach)=>attach(),register:({name},component)=>{slots.set(name,component);return()=>{}}}};
+  let index,initial=true;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children}),Fragment:Symbol('fragment'),
+    useMemo:read=>read(),useSyncExternalStore:(_subscribe,get)=>get(),useRef:current=>({current}),
+    useEffect:fn=>{if(initial)effects.push(fn)},useState:value=>{
+      const slot=index++;if(initial)states[slot]=value;
+      return [states[slot],next=>{states[slot]=typeof next==='function'?next(states[slot]):next}];
+    }};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  const info={tab:{id:'tab',visible:true,navigation:{params:{sourceId:summary.id,asOfSeq:5,turn:1,quote:'申请应当登记。'}}}};
+  const panel=slots.get('sidebar.right.pane.tab')({useSession:select=>select({id:'s'}),useTabInfo:()=>info});
+  function render(){index=0;return panel.type(panel.props)}
+  function nodes(node){return node&&typeof node==='object'?[node,...node.children.flat(Infinity).flatMap(nodes)]:[]}
+  render();initial=false;
+  const cleanups=effects.map(run=>run()).filter(fn=>typeof fn==='function');
+  const before=nodes(render());
+  assert.ok(before.some(e=>e.children.includes('搜索时取得的摘要')));
+  assert.ok(!before.some(e=>e.type==='mark'));
+  await before.find(e=>e.type==='button'&&e.children.includes('核对资料原文')).props.onClick();
+  await new Promise(setImmediate);
+  const after=nodes(render());
+  assert.ok(after.some(e=>e.props['data-status']==='search-summary'));
+  assert.ok(after.some(e=>e.children.includes('搜索时取得的摘要')));
+  assert.ok(after.some(e=>e.children.includes('片段 2')));
+  assert.ok(after.some(e=>e.props.role==='status'&&e.children.some(value=>typeof value==='string'&&value.includes('本次打开后'))));
+  assert.ok(after.some(e=>e.props['aria-label']==='本次核对的资料原文'));
+  assert.deepEqual(after.filter(e=>e.type==='mark').map(e=>e.children[0]),['申请应当登记。']);
+  for(const fn of cleanups)fn();dispose();
 });
 
 test('a previously collapsed dock or another open resource consumes the first opportunity',async()=>{

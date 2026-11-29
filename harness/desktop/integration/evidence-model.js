@@ -33,9 +33,36 @@
   const sourceId = (sessionId, turn, key) => `qx-source:${encodeURIComponent(sessionId)}:${turn}:${encodeURIComponent(key)}`;
   const siteName = url => url ? new URL(url).hostname : '已上传资料';
   const excerptText = value => typeof value === 'string' ? value : '';
+  const lawNumber = '[零〇一二三四五六七八九十百千万两0-9０-９]+';
+  const articlePattern = '第'+lawNumber+'条(?:之'+lawNumber+')?';
+  const paragraphPattern = '第'+lawNumber+'款';
+  const articleHeader = new RegExp('^\\s*(?:#{1,6}\\s+)?(?:\\*\\*)?('+articlePattern+')(?:\\*\\*|(?=[\\s：【]|$))');
+  const paragraphHeader = new RegExp('^\\s*(?:\\*\\*)?(?:[（(]('+paragraphPattern+')[）)]|('+paragraphPattern+')(?:\\*\\*|(?=[\\s：:]|$)))[：:]?');
+  const edition = /[（(](?:[12]\d{3}年(?:修订|修正|通过|版)|试行)[）)]$/;
+  const commentary = /解读|释义|问答|评论|评析|新闻|报道|答记者问|讲解|解说|案例分析|汇编|汇总|导读|对照表/;
+  const officialHost = url => !!url && /(^|\.)(gov\.cn|court\.gov\.cn)$/.test(new URL(url).hostname);
+
+  function lawName(value) {
+    const title = (value || '').trim().replace(/^#{1,6}\s+/, '').replace(/^\*\*(.+)\*\*$/, '$1').replace(/^《(.+)》$/, '$1');
+    return !commentary.test(title) && /^[\p{Script=Han}（）()《》·\d]{1,100}(?:法典|法律|法|条例|办法|细则|规则|规定|解释|批复|决定|准则)$/u.test(title.replace(edition,'')) ? title : '';
+  }
+
+  function bodyLawNames(body) {
+    return [...new Set(body.split(/\r?\n/).map(lawName).filter(Boolean))];
+  }
+
+  // Only an identified main heading can classify a bare web_fetch receipt.
+  function mainLawName(body) {
+    if (!body.trim()) return '';
+    const first = body.trimStart().split(/\r?\n/,1)[0];
+    const heading = body.match(/^#\s+([^\n]+)/m)?.[1];
+    const main = lawName(heading || first);
+    if (!main) return '';
+    return bodyLawNames(body).length === 1 ? main : '';
+  }
 
   function classify(url, title) {
-    if (!url || /解读|释义|问答|评论|评析|新闻|报道|答记者问|讲解|解说|案例分析/.test(title)) return 'website';
+    if (!url || commentary.test(title)) return 'website';
     const host = new URL(url).hostname;
     const official = /(^|\.)(gov\.cn|npc\.gov\.cn|court\.gov\.cn)$/.test(host);
     if (!official) return 'website';
@@ -186,7 +213,9 @@
       const truncated = meta.truncated === true || body.endsWith(FOOTER);
       if (body.endsWith(FOOTER)) body = body.slice(0, -FOOTER.length);
       const read = !failed && safeUrl(meta.url) && Number.isInteger(meta.statusCode) && meta.statusCode >= 200 && meta.statusCode < 300 && nonblank(body);
-      result.push({key:url, url, title:siteName(url), siteName:siteName(url), type:'website', excerpt:'',
+      const heading = read && officialHost(url) && mainLawName(body);
+      const lawTitle = heading && (classify(url,heading)==='regulation' || body.split(/\r?\n/).some(line=>articleHeader.test(line))) ? heading : '';
+      result.push({key:url, url, title:lawTitle || siteName(url), siteName:siteName(url), type:lawTitle ? 'regulation' : 'website', excerpt:'',
         status:read ? 'read-text' : 'unresolved', ...(read ? {text:body, webFetch:true} : {}),
         truncated, partial:truncated || meta.statusCode === 206, ...(Number.isInteger(meta.statusCode) ? {statusCode:meta.statusCode} : {}), requestedUrl:safeUrl(args.url)});
       return result;
@@ -291,6 +320,7 @@
         }
         const provenance = {toolName:call.data.name, callId:call.data.callId, seq:event.seq, status:candidate.status,
           ...(candidate.publicSearch && {publicSearch:true}), ...(candidate.webFetch && {webFetch:true}),
+          ...(call.data.name === 'web_fetch' && candidate.status === 'unresolved' && {readFailed:true}),
           title:candidate.title, siteName:candidate.siteName, type:candidate.type, excerpt:candidate.excerpt,
           locators:(candidate.locators || []).map(locator => ({...locator})),
           ...(candidate.publishedAt ? {publishedAt:candidate.publishedAt} : {}),
@@ -337,14 +367,15 @@
     if (!provenance.length) return undefined;
     const readSnapshots = source.readSnapshots.filter(item => item.seq <= seq);
     const status = provenance.reduce((value, item) => RANK[item.status] > RANK[value] ? item.status : value, 'unresolved');
-    const title = provenance.findLast(item => item.title !== item.siteName) || provenance.at(-1);
+    const snapshot = readSnapshots.at(-1);
+    const readIdentity = snapshot && provenance.findLast(item => item.seq === snapshot.seq && item.status === 'read-text' && item.title !== item.siteName);
+    const title = readIdentity || provenance.findLast(item => item.title !== item.siteName) || provenance.at(-1);
     const locators = [];
     for (const item of provenance) for (const locator of item.locators) {
       if (!locators.some(saved => JSON.stringify(saved) === JSON.stringify(locator))) locators.push({...locator});
     }
-    const snapshot = readSnapshots.at(-1);
     const result = {...source, status, title:title.title, siteName:title.siteName,
-      type:provenance.find(item => item.type !== 'website')?.type || 'website',
+      type:readIdentity?.type || provenance.find(item => item.type !== 'website')?.type || 'website',
       excerpt:provenance.findLast(item => item.excerpt)?.excerpt || '',
       provenance, readSnapshots, locators, asOfSeq:seq, latestSeq:provenance.at(-1).seq};
     delete result.text; delete result.publishedAt; delete result.truncated; delete result.partial;
@@ -353,6 +384,128 @@
     if (snapshot) { result.text = snapshot.text; result.truncated = snapshot.truncated; result.partial = snapshot.partial; }
     else if (source.type === 'document') result.partial = true;
     return result;
+  }
+
+  function lawArticles(body) {
+    const articles = [];
+    let current, contents;
+    for (const line of body.split(/\r?\n/)) {
+      const heading = articleHeader.exec(line);
+      const section = line.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*/g,'');
+      if (/^(?:附件|附录)(?:[一二三四五六七八九十\d]+|[：:\s]|$)|^(?:相关阅读|责任编辑|版权所有|【打印|分享到[：:]|上一篇[：:]|下一篇[：:])/.test(section)) break;
+      if (/^目[\s　]*录$/.test(section)) { contents = new Set(); current = undefined; continue; }
+      if (contents) {
+        const key = heading?.[1] || (/^第\S+[编章节][\s　]/.test(section) ? section.replace(/\s/g,'') : '');
+        if (section === '正文' || (key && contents.has(key))) contents = undefined;
+        else { if (key) contents.add(key); continue; }
+      }
+      if (heading) {
+        current = {label:heading[1], lines:[line.slice(heading[0].length)]};
+        articles.push(current);
+      } else if (articles.length && /^#{1,6}\s/.test(line.trim()) && !/^第\S+[编章节][\s　]/.test(section) && !lawName(section)) {
+        break;
+      } else if (/^\s*(?:#{1,6}\s|---+\s*$)/.test(line) || /^第[零〇一二三四五六七八九十百千万\d]+[编章节][\s　]/.test(section)) {
+        current = undefined;
+      } else if (current) current.lines.push(line);
+    }
+    return articles.map(item => ({label:item.label, text:item.lines.join('\n').trim()}))
+      .filter(item => /[。；？！]/.test(item.text));
+  }
+
+  function lawParagraphs(article) {
+    const numbered = [];
+    let current;
+    for (const line of article.split('\n')) {
+      const marker = paragraphHeader.exec(line);
+      if (marker) {
+        current = {label:marker[1] || marker[2], text:line.slice(marker[0].length).trim()};
+        numbered.push(current);
+      } else if (current) {
+        if (!line.trim() || /[。？！][”」）]?$/.test(current.text.trimEnd())) current = undefined;
+        else current.text += '\n'+line;
+      }
+    }
+    if (numbered.length) return numbered.map(p => ({...p,text:p.text.trim()}));
+
+    // Turndown separates HTML paragraphs by blank lines. A wrapped line, a list
+    // item or a locator's generic paragraph index is insufficient to number 款.
+    const blocks = article.split(/\n[ \t　]*\n(?:[ \t　]*\n)*|\n(?=　　)/).map(text=>text.trim()).filter(Boolean);
+    if (blocks.length < 2 || blocks.length > 99 ||
+        !blocks.slice(0,-1).every(text => /[。？！][”」）]?$/.test(text)) ||
+        /(?:^|\n)\s*(?:[（(][一二三四五六七八九十百\d]+[)）]|[一二三四五六七八九十百\d]+[、.)]|第[一二三四五六七八九十百\d]+项|[-*+]\s)/.test(article)) return [];
+    return blocks.map((text,index) => ({label:'第'+chineseNumber(String(index+1))+'款',text}));
+  }
+
+  function chineseNumber(digits) {
+    if (!/^[1-9]\d{0,3}$/.test(digits)) return digits;
+    const han = '零一二三四五六七八九', units = ['','十','百','千'];
+    return [...digits].map((d,i)=>d==='0' ? '零' : han[Number(d)]+units[digits.length-i-1])
+      .join('').replace(/零+/g,'零').replace(/零$/,'').replace(/^一十/,'十');
+  }
+  const numberKey = label => label.normalize('NFKC').replace(/\d+/g,chineseNumber);
+
+  function lawProvision(source, {quote = '', context = ''} = {}) {
+    const kb = source?.type==='document' && source.sharedLibrary && !source.legacyReference && KB.test(source.reference);
+    if (!source || (!kb && !['regulation','website'].includes(source.type))) return null;
+    const request = (quote ? context.replaceAll(quote,' ') : context).replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,' ');
+    const namedTitles = [...request.matchAll(/《([^《》]+)》/g)].map(m=>m[1]);
+    const names = [...new Set(namedTitles.map(lawName).filter(Boolean))];
+    const articles = [...new Set(request.match(new RegExp(articlePattern,'g')) || [])];
+    const paragraphs = [...new Set(request.match(new RegExp(paragraphPattern,'g')) || [])];
+    const body = source.status === 'read-text' ? source.text || '' : '';
+    const filename = kb ? source.title.replace(/\.(?:pdf|docx?|txt|md|html?)$/i,'') : '';
+    const kbTitle = kb && (lawName(filename) || (names.length && !/合同|案卷|笔录|判决书|起诉状|委托书/.test(filename) &&
+      body.split(/\r?\n/).some(line=>articleHeader.test(line)) && mainLawName(body)));
+    if (kb && !kbTitle) return null;
+    const isLaw = source.type === 'regulation' || !!kbTitle;
+    if (!isLaw && !names.length && !articles.length) return null;
+    const title = kbTitle || (isLaw ? lawName(source.title) : '');
+    const view = {title,article:'',paragraph:'',text:'',quote:'',status:'unresolved',note:''};
+    if (!body) {
+      if (source.versionAmbiguous) return {...view,note:'同一链接有多份已读版本，无法唯一确定回答所引用的原文。'};
+      const failed = source.provenance?.some(item => item.readFailed);
+      if (source.status === 'search-summary') return {...view,status:'summary',
+        note:kb ? '回答时只有知识库检索摘要，未读取该版本片段的条款原文。' :
+          failed ? '仅有检索摘要，原网页读取失败，无法核对条款。' : '仅有检索摘要，未取得可核对条款的原文。'};
+      return {...view,status:failed ? 'failed' : 'unresolved',note:failed ? '原网页读取失败，无法核对法规名称和条款。' : '链接待核对，尚无对应法规原文。'};
+    }
+    const bodyNames = bodyLawNames(body);
+    const sameLaw = (claimed,actual) => {
+      const name = value => value.replace(/^中华人民共和国/,'');
+      return name(claimed) === name(edition.test(claimed) ? actual : actual.replace(edition,''));
+    };
+    const mainHeading = body.match(/^#\s+([^\n]+)/m)?.[1] || body.trimStart().split(/\r?\n/,1)[0];
+    if (!isLaw || !title || commentary.test(mainHeading) || bodyNames.length > 1 || (articles.length && namedTitles.some(name=>!lawName(name))) ||
+        ((kb || source.readSnapshots?.at(-1)?.webFetch) && !mainLawName(body)) ||
+        bodyNames.some(name=>!sameLaw(title,name)) || names.some(name=>!sameLaw(name,bodyNames[0] || title))) {
+      return {...view,title:'',note:'无法将本次引用唯一对应到这份法规原文。'};
+    }
+    const partial = !!(source.partial || source.truncated);
+    if (partial) view.status = 'partial';
+    if (articles.length > 1 || paragraphs.length > 1) return {...view,note:'引用涉及多个条款，无法确定具体位置。'};
+    const available = lawArticles(body);
+    const matches = available.filter(item => (!articles.length || numberKey(item.label) === numberKey(articles[0])) && (!quote || item.text.includes(quote)));
+    if (matches.length !== 1 || (!quote && !articles.length) ||
+        (quote && !articles.length && body.indexOf(quote,body.indexOf(quote)+1) >= 0)) {
+      const unique = quote && body.indexOf(quote) >= 0 && body.indexOf(quote,body.indexOf(quote)+1) < 0;
+      const unscoped = unique && !articles.length && !paragraphs.length && !available.length &&
+        !/^\s*(?:#{1,6}\s+)?(?:目[\s　]*录|附录|附件)/m.test(body);
+      return {...view,...(unscoped && {text:quote,quote}),note:'未能在已读原文中唯一确定引用的条款。'};
+    }
+    const article = matches[0];
+    const scoped = lawParagraphs(article.text).filter(p =>
+      (!paragraphs.length || numberKey(p.label) === numberKey(paragraphs[0])) && (!quote || p.text.includes(quote)));
+    const clause = scoped.length === 1 && (quote || paragraphs.length) ? scoped[0] : null;
+    if (paragraphs.length && !clause) return {...view,article:article.label,text:article.text,
+      note:'原文未能核对回答标注的款次和引文。'};
+    const text = clause ? clause.text : article.text;
+    const unique = quote && text.indexOf(quote) >= 0 && text.indexOf(quote,text.indexOf(quote)+1) < 0 &&
+      (articles.length || body.indexOf(quote,body.indexOf(quote)+1) < 0);
+    return {...view,title:bodyNames[0] || title,article:article.label,paragraph:clause?.label || '',text,quote:unique ? quote : '',
+      status:partial ? 'partial' : 'located',note:[
+        !clause && '原文未能唯一确定款次。', !quote && '回答未提供可逐字定位的引句。',
+        quote && !unique && '引文在原文中未能唯一定位。'
+      ].filter(Boolean).join('')};
   }
 
   function visibleText(text, maskInlineCode = true) {
@@ -374,15 +527,37 @@
     return value;
   }
 
+  function citationText(before,label,after,hasPrevious=false,hasNext=false) {
+    const introducesQuote = /^\s*[)）】]?\s*(?:规定(?:如下)?|载明|写明|指出|原文(?:为)?)\s*[:：]?\s*[“「"]/;
+    const preceding = !(hasPrevious && introducesQuote.test(before)) && /(?:“([^“”\n]+)”|「([^「」\n]+)」|"([^"\n]+)")\s*[。,，.]?\s*[(（【]?\s*$/.exec(before);
+    const following = (!hasNext || introducesQuote.test(after)) && /^\s*[)）】]?\s*(?:规定(?:如下)?|载明|写明|指出|原文(?:为)?)?\s*[:：]?\s*(?:“([^“”\n]+)”|「([^「」\n]+)」|"([^"\n]+)")/.exec(after);
+    const inLabel = [...new Set([...label.matchAll(/“([^”\n]+)”|「([^」\n]+)」|"([^"\n]+)"/g)].map(m=>m[1]??m[2]??m[3]))];
+    const quotes = [...new Set([...inLabel,...[preceding,following].filter(Boolean).map(m=>m[1]??m[2]??m[3])])];
+    const lead = (preceding ? before.slice(0,preceding.index) : before).trimEnd().replace(/[(（【]$/u,'').trimEnd();
+    const nearby = lead.match(/[^。！？!?；;\n]+[。！？!?]?$/u)?.[0].trim() || '';
+    const context = [nearby,label].filter(Boolean).join(' ');
+    const sentence = [label,nearby].find(s=>s.length>=4 && /^[^“”「」"\n]+[。！？!?]$/u.test(s)) || '';
+    return {quote:quotes.length===1 ? quotes[0] : '',context,sentence:quotes.length>1 ? '' : sentence};
+  }
+
+  function hasSentence(text,sentence) {
+    if (!text || !sentence || !/[。！？!?]$/.test(sentence)) return false;
+    for (let at=text.indexOf(sentence); at>=0; at=text.indexOf(sentence,at+1)) {
+      const lead=text.slice(text.lastIndexOf('\n',at-1)+1,at).trimEnd();
+      if (!lead || /[。！？!?][”」）]?$/.test(lead) ||
+          !lead.replace(articleHeader,'').replace(paragraphHeader,'').trim()) return true;
+    }
+    return false;
+  }
+
   function explicitReferences(text) {
     let value = visibleText(text);
-    const refs = [], definitions = new Map();
-    const add = (url, at) => {
+    const refs = [], boundaries = [], definitions = new Map();
+    const add = (url, at, end, label='') => {
       const safe = safeUrl(url);
-      if (!safe) return;
-      const before = value.slice(value.lastIndexOf('\n',at-1)+1,at);
-      const adjacent = /(?:“([^“”]{4,})”|「([^「」]{4,})」|"([^"]{4,})")\s*[(（]?\s*$/.exec(before);
-      refs.push({url:safe, at, ...(adjacent && {quote:adjacent[1]||adjacent[2]||adjacent[3]})});
+      const ref = safe ? {url:safe,at} : null;
+      if (ref) refs.push(ref);
+      boundaries.push({at,end,label,ref});
     };
     const addKb = (input, offset = 0, inLink = false) => {
       for (const match of input.matchAll(/\bKB:[0-9a-f-]{36}:\d+:[0-9a-f]{12}:[0-9a-f]{16}(?![A-Za-z0-9_:])/g)) refs.push({reference:match[0], at:offset + match.index, inLink});
@@ -390,6 +565,7 @@
     value = value.replace(/^ {0,3}\[([^\]\n]+)\]:\s*(<[^>\n]+>|\S+)(?:[^\n]*)$/gm, (match, label, target) => {
       definitions.set(label.trim().toLowerCase(), target.replace(/^<|>$/g, '')); return ' '.repeat(match.length);
     });
+    const surrounding = value;
     // Consume complete balanced Markdown links/images. Titles are hidden metadata;
     // scanning their leftover text as bare URLs would fabricate answer citations.
     const masked = value.split('');
@@ -442,10 +618,8 @@
         target = definitions.get(label.trim().toLowerCase()); isLink = true;
       }
       if (!isLink) continue;
-      if (!image) {
-        if (target) add(target.replace(/\\([!-\/:-@[-`{-~])/g,'$1').replace(/&amp;/gi,'&'), i);
-        addKb(label, i + 1, true);
-      }
+      add(!image && target ? target.replace(/\\([!-\/:-@[-`{-~])/g,'$1').replace(/&amp;/gi,'&') : '',i,end+1,label);
+      if (!image) addKb(label, i + 1, true);
       masked.fill(' ', image ? i - 1 : i, end + 1);
       i = end;
     }
@@ -459,8 +633,22 @@
       for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}'], ['（', '）']]) {
         while (candidate.endsWith(close) && candidate.split(close).length > candidate.split(open).length) candidate = candidate.slice(0, -1);
       }
-      add(candidate, match.index);
+      add(candidate, match.index, match.index+candidate.length);
       withoutUrls.fill(' ',match.index,match.index+match[0].length);
+    }
+    boundaries.sort((a,b)=>a.at-b.at);
+    for (const [i,link] of boundaries.entries()) {
+      if (!link.ref) continue;
+      const lineStart=surrounding.lastIndexOf('\n',link.at-1)+1, nextLine=surrounding.indexOf('\n',link.end);
+      const lineEnd=nextLine<0 ? surrounding.length : nextLine;
+      const previous=boundaries[i-1], next=boundaries[i+1];
+      const hasPrevious=!!previous && previous.end>=lineStart, hasNext=!!next && next.at<=lineEnd;
+      const rendered = s=>s.replace(/\*\*|__/g,'');
+      const details=citationText(rendered(surrounding.slice(hasPrevious ? previous.end : lineStart,link.at)),
+        rendered(link.label),rendered(surrounding.slice(link.end,hasNext ? next.at : lineEnd)),hasPrevious,hasNext);
+      if (details.quote) link.ref.quote=details.quote;
+      else if (details.sentence) link.ref.sentence=details.sentence;
+      if (details.context) link.ref.context=details.context;
     }
     // KB references are explicit versioned tokens; never infer them from titles or [1].
     addKb(withoutUrls.join(''));
@@ -516,15 +704,33 @@
 
   function citedWebVersion(model, ref, message) {
     const current = sourceAtSeq(findSource(model, ref.url, message.turn), message.seq);
-    if (current && (!ref.quote || !current.readSnapshots.length || current.text.includes(ref.quote))) return current;
     if (current) {
-      const exact = current.readSnapshots.findLast(snapshot => snapshot.text.includes(ref.quote));
-      return exact ? {...sourceAtSeq(current,exact.seq),baseId:current.id,id:current.id+'@read:'+exact.seq,asOfSeq:message.seq} : current;
+      if (current.readSnapshots.length < 2) return current;
+      let matches = current.readSnapshots.filter(snapshot =>
+        ref.quote ? snapshot.text.includes(ref.quote) : hasSentence(snapshot.text,ref.sentence));
+      const lawRequest = new RegExp(articlePattern).test(ref.context || '');
+      if (current.type === 'regulation' && (matches.length > 1 || (!ref.quote && !matches.length && lawRequest))) {
+        const pool = matches.length ? matches : current.readSnapshots;
+        const scoped = pool.filter(snapshot => {
+          const quote = ref.quote || (hasSentence(snapshot.text,ref.sentence) ? ref.sentence : '');
+          const view = lawProvision(sourceAtSeq(current,snapshot.seq),{quote,context:ref.context});
+          return view?.article && ['located','partial'].includes(view.status) && (!quote || view.quote===quote) &&
+            (!new RegExp(paragraphPattern).test(ref.context || '') || !!view.paragraph);
+        });
+        if (scoped.length) matches = scoped;
+      }
+      if (current.type==='regulation' && new Set(matches.map(s=>s.text)).size>1) {
+        return {...current,id:current.id+'@read:ambiguous',baseId:current.id,status:'unresolved',versionAmbiguous:true,
+          text:undefined,readSnapshots:[],partial:false,truncated:false};
+      }
+      const exact = matches.at(-1);
+      return !exact || exact === current.readSnapshots.at(-1) ? current :
+        {...sourceAtSeq(current,exact.seq),baseId:current.id,id:current.id+'@read:'+exact.seq,asOfSeq:message.seq};
     }
     // A URL alone cannot identify which earlier edition was reused. Only admit a
     // unique, literally quoted web_fetch snapshot of an indexed public source.
     const host = new URL(ref.url).hostname;
-    if (!ref.quote || !/\.[a-z]{2,}$/i.test(host) || /\.(?:localhost|local|internal|lan)$/i.test(host)) return;
+    if (!ref.quote || ref.quote.length<4 || !/\.[a-z]{2,}$/i.test(host) || /\.(?:localhost|local|internal|lan)$/i.test(host)) return;
     const history = model.sources.filter(source => source.url === ref.url && source.turn < message.turn && source.seq < message.seq);
     if (!history.some(source => source.provenance.some(p => p.publicSearch && p.seq < message.seq))) return;
     const versions = new Map();
@@ -573,10 +779,11 @@
       if (!source) continue;
       let cited = result.get(source.id);
       if (!cited) { cited = {...source,citedQuotes:[]}; result.set(source.id,cited); }
-      if (ref.quote && source.text?.includes(ref.quote) && !cited.citedQuotes.includes(ref.quote)) cited.citedQuotes.push(ref.quote);
+      const quote = ref.quote || (hasSentence(source.text,ref.sentence) ? ref.sentence : '');
+      if (quote && source.text?.includes(quote) && !cited.citedQuotes.includes(quote)) cited.citedQuotes.push(quote);
     }
     return [...result.values()];
   }
 
-  window.qxEvidenceModel = Object.freeze({build, safeUrl, findSource, explicitReferences, citationsForMessage});
+  window.qxEvidenceModel = Object.freeze({build, safeUrl, findSource, explicitReferences, citationsForMessage, citedWebVersion, lawProvision, citationText, hasSentence});
 })();
