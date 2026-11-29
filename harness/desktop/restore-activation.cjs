@@ -7,8 +7,12 @@ const MARKER='.local/restore-activation.json';
 function fail(code){throw Object.assign(Error(code),{code});}
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 function local(value,executable=false){
-  if(process.platform!=='win32'||typeof value!=='string'||! /^[a-z]:[\\/]/i.test(value)||value.slice(2).includes(':')||value.split(/[\\/]/).includes('..'))fail('BACKUP_INVALID_PATH');
-  if(value.slice(3).split(/[\\/]/).some(p=>/[. ]$|[\x00-\x1f<>"|?*]/.test(p)||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(p)))fail('BACKUP_INVALID_PATH');
+  if(process.platform==='darwin'){
+    if(typeof value!=='string'||!path.isAbsolute(value)||value.split('/').includes('..')||/[\x00-\x1f]/.test(value))fail('BACKUP_INVALID_PATH');
+  }else{
+    if(process.platform!=='win32'||typeof value!=='string'||! /^[a-z]:[\\/]/i.test(value)||value.slice(2).includes(':')||value.split(/[\\/]/).includes('..'))fail('BACKUP_INVALID_PATH');
+    if(value.slice(3).split(/[\\/]/).some(p=>/[. ]$|[\x00-\x1f<>"|?*]/.test(p)||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(p)))fail('BACKUP_INVALID_PATH');
+  }
   const absolute=path.resolve(value);
   for(let current=absolute;;current=path.dirname(current)){
     try{const s=fs.lstatSync(current);if(s.isSymbolicLink()||(!s.isDirectory()&&(!s.isFile()||(!executable&&s.nlink!==1))))fail('BACKUP_LINKED_PATH');}

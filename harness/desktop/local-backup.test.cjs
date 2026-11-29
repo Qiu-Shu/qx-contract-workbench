@@ -14,7 +14,7 @@ function fixture(t){
   fs.writeFileSync(path.join(data,'.local','host-state.json'),JSON.stringify({phase:'stopped',hostPid:null,launcherPid:123}));
   return {root,data,bundle:path.join(root,'backup'),destination:path.join(root,'restored'),python,restic,password:'synthetic-passphrase-only-2026'};
 }
-test('local encrypted backup restores exact business data into a new inactive directory', {skip:process.platform!=='win32'||!python||!restic},async t=>{
+test('local encrypted backup restores exact business data into a new inactive directory', {skip:!['win32','darwin'].includes(process.platform)||!python||!restic},async t=>{
   const {createLocalBackup,restoreLocalBackup}=require('./local-backup.cjs');
   const options=fixture(t);
   const seed=spawnSync(python,['-c',`import sys,sqlite3,json,hashlib
@@ -61,12 +61,14 @@ write('.local/content-watch/run.lock',b'{"pid":1234}')
   await assert.rejects(restoreLocalBackup({...options,destination:path.join(options.data,'must-not-stage-here')}),{code:'BACKUP_OVERLAPPING_PATHS'});
   await new Promise(resolve=>setTimeout(resolve,30));watch.close();
   assert.equal(sourceTouched,false);assert.deepEqual(fs.readdirSync(options.data,{recursive:true}),originalBefore);
+  if(process.platform==='win32'){
   const short=spawnSync(python,['-c',`import ctypes,sys
 b=ctypes.create_unicode_buffer(32768)
 assert ctypes.windll.kernel32.GetShortPathNameW(sys.argv[1],b,len(b))
 print(b.value)`,options.data],{encoding:'utf8',windowsHide:true});
   assert.equal(short.status,0,short.stderr);
   await assert.rejects(restoreLocalBackup({...options,destination:path.join(short.stdout.trim(),'alias-restore')}),{code:'BACKUP_OVERLAPPING_PATHS'});
+  }
   const restored=await restoreLocalBackup(options);
   assert.equal(restored.activation,'manual-review-required');
   assert.equal(fs.readFileSync(path.join(options.destination,'workspace','synthetic.txt'),'utf8'),'synthetic business data');
@@ -109,7 +111,7 @@ print(json.dumps(result))`,options.destination],{encoding:'utf8',windowsHide:tru
   assert.equal(fs.existsSync(bad.destination),false);
   assert.equal(fs.readdirSync(options.root).some(n=>n.startsWith('.qx-')),false);
 });
-test('unknown paths and PostgreSQL data block backup before any repository is created',{skip:process.platform!=='win32'||!python||!restic},async t=>{
+test('unknown paths and PostgreSQL data block backup before any repository is created',{skip:!['win32','darwin'].includes(process.platform)||!python||!restic},async t=>{
   const {createLocalBackup}=require('./local-backup.cjs');const options=fixture(t);
   fs.writeFileSync(path.join(options.data,'unknown'),'synthetic');
   await assert.rejects(createLocalBackup(options),{code:'BACKUP_SCOPE_UNSUPPORTED'});

@@ -1,0 +1,11 @@
+# macOS arm64, CPython 3.12. Pin application APIs to the Windows v0.2.19 baseline.
+mcp==2.2.0
+python-docx==1.2.0
+docxtpl==0.20.2
+langextract==1.7.1
+sqlalchemy==2.0.54
+pwdlib[argon2]==0.3.1
+pydantic==2.13.5
+pdfplumber==0.11.10
+scrapling[fetchers]==0.4.15
+-r ../../../sources/attachment-runtime-20261102.requirements.txt

@@ -50,7 +50,27 @@ function hostPipes(data){
   const legacy='\\\\.\\pipe\\qx-host-'+createHash('sha256').update(data.toLowerCase()).digest('hex').slice(0,24);
   return [...new Set([hostPipe(data),legacy])];
 }
+// A SQLite write transaction is an OS-backed exclusive lease. A crashed
+// process releases it without removing or reusing another launcher's lock.
+const macLeases=new Set();
+function claimMacLauncher(data){
+  const {DatabaseSync}=require('node:sqlite');
+  const uid=process.getuid();
+  const directory=path.join('/private/tmp','qunxing-harness-locks-'+uid);
+  fs.mkdirSync(directory,{mode:0o700,recursive:true});
+  const info=fs.lstatSync(directory);
+  if(!info.isDirectory()||info.uid!==uid||(info.mode&0o077))throw Object.assign(Error('Unsafe lock directory'),{code:'EACCES'});
+  let canonical=path.resolve(data);
+  try{canonical=fs.realpathSync.native(canonical);}catch(error){if(error.code!=='ENOENT')throw error;}
+  const name=createHash('sha256').update(canonical).digest('hex')+'.sqlite';
+  const db=new DatabaseSync(path.join(directory,name));
+  try{db.exec('BEGIN IMMEDIATE');}
+  catch(error){db.close();if(error.errcode===5)throw Object.assign(Error('Launcher busy'),{code:'EADDRINUSE'});throw error;}
+  macLeases.add(db);
+  return {close(){if(macLeases.delete(db))db.close();}};
+}
 async function claimLauncher(data){
+  if(process.platform==='darwin')return claimMacLauncher(data);
   const servers=[];
   const close=()=>Promise.all(servers.map(server=>new Promise(resolve=>server.close(resolve))));
   try{
@@ -71,6 +91,10 @@ function pipeOwned(pipe){
   });
 }
 async function launcherOwnsPipe(data){
+  if(process.platform==='darwin'){
+    try{const lease=claimMacLauncher(data);lease.close();return false;}
+    catch(error){if(error.code==='EADDRINUSE')return true;throw error;}
+  }
   for(const pipe of hostPipes(data))if(await pipeOwned(pipe))return true;
   return false;
 }

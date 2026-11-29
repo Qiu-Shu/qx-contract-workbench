@@ -1,13 +1,13 @@
 """Synthetic browser acceptance of the resident Feishu settings; no real network/model."""
-import json,os,subprocess,time
+import json,os,subprocess,sys,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parent
-host=subprocess.Popen(['node',str(ROOT/'contract-compare-smoke.cjs')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',creationflags=subprocess.CREATE_NO_WINDOW)
+host=subprocess.Popen(['node',str(ROOT/'contract-compare-smoke.cjs')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 try:
  runtime=json.loads(host.stdout.readline()); folder=Path(runtime['data']); actions=[]; errors=[]
  with sync_playwright() as p:
-  browser=p.chromium.launch(executable_path='C:/Program Files/Google/Chrome/Application/chrome.exe',headless=True)
+  browser=p.chromium.launch(executable_path=os.environ.get('QX_TEST_CHROME') or ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' if sys.platform=='darwin' else 'C:/Program Files/Google/Chrome/Application/chrome.exe'),headless=True)
   context=browser.new_context(viewport={'width':1440,'height':900},locale='zh-CN')
   context.route('**/*',lambda r:r.continue_() if r.request.url.startswith(('http://127.0.0.1:','data:','blob:')) else r.abort())
   context.route('**/api/qx-account/balance*',lambda r:r.fulfill(json={'status':'unavailable','balances':[]}))

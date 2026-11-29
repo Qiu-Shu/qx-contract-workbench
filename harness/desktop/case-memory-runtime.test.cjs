@@ -27,7 +27,7 @@ test('service configuration binds locally, authenticates native API, isolates da
   assert.equal(env.HINDSIGHT_API_RERANKER_PROVIDER,'rrf');assert.equal(env.HINDSIGHT_API_ENABLE_AUTO_CONSOLIDATION,'false');
   assert.equal(env.HINDSIGHT_API_SKIP_LLM_VERIFICATION,'true','preparation must not invoke paid model verification');
   assert.equal(env.HINDSIGHT_API_LLM_MODEL,'deepseek-flash');assert.equal(env.HINDSIGHT_API_LLM_API_KEY,'model-secret');
-  assert.ok(!('PG0_HOME' in env));assert.ok(!('HOME' in env));assert.ok(!('DEEPSEEK_API_KEY' in env));
+  assert.ok(!('PG0_HOME' in env));if(process.platform==='darwin')assert.equal(env.HOME,path.join('D:/isolated-memory','pg0'));else assert.ok(!('HOME' in env));assert.ok(!('DEEPSEEK_API_KEY' in env));
   assert.equal(env.QX_MEMORY_DATABASE_DIR,path.join('D:/isolated-memory','database'));
 });
 test('dependency plan becomes an integrity-pinned lock and rejects Torch, source distributions or nonregistry downloads',()=>{
@@ -78,4 +78,32 @@ test('a running process with failed readiness is not reported as ready, and shut
   await runtime.prepare();assert.equal(runtime.status().phase,'ready');fs.writeFileSync(broken,'synthetic');
   const status=await (await fetch(runtime.env.QX_CASE_MEMORY_CONTROL_URL+'/status',{headers:{Authorization:`Bearer ${runtime.env.QX_CASE_MEMORY_CONTROL_TOKEN}`}})).json();
   assert.equal(status.phase,'error');await runtime.stop();
+});
+
+test('Mac setup re-prepares a memory engine whose wheel lock has changed', {skip:process.platform!=='darwin'}, async t=>{
+  const data=fixture(t), payload=path.join(data,'payload');
+  const config=path.join(payload,'config'), lock=path.join(config,'case-memory-macos-arm64.lock');
+  const engine=path.join(data,'.local/case-memory-runtime'), marker=path.join(engine,'installed.json');
+  fs.mkdirSync(config,{recursive:true}); fs.writeFileSync(lock,'synthetic lock\n');
+  fs.mkdirSync(path.join(engine,'venv/bin'),{recursive:true}); fs.writeFileSync(path.join(engine,'venv/bin/python'),'synthetic');
+  fs.writeFileSync(marker,JSON.stringify({version:'1.2.0',lockSha256:'previous'}));
+  let runtime=await createCaseMemoryRuntime({data,payload});
+  try{assert.equal(runtime.status().phase,'not-installed');}finally{await runtime.stop();}
+  const lockSha256=require('node:crypto').createHash('sha256').update(fs.readFileSync(lock)).digest('hex');
+  fs.writeFileSync(marker,JSON.stringify({version:'1.2.0',lockSha256}));
+  runtime=await createCaseMemoryRuntime({data,payload});
+  try{assert.equal(runtime.status().phase,'stopped');}finally{await runtime.stop();}
+});
+
+test('an incomplete Mac offline model falls back to the normal downloader', {skip:process.platform!=='darwin'}, t=>{
+  const root=fixture(t);
+  const model=path.join(root,'models','multilingual-e5-small');
+  fs.mkdirSync(path.join(model,'onnx'),{recursive:true});
+  for(const file of ['config.json','sentencepiece.bpe.model','special_tokens_map.json','tokenizer.json','tokenizer_config.json','onnx/model.onnx']){
+    fs.writeFileSync(path.join(model,file),'partial');
+  }
+  const env=buildServiceEnvironment({root,instance:{id:'synthetic'},port:9123});
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH,undefined);
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH,undefined);
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID,'intfloat/multilingual-e5-small');
 });

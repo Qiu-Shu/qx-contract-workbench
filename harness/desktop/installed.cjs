@@ -12,6 +12,7 @@ const {validateKey}=require('./setup-service.cjs');
 const {readHostState,inspectHost,stopInstalledHost,restartRuntime}=require('./installed-runtime.cjs');
 const {createHostMonitor,createEventLog,hostStartupPending}=require('./host-recovery.cjs');
 
+const {runtimeNode}=require('./runtime-paths.cjs');
 const payload=process.env.QX_PAYLOAD_ROOT||path.join(process.resourcesPath,'workbench');
 const anchor=process.env.QX_INSTALL_DATA||path.join(app.getPath('appData'),'QunxingHarness');
 let data=anchor,selectionError=null;
@@ -21,6 +22,8 @@ fs.mkdirSync(path.join(data,'.local'),{recursive:true});
 app.setName('AI师兄法律助手平台');
 // Encryption uses Electron's profile key; UI and background must share this path.
 app.setPath('userData',path.join(data,'.local','desktop-data'));
+// Packaged Python modules live in the signed app bundle.
+if(process.platform==='darwin')process.env.PYTHONDONTWRITEBYTECODE='1';
 process.env.QX_WORKBENCH_ROOT=data;
 process.env.QX_INSTALL_DATA=anchor;
 process.env.QX_DESKTOP_DATA=path.join(data,'.local','desktop-data');
@@ -66,13 +69,13 @@ async function ensureHost(manual=false){
         startupState('starting');spawned=true;
         const result=await store.withSecret(secret=>{
           if(maintenance||selectionError)throw Object.assign(Error('Maintenance active'),{code:'BACKUP_MAINTENANCE_REQUIRED'});
-          const child=spawn(path.join(payload,'runtime/node.exe'),[path.join(payload,'desktop-runner/installed-host.cjs')],{
+          const child=spawn(runtimeNode(payload),[path.join(payload,'desktop-runner/installed-host.cjs')],{
             detached:true,stdio:'ignore',windowsHide:true,
             env:{...process.env,QX_PAYLOAD_ROOT:payload,QX_INSTALL_DATA:data,DEEPSEEK_API_KEY:secret}});
           child.unref();child.once('error',error=>{failed=true;log('launcher_spawn_error',{errorName:error.name,errorCode:error.code})});
           child.once('exit',(code,signal)=>{failed=true;log('launcher_observed_exit',{code,signal})});
         });
-        if(result.status!=='saved')throw Error('Windows 暂时无法读取加密配置，请重新填写 API Key。');
+        if(result.status!=='saved')throw Error('系统暂时无法读取加密配置，请重新填写 API Key。');
       }
     }
     startupState('connecting');
@@ -168,7 +171,7 @@ else{
     try{
       const checked=await validateKey(key);if(!checked.ok)return checked;
       const result=await store.save(key);
-      if(result.status!=='saved')return {ok:false,message:'Windows 未能加密保存密钥，请检查当前账户权限后重试。'};
+      if(result.status!=='saved')return {ok:false,message:'系统未能加密保存密钥，请检查当前账户权限后重试。'};
       await stopInstalledHost(data);
       await enter();return {ok:true};
     }catch{return {ok:false,message:'密钥已保存，但工作台启动未完成。请重新打开；如仍失败，查看资料目录中的 .local/host.log。'};}
@@ -207,7 +210,7 @@ else{
     global.qxBackupBusy=()=>backupController.isBusy()&&!relaunching;
     if(selectionError){backupWindow.show();return;}
     // Updating is optional: failure to initialize it must never block the existing workbench.
-    if(app.isPackaged){
+    if(app.isPackaged&&process.platform==='win32'){
       try{
         const {StrictNsisUpdater,validateFeed}=require('./update-download.cjs');
         const {createUpdateController,createInstallHandoff}=require('./updates.cjs');

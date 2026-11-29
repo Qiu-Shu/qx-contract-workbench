@@ -17,7 +17,7 @@ def pdf(path,amount):
     content=b'%PDF-1.4\n';offsets=[0]
     for number,obj in enumerate(objects,1):offsets.append(len(content));content+=(str(number)+' 0 obj\n'+obj+'\nendobj\n').encode('ascii')
     xref=len(content);content+=('xref\n0 8\n0000000000 65535 f \n'+''.join(f'{at:010d} 00000 n \n' for at in offsets[1:])+'trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n'+str(xref)+'\n%%EOF').encode('ascii');path.write_bytes(content)
-host=subprocess.Popen(['node',str(ROOT/'contract-compare-smoke.cjs')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',creationflags=subprocess.CREATE_NO_WINDOW)
+host=subprocess.Popen(['node',str(ROOT/'contract-compare-smoke.cjs')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 report={};browser=None
 try:
     runtime=json.loads(host.stdout.readline());folder=Path(runtime['data']);workspace=Path(runtime['workspace'])
@@ -39,7 +39,7 @@ try:
             material.register(name+suffix);parsed=parse(material,name+suffix);assert parsed['status']=='ready',parsed
     originals={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in workspace.iterdir() if p.is_file()}
     with sync_playwright() as p:
-        browser=p.chromium.launch(executable_path='C:/Program Files/Google/Chrome/Application/chrome.exe',headless=True)
+        browser=p.chromium.launch(executable_path=os.environ.get('QX_TEST_CHROME') or ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' if sys.platform=='darwin' else 'C:/Program Files/Google/Chrome/Application/chrome.exe'),headless=True)
         context=browser.new_context(viewport={'width':1440,'height':1000},locale='zh-CN')
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(('http://127.0.0.1:','data:','blob:')) else route.abort())
         balance_reply={'status':'unavailable','balances':[]}
@@ -344,4 +344,9 @@ finally:
     if browser:
         try:browser.close()
         except Exception:pass
-    subprocess.run(['taskkill','/PID',str(host.pid),'/T','/F'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+    if os.name=='nt':
+        subprocess.run(['taskkill','/PID',str(host.pid),'/T','/F'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    else:
+        host.terminate()
+        try:host.wait(timeout=15)
+        except subprocess.TimeoutExpired:host.kill()

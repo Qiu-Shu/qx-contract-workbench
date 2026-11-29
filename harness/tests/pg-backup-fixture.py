@@ -15,10 +15,12 @@ def fixture(action, root, tools):
     env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','PATH','TEMP','TMP')}
     env.update(PGCLIENTENCODING='UTF8',LC_ALL='C',LANG='C')
     def command(name,args,input=None):
+        if sys.platform == 'darwin':
+            name=name.removesuffix('.exe')
         # PostgreSQL grandchildren can retain inherited pipe handles after pg_ctl exits on Windows.
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
             result=subprocess.run([str(tools/'bin'/name),*args],input=input,stdout=out,stderr=err,
-                                  env=env,creationflags=subprocess.CREATE_NO_WINDOW,timeout=45)
+                                  env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=45)
             out.seek(0);err.seek(0);stdout=out.read();stderr=err.read()
         if result.returncode:
             raise RuntimeError(name+': '+stderr.decode('utf-8',errors='replace'))

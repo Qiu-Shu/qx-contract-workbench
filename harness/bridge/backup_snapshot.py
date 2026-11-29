@@ -1,5 +1,6 @@
 """Private snapshot worker. The desktop coordinator must hold the host maintenance lease."""
 import contextlib
+import platform
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -50,6 +51,17 @@ def public_path(path):
 
 def local_path(value):
     path = Path(public_path(value))
+    if sys.platform == 'darwin':
+        if not path.is_absolute() or '..' in path.parts:
+            fail('BACKUP_INVALID_PATH')
+        for item in (*reversed(path.parents), path):
+            try:
+                info = item.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(info.st_mode) and not (stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
+                fail('BACKUP_LINKED_PATH')
+        return path
     if os.name != 'nt' or not path.is_absolute() or not re.match(r'^[a-zA-Z]:[\\/]', str(path)):
         fail('BACKUP_LOCAL_WINDOWS_PATH_REQUIRED')
     if '..' in path.parts or ':' in str(path)[2:]:
@@ -72,6 +84,18 @@ def local_path(value):
 def private_directory(value):
     """Apply a protected current-user-only DACL in the directory creation itself."""
     path = local_path(value)
+    if sys.platform == 'darwin':
+        path.mkdir(mode=0o700)
+        try:
+            # Remove inherited ACLs before plaintext is written into this directory.
+            subprocess.run(['/bin/chmod', '-N', str(path)], check=True, capture_output=True)
+            info = path.lstat()
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                fail('BACKUP_ACL_UNSUPPORTED')
+        except BaseException:
+            path.rmdir()
+            raise
+        return path
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     advapi = ctypes.WinDLL('advapi32', use_last_error=True)
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -118,6 +142,17 @@ def private_directory(value):
 
 @contextlib.contextmanager
 def frozen(paths):
+    if sys.platform == 'darwin':
+        # The supervisor lease has stopped application writers. Reject external changes
+        # across the entire read, including a rename-away/rename-back or same-size edit.
+        def fingerprint(path):
+            info = local_path(path).lstat()
+            return info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns
+        before = {path: fingerprint(path) for path in paths}
+        yield
+        if any(fingerprint(path) != identity for path, identity in before.items()):
+            fail('BACKUP_SOURCE_CHANGED')
+        return
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
@@ -206,9 +241,13 @@ def inspect_postgres(root, tools):
         fail('BACKUP_POSTGRES_TOOLS_REQUIRED')
     tools = local_path(tools)
     pin = read_json(Path(__file__).resolve().parent.parent/'config/postgres-backup-runtime.json')
+    if sys.platform == 'darwin':
+        if platform.machine() != 'arm64':
+            fail('BACKUP_POSTGRES_TOOLS_UNVERIFIED')
+        pin = pin['darwinArm64']
     for name, expected in pin['files'].items():
         target = local_path(tools/member(name))
-        if not target.is_file() or digest(target) != expected:
+        if not target.is_file() or target.stat().st_size > 64 * 1024**2 or digest(target) != expected:
             fail('BACKUP_POSTGRES_TOOLS_UNVERIFIED')
     actual_dlls = {p.name.lower() for p in (tools/'bin').iterdir() if p.suffix.lower() == '.dll'}
     if actual_dlls != {Path(n).name.lower() for n in pin['files'] if n.endswith('.dll')}:
@@ -240,8 +279,10 @@ def inspect_postgres(root, tools):
     env.update(LC_ALL='C',LANG='C',LANGUAGE='C')
     def check(name,args):
         # Native PostgreSQL tools append forward-slash suffixes, which Win32 extended paths reject.
+        if sys.platform == 'darwin':
+            name = name.removesuffix('.exe')
         result = subprocess.run([public_path(tools/'bin'/name),*args],cwd=public_path(tools/'bin'),env=env,stdin=subprocess.DEVNULL,
-                                capture_output=True,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
+                                capture_output=True,timeout=120,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if result.returncode or result.stderr or len(result.stdout)>65536:
             fail('BACKUP_POSTGRES_CHECK_FAILED')
         return result.stdout.decode('utf-8')
@@ -318,6 +359,31 @@ def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique)
 
 
+def copy_source(source, target):
+    if sys.platform != 'darwin':
+        shutil.copyfile(source, target)
+        return
+    # APFS can atomically clone an individual file. Cross-volume copies receive
+    # the same byte-for-byte validation and outer whole-tree stability check.
+    import errno
+    clone = ctypes.CDLL(None, use_errno=True).clonefile
+    if clone(os.fsencode(source), os.fsencode(target), 1) != 0:  # CLONE_NOFOLLOW
+        if ctypes.get_errno() not in (errno.EXDEV, errno.ENOTSUP, errno.EINVAL):
+            fail('BACKUP_SOURCE_BUSY')
+        shutil.copyfile(source, target)
+    if digest(local_path(source)) != digest(local_path(target)):
+        fail('BACKUP_SOURCE_CHANGED')
+
+
+def publish(source, target):
+    if sys.platform == 'darwin':
+        rename = ctypes.CDLL(None, use_errno=True).renamex_np
+        if rename(os.fsencode(source), os.fsencode(target), 4) != 0:  # RENAME_EXCL
+            fail('BACKUP_PUBLISH_REFUSED')
+    else:
+        os.rename(source, target)
+
+
 def create_snapshot(source, destination, plan, pg_tools=None):
     source = local_path(source)
     destination = local_path(destination)
@@ -353,10 +419,10 @@ def create_snapshot(source, destination, plan, pg_tools=None):
             raw = destination / '_raw'; raw.mkdir()
             for name in sorted(directories):
                 (raw/name).mkdir(parents=True,exist_ok=True)
-                (destination/name).mkdir(parents=True,exist_ok=True)
+                (destination/name).mkdir(mode=0o700, parents=True, exist_ok=True)
             for name in before:
                 target = raw / name; target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source / name, target)
+                copy_source(source / name, target)
                 source_stat = (source/name).stat()
                 os.utime(target, ns=(source_stat.st_atime_ns, source_stat.st_mtime_ns))
             postgres = inspect_postgres(raw,pg_tools) if has_postgres else None
@@ -530,7 +596,7 @@ def copy_verified_snapshot(root, destination, manifest_sha256, pg_tools=None):
                 fail('BACKUP_SPACE_REQUIRED')
             private_directory(destination);owned=True
             for name in sorted(directories):
-                (destination/name).mkdir(parents=True,exist_ok=True)
+                (destination/name).mkdir(mode=0o700, parents=True, exist_ok=True)
             for name in before:
                 shutil.copy2(root/name,destination/name)
             observed_dirs=set()
@@ -611,7 +677,7 @@ def main():
     elif action == 'publish':
         source = local_path(request['source']); target = local_path(request['target'])
         # Windows rename fails if the destination already exists, including an empty directory.
-        os.rename(source, target)
+        publish(source, target)
         result = {'published': True}
     else:
         fail('BACKUP_INVALID_ACTION')

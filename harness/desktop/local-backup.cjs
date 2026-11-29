@@ -3,12 +3,16 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {spawn}=require('node:child_process');
 const {withBackupPause,inspectScope}=require('./backup-preparation.cjs');
 const historicalRoot=value=>require('./data-location.cjs').normalized(value,{allowUnavailable:true});
-const ENGINE_SHA='b0dd1fd21eea5d8fe1325f55f7118213c21f36de8a261e04c0624a5ab9fd7830';
+const {ENGINE_SHA}=require('./backup-runtime.cjs');
 const WORKER=path.join(__dirname,'../bridge/backup_snapshot.py');
 function fail(code){throw Object.assign(Error(code),{code});}
 function local(value,allowExecutableHardlink=false){
-  if(process.platform!=='win32'||typeof value!=='string'||! /^[a-z]:[\\/]/i.test(value)||value.slice(2).includes(':')||value.split(/[\\/]/).includes('..'))fail('BACKUP_INVALID_PATH');
-  if(value.slice(3).split(/[\\/]/).some(p=>/[. ]$|[\x00-\x1f<>"|?*]/.test(p)||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(p)))fail('BACKUP_INVALID_PATH');
+  if(process.platform==='darwin'){
+    if(typeof value!=='string'||!path.isAbsolute(value)||value.split('/').includes('..')||/[\x00-\x1f]/.test(value))fail('BACKUP_INVALID_PATH');
+  }else{
+    if(process.platform!=='win32'||typeof value!=='string'||! /^[a-z]:[\\/]/i.test(value)||value.slice(2).includes(':')||value.split(/[\\/]/).includes('..'))fail('BACKUP_INVALID_PATH');
+    if(value.slice(3).split(/[\\/]/).some(p=>/[. ]$|[\x00-\x1f<>"|?*]/.test(p)||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(p)))fail('BACKUP_INVALID_PATH');
+  }
   const result=path.resolve(value);
   for(let current=result;;current=path.dirname(current)){
     try{const s=fs.lstatSync(current);if(s.isSymbolicLink()||(!s.isDirectory()&&(!s.isFile()||(!allowExecutableHardlink&&s.nlink!==1))))fail('BACKUP_LINKED_PATH');}
@@ -29,7 +33,7 @@ function overlaps(a,b){
 function disjoint(...values){for(let i=0;i<values.length;i++)for(let j=i+1;j<values.length;j++)if(overlaps(values[i],values[j]))fail('BACKUP_OVERLAPPING_PATHS');}
 function absent(value){local(value);if(fs.existsSync(value))fail('BACKUP_TARGET_EXISTS');}
 function childEnv(){
-  return Object.fromEntries(Object.entries(process.env).filter(([k])=>['systemroot','windir','path','temp','tmp','userprofile','localappdata','appdata','pathext'].includes(k.toLowerCase())));
+  return {PYTHONDONTWRITEBYTECODE:'1',...Object.fromEntries(Object.entries(process.env).filter(([k])=>['systemroot','windir','path','temp','tmp','userprofile','localappdata','appdata','pathext'].includes(k.toLowerCase())))};
 }
 function run(exe,args,{input,cwd,env=childEnv()}={}){
   return new Promise((resolve,reject)=>{

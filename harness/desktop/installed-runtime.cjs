@@ -10,6 +10,8 @@ const {assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHo
 const {migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
 const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
 
+const {runtimeNode,runtimePython}=require('./runtime-paths.cjs');
+
 function redactedLines(secret,write){
   let pending='',dropping=false;
   const scrub=value=>value.replaceAll(secret,'[REDACTED]').replace(/([?&]token=)[^\s]+/g,'$1[REDACTED]');
@@ -86,7 +88,7 @@ function initialize(payload,data,capability){
   fs.copyFileSync(path.join(payload,'config/profile-cordis.yml'),path.join(profile,'cordis.yml'));
   // One link to bundled dependencies; no installation or network needed at startup.
   const modules=path.join(profile,'node_modules'),target=path.join(payload,'node_modules');
-  if(!fs.existsSync(modules))fs.symlinkSync(target,modules,'junction');
+  if(!fs.existsSync(modules))fs.symlinkSync(target,modules,process.platform==='darwin'?'dir':'junction');
   const pending=skillRoots.status==='deferred'||skillFixes.status==='deferred'||
     (skillQuality.status==='deferred'&&fs.existsSync(path.join(payload,'config/skill-quality-upgrades.json')))||
     (lazyTools.status==='deferred'&&JSON.stringify(template).includes('@APP@/plugins/lazy-mcp/'));
@@ -98,7 +100,7 @@ async function initializePreparedRestore(payload,data){
   const lease=await require('./installed-stop.cjs').claimLauncher(data);
   try{
     const {verifyPreparedRestore}=require(path.join(payload,'desktop-runner/restore-activation.cjs'));
-    const receipt=await verifyPreparedRestore({root:data,python:path.join(payload,'runtime/python/python.exe')});
+    const receipt=await verifyPreparedRestore({root:data,python:runtimePython(payload)});
     if(receipt.phase!=='prepared'||path.resolve(receipt.data).toLowerCase()!==data.toLowerCase())throw Object.assign(Error('BACKUP_RESTORE_NOT_PREPARED'),{code:'BACKUP_RESTORE_NOT_PREPARED'});
     initialize(payload,data,PREPARED_RESTORE);
     const initialized=JSON.parse(fs.readFileSync(path.join(data,'.local/initialized-payload.json'),'utf8'));
@@ -132,7 +134,7 @@ async function inspectHost(data){
   const runtime=await readRuntime(data),record=readHostRecord(data),control=await readControl(data);
   return {runtime,control,state:readHostState(data),hostAlive:runtime||control?processAlive(record?.hostPid):await hostProcessAlive(record),launcherAlive:await launcherOwnsPipe(data)};
 }
-function writeJson(file,value){const temporary=file+'.tmp';fs.writeFileSync(temporary,JSON.stringify(value));fs.renameSync(temporary,file);}
+function writeJson(file,value){const temporary=file+'.tmp';fs.writeFileSync(temporary,JSON.stringify(value),{mode:0o600});fs.renameSync(temporary,file);}
 const freePort=(preferred=0)=>new Promise((resolve,reject)=>{
   const requested=Number.isInteger(preferred)&&preferred>0&&preferred<=65535?preferred:0;
   const server=net.createServer();
@@ -163,6 +165,10 @@ async function runHost({payload,data,store,app}){
   const controlUrl=`http://127.0.0.1:${control.address().port}/stop`;
   const log=fs.createWriteStream(path.join(local,'host.log'),{flags:'a'});
   const kill=child=>{
+    if(process.platform==='darwin'&&child.pid){
+      try{process.kill(-child.pid,'SIGTERM');}catch(error){if(error.code!=='ESRCH')throw error;}
+      return;
+    }
     if(process.platform!=='win32'){child.kill();return;}
     const killer=spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});
     killer.once('error',()=>child.kill());killer.once('exit',code=>{if(code&&processAlive(child.pid))child.kill()});
@@ -180,12 +186,12 @@ async function runHost({payload,data,store,app}){
         writeJson(runtimePath,{url:readyUrl,hostPid:state.hostPid,launcherPid:process.pid,port,controlUrl,controlToken,controlProtocol:1});
       },start:onReady=>{
       const serviceStartedAt=Date.now();
-      const child=spawn(path.join(payload,'runtime/node.exe'),[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port',String(port)],{
-        cwd:path.join(data,'workspace'),windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
+      const child=spawn(runtimeNode(payload),[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port',String(port)],{
+        cwd:path.join(data,'workspace'),detached:process.platform==='darwin',windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
           DSH_HOME:path.join(local,'dsh-home'),DEEPSEEK_API_KEY:secret,DSH_TELEMETRY_MODE:'OFF',
           PATH:path.join(payload,'runtime')+path.delimiter+(process.env.PATH||''),
           PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),
-          BB_BROWSER_NODE:path.join(payload,'runtime/node.exe'),BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),
+          BB_BROWSER_NODE:runtimeNode(payload),BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),
         }});
       let pending='';
       const scrub=text=>text.replaceAll(secret,'[REDACTED]').replace(/([?&]token=)[^\s]+/g,'$1[REDACTED]');

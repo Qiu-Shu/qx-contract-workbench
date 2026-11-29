@@ -89,6 +89,23 @@ const clipboardScript=[
   'ConvertTo-Json -InputObject $paths -Compress',
 ].join('\n');
 function clipboardFiles(){
+  if(process.platform==='darwin'){
+    // Read Finder's full list of URLs only for the trusted paste gesture.
+    const script=`ObjC.import('AppKit');
+      const urls=$.NSPasteboard.generalPasteboard.readObjectsForClassesOptions(
+        [$.NSURL], {NSPasteboardURLReadingFileURLsOnlyKey: true});
+      const paths=[];
+      for(let i=0;i<Number(urls.count);i++){
+        const url=urls.objectAtIndex(i);
+        if(url.isFileURL)paths.push(ObjC.unwrap(url.path));
+      }
+      JSON.stringify(paths);`;
+    return new Promise((resolve,reject)=>execFile('/usr/bin/osascript',['-l','JavaScript','-e',script],
+      {timeout:8000,maxBuffer:8*1024*1024,encoding:'utf8'},(error,stdout)=>{
+        if(error)return reject(error);
+        try{resolve(JSON.parse(stdout));}catch(error){reject(error);}
+      }));
+  }
   // This function has no timer or startup caller; only a real paste invokes it.
   return new Promise((resolve,reject)=>execFile('powershell.exe',
     ['-NoProfile','-NonInteractive','-STA','-Command',clipboardScript],
@@ -160,6 +177,7 @@ async function createWindow(){
   ownSession.setPermissionCheckHandler((wc,permission,requestingOrigin)=>wc===window.webContents&&requestingOrigin===origin&&permission==='clipboard-sanitized-write');
   ownSession.setPermissionRequestHandler((wc,permission,callback,details)=>callback(wc===window.webContents&&details.isMainFrame&&new URL(details.requestingUrl).origin===origin&&permission==='clipboard-sanitized-write'));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform==='darwin'?[{role:'appMenu'}]:[]),
     {label:'工作台',submenu:[{label:'手机微信',click:showWechat},
       ...(global.qxOpenApiSettings?[{label:'API 设置',click:()=>global.qxOpenApiSettings()}]:[]),
       ...(global.qxOpenBackup?[{label:'备份与恢复',click:()=>global.qxOpenBackup()}]:[]),

@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const {EventEmitter}=require('node:events');
-async function boot({saved=true,selectionError=false,reviewError=false,leaseBusy=false,packaged=false}={}){
+async function boot({saved=true,selectionError=false,reviewError=false,leaseBusy=false,packaged=false,platform='win32'}={}){
  const seen={main:0,setup:0,backup:0,quit:0,storeReads:0,storeWrites:0,stops:0,leases:[],hidden:0,enabled:[],routes:{},paths:{},busy:false};
  const anchor=path.resolve('synthetic-anchor'),active=path.resolve('synthetic-active'),windows=[];
  const app=new EventEmitter();Object.assign(app,{getPath:()=>anchor,setName(){},setPath:(name,value)=>{seen.paths[name]=value;},
@@ -10,7 +10,7 @@ async function boot({saved=true,selectionError=false,reviewError=false,leaseBusy
   static getAllWindows(){return windows;}isDestroyed(){return false;}show(){}focus(){}hide(){seen.hidden++;}setEnabled(value){seen.enabled.push(value);}
   close(){this.emit('closed');}loadFile(file){this.webContents.mainFrame.url=require('node:url').pathToFileURL(file).href;return Promise.resolve();}
  }
- const context={process:{env:{QX_INSTALL_DATA:anchor,QX_PAYLOAD_ROOT:path.resolve('synthetic-payload')},on(){}},__dirname,
+ const context={process:{platform,env:{QX_INSTALL_DATA:anchor,QX_PAYLOAD_ROOT:path.resolve('synthetic-payload')},on(){}},__dirname,
   setInterval:()=>({unref(){}}),clearInterval(){},setTimeout,clearTimeout,console};context.global=context;
  context.require=name=>{
   if(name==='electron')return {app,BrowserWindow:Window,ipcMain:{handle:(name,handler)=>{seen.routes[name]=handler;}},shell:{},safeStorage:{},dialog:{showErrorBox(){seen.errorBox=true;}}};
@@ -71,4 +71,10 @@ test('installer handoff and confirmation share the maintenance and busy guard',a
  const f=await boot({packaged:true});assert.equal(f.seen.handoff.isStarting(),false);
  f.seen.controller.setMaintenance(true);assert.equal(f.seen.handoff.isStarting(),true);assert.equal(await f.seen.updates.confirmInstall(),false);
  f.seen.controller.setMaintenance(false);f.seen.busy=true;assert.equal(f.seen.handoff.isStarting(),true);assert.equal(await f.seen.updates.confirmInstall(),false);
+});
+
+test('a packaged Mac app does not check the Windows installer feed',async()=>{
+ const {seen}=await boot({packaged:true,platform:'darwin'});
+ assert.equal(seen.updates,undefined);
+ assert.equal(seen.main,1);
 });

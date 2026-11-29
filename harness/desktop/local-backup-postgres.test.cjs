@@ -5,7 +5,7 @@ const crypto=require('node:crypto');
 const {createLocalBackup,restoreLocalBackup,reviewLocalRestore}=require('./local-backup.cjs');
 const {python,restic,pgTools}={python:process.env.QX_TEST_PYTHON,restic:process.env.QX_TEST_RESTIC,pgTools:process.env.QX_TEST_PG_TOOLS};
 test('cold PostgreSQL identity, records, vector index and empty directories survive encrypted restore',{
-  skip:process.platform!=='win32'||!python||!restic||!pgTools,
+  skip:!['win32','darwin'].includes(process.platform)||!python||!restic||!pgTools,
 },async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'qx-pg-backup-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -88,7 +88,7 @@ test('cold PostgreSQL identity, records, vector index and empty directories surv
     await rejectsWithMutation(file,Buffer.alloc(bytes.length),'BACKUP_POSTGRES_CHECK_FAILED');
     const foreign=Buffer.from(bytes);foreign[24]^=1;
     await rejectsWithMutation(file,foreign,'BACKUP_POSTGRES_CHECK_FAILED');
-    const result=spawnSync(path.join(pgTools,'bin/pg_controldata.exe'),[cluster],{encoding:'utf8',windowsHide:true,env:{...process.env,LC_ALL:'C'}});
+    const result=spawnSync(path.join(pgTools,'bin',process.platform==='darwin'?'pg_controldata':'pg_controldata.exe'),[cluster],{encoding:'utf8',windowsHide:true,env:{...process.env,LC_ALL:'C'}});
     assert.equal(result.status,0,result.stderr);
     const checkpoint=result.stdout.match(/Latest checkpoint location:\s*([0-9A-F]+)\/([0-9A-F]+)/);
     assert.ok(checkpoint);const offset=Number((BigInt('0x'+checkpoint[1])*0x100000000n+BigInt('0x'+checkpoint[2]))%BigInt(bytes.length));

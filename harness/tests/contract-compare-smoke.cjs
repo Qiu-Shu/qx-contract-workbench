@@ -31,7 +31,7 @@ fs.writeFileSync(path.join(profile,'cordis.patch.yml'),JSON.stringify([
 ]));
 fs.writeFileSync(path.join(workspace,'原合同.txt'),'第一条 保密。\n第二条 价款为人民币100元。\n第三条 保留。');
 fs.writeFileSync(path.join(workspace,'新合同.txt'),'第一条 保密。\n第二条 价款为人民币200元。\n第三条 保留。');
-const child=spawn(path.join(app,'runtime/node.exe'),[path.join(app,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port','0'],{cwd:workspace,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,DSH_HOME:home,QX_INSTALL_DATA:data,DEEPSEEK_API_KEY:'sk-synthetic-contract-comparison-only',DEEPSEEK_BASE_URL:'http://127.0.0.1:1',DSH_TELEMETRY_MODE:'OFF'}});
+const child=spawn(path.join(app,process.platform==='darwin'?'runtime/node':'runtime/node.exe'),[path.join(app,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--no-open','--host','127.0.0.1','--port','0'],{cwd:workspace,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,DSH_HOME:home,QX_INSTALL_DATA:data,DEEPSEEK_API_KEY:'sk-synthetic-contract-comparison-only',DEEPSEEK_BASE_URL:'http://127.0.0.1:1',DSH_TELEMETRY_MODE:'OFF'}});
 const log=fs.createWriteStream(path.join(data,'host.log'));let pending='';
 child.stdout.on('data',bytes=>{pending+=bytes;let end;while((end=pending.indexOf('\n'))>=0){const line=pending.slice(0,end);pending=pending.slice(end+1);const m=line.match(/^dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/);if(m)process.stdout.write(JSON.stringify({url:m[1],data,workspace,packaged,integration})+'\n');else log.write(line+'\n');}});
 child.stderr.on('data',bytes=>log.write(bytes));child.on('exit',code=>process.exit(code||0));

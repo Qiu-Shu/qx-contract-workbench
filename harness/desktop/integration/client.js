@@ -590,7 +590,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     },[]);
     return h('div',{className:'qx-sidebar-account'+(wide?'':' qx-sidebar-account-compact')},
       h(UpdateEntry,{wide}),
-      h(ComponentEntry,{wide}),
+      window.__QX_DESKTOP_PLATFORM__!=='darwin'&&h(ComponentEntry,{wide}),
       h('button',{type:'button',className:'qx-wechat-link',style:{width:'calc(100% - 8px)',border:0,background:'transparent',cursor:'pointer'},'aria-label':'知识库',title:'知识库',onClick:()=>setKnowledgeOpen(true)},h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,'aria-hidden':true},h('path',{d:'M4 3h12a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V3zm0 13h14M8 7h6M8 11h6'})),wide&&h('span',null,'知识库')),
       knowledgeOpen&&h(KnowledgeBoundary,{onClose:()=>setKnowledgeOpen(false)},h(KnowledgePanel,{initialProject:knowledgeScope,onScopeChange:setKnowledgeScope,onClose:()=>{setKnowledgeOpen(false);setKnowledgeScope('');},onMemory:chosen=>{setMemoryCase(chosen);setKnowledgeOpen(false);setMemoryOpen(true);}})),
       memoryOpen&&h(MemoryPanel,{initialCase:memoryCase,onClose:()=>{setMemoryOpen(false);setKnowledgeOpen(true);}}),

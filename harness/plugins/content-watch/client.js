@@ -89,6 +89,7 @@ window.qxInstallContentWatch=function(ctx,React){
           apiSelected?h(React.Fragment,null,
             h('label',{className:'qx-content-field'},h('span',null,'JustOneAPI Token'),h('input',{type:'password','aria-label':'JustOneAPI Token',value:token,autoComplete:'off',spellCheck:false,maxLength:4096,placeholder:tokenConfigured?'已配置；留空保留现有 Token':'输入 JustOneAPI Token',disabled:blocked,onChange:e=>{connectionDirty.current=true;setToken(e.target.value);setNotice('');}})),
             h('p',{className:'qx-content-muted'},'Token 仅提交到本机服务，不保存在浏览器中。保存只检查是否已填写；服务连接在首次整理时验证。'),
+            tokenConfigured&&state?.connection?.secretStorage==='keychain'&&h('p',{className:'qx-content-muted'},'凭据保存：Mac 钥匙串保护。'),
             tokenConfigured&&state?.connection?.secretStorage==='dpapi'&&h('p',{className:'qx-content-muted'},'凭据保存：Windows 系统账号保护。'),
             tokenConfigured&&state?.connection?.secretStorage==='restricted-file'&&h('p',{className:'qx-content-muted'},'凭据保存：本机受限文件（本系统未加密）。'),
             h('p',{className:'qx-content-muted'},'JustOneAPI 按调用计费，整理摘要另使用当前模型的用量。保存连接设置不会启用或立即执行采集。'),

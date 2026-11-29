@@ -1,5 +1,11 @@
 # AI师兄法律助手平台
 
+## Mac 版（Apple Silicon）
+
+本分支基于 Windows 发布标签 v0.2.19，适用于 M 系列 Mac。在 Mac 预发布页下载 DMG，双击后将应用拖到「应用程序」。[Mac 安装包与可选模型](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19-macos-arm64.1) · [安装与使用](harness/packaging/macos/安装与验收.md) · [架构图与移植依据](harness/packaging/macos/架构与迁移.md) · [从源码构建](harness/packaging/macos/BUILD.md)
+
+## Windows 原版
+
 面向律师的 Windows 桌面工作台：在一个输入框里处理接待、合同审查、材料整理和模拟法庭，也可按业务方向持续整理拓客内容。
 
 **当前发布候选：0.2.19。** [下载 Windows 安装包](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.19/Qunxing-Workbench-0.2.19-Setup.exe) · [发布说明](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19) · [验证记录](harness/docs/2026-11-15-0.2.19发布.md) · [使用说明](harness/README.md) · [源码构建](harness/packaging/README.md)

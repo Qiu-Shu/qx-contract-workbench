@@ -39,5 +39,18 @@
     "bin/wxmsw328u_html_vc_x64_custom.dll": "5796a8f505a8910d84cf130e08c18c36acd6056ea3d1f219609cb0904b523663",
     "bin/wxmsw328u_xrc_vc_x64_custom.dll": "f818ee44304624de0f18448873e3eae7572fb250bfd0a883b11a0f8e90b7015f",
     "bin/zlib1.dll": "8af75452efadd51320a71cc1db155f5cbc6bbc860d4473940ebc6de5ac662e68"
+  },
+  "darwinArm64": {
+    "source": "pg0-embedded 0.15.2, embedded PostgreSQL 18.1.0 aarch64-apple-darwin",
+    "wheelSha256": "cbfb988ef6ad39009835f7d1f734b6df5bc05db944050f932e08465bcc6bfe2d",
+    "pg0Sha256": "29e9f0a2230d7c785af60482813fd5ee8d0c4e4c0561e9bdae3254e350252479",
+    "major": "18",
+    "controlVersion": "1800",
+    "catalogVersion": "202506291",
+    "files": {
+      "bin/pg_controldata": "f890b02de80f6cba28fc10541a50775dc8f6dd735885ec5c9789865ef674290f",
+      "bin/pg_checksums": "1e5b87ca3027fd9f8455ff1f80886d13c07950e2b7794345b22eedf4bddff5cd",
+      "bin/pg_waldump": "05c4d778e3a3cc31e6eb3f595d46c9e0f4cbea111a1b2da5dda73f9e314aeb5b"
+    }
   }
 }

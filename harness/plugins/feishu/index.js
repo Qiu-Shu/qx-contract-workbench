@@ -6,7 +6,8 @@ import {resolve,join,relative,isAbsolute,sep,basename} from 'node:path';
 import {MessageCoalescer} from '../wechat/qx-coalescer.js';
 import {ReplyCollector,chunkText} from '../wechat/qx-reply.js';
 import {openSessionAgent} from '../wechat/session.js';
-import {dpapi,isEncrypted,CIPHER_PREFIX} from '../wechat/secrets.js';
+import { macProtector } from '../mac-credential.mjs';
+import {dpapi,CIPHER_PREFIX} from '../wechat/secrets.js';
 import {createTransport,documentRef,MAX_FILE_BYTES,FeishuError,safeError} from './api.js';
 
 export const name='qx-feishu';
@@ -17,7 +18,9 @@ const inside=(root,path)=>{const part=relative(root,path);return Boolean(part)&&
 const safeName=name=>String(name||'attachment.bin').replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g,'_').replace(/[. ]+$/,'').slice(0,140).replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i,'_$1')||'attachment.bin';
 async function readJSON(path,fallback){try{return JSON.parse(await readFile(path,'utf8'));}catch(error){if(error.code==='ENOENT')return fallback;reject('飞书本机记录无法读取，原记录已保留，请检查本机数据。');}}
 async function atomic(path,value){const temporary=path+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(value)+'\n',{mode:0o600});await rename(temporary,path);}
-function defaultProtector(){return dpapi({exec:(program,args,{stdin,timeoutMs})=>new Promise((done,fail)=>{
+function defaultProtector(){
+  if(process.platform==='darwin')return macProtector('feishu');
+  return dpapi({exec:(program,args,{stdin,timeoutMs})=>new Promise((done,fail)=>{
   const child=spawn(program,args,{windowsHide:true,stdio:['pipe','pipe','pipe']});let output='',ended=false;
   const finish=(error,value)=>{if(ended)return;ended=true;clearTimeout(timer);error?fail(error):done(value);};
   const timer=setTimeout(()=>{child.kill();finish(new FeishuError('Windows 凭据保护超时。'));},timeoutMs);
@@ -32,6 +35,7 @@ export async function apply(ctx,config={},dependencies={}) {
   await mkdir(workspace,{recursive:true});await mkdir(stateDir,{recursive:true});
   const settingsPath=join(stateDir,'settings.json'),inboxPath=join(stateDir,'inbox.json'),seenPath=join(stateDir,'seen.json');
   const protector=dependencies.protector??defaultProtector(),transportFactory=dependencies.transportFactory??createTransport,now=dependencies.now??Date.now;
+  const prefix=protector.prefix??CIPHER_PREFIX;
   let settings=await readJSON(settingsPath,{version:1,feishu:{},sessionId:'',owner:null,paused:true,routeId:randomUUID()});
   if(settings.version!==1||!settings.feishu||typeof settings.feishu!=='object')reject('飞书配置格式异常，原记录已保留。');
   if(!Number.isSafeInteger(settings.boundAt))settings.boundAt=now()+1;
@@ -39,7 +43,7 @@ export async function apply(ctx,config={},dependencies={}) {
   const csrf=randomBytes(24).toString('hex'),collector=new ReplyCollector(ctx);
   const seenRows=await readJSON(seenPath,[]);if(!Array.isArray(seenRows))reject('飞书去重记录异常，原记录已保留。');
   const seen=new Set(seenRows.map(row=>row.id));
-  try{if(settings.feishu.appSecret){if(!isEncrypted(settings.feishu.appSecret)||!protector.available)reject('此机无法解密飞书凭据，请重新连接。');secret=await protector.reveal(settings.feishu.appSecret.slice(CIPHER_PREFIX.length));}}
+  try{if(settings.feishu.appSecret){if(!settings.feishu.appSecret.startsWith(prefix)||!protector.available)reject('此机无法解密飞书凭据，请重新连接。');secret=await protector.reveal(settings.feishu.appSecret.slice(prefix.length));}}
   catch{settings.paused=true;settings.owner=null;lastError='此机无法解密飞书凭据，请重新输入 App Secret 并配对。';}
   let paused=settings.paused!==false;
   const batcher=new MessageCoalescer({state:await readJSON(inboxPath,undefined),quietMs:config.coalesceQuietMs??8000,mediaQuietMs:config.coalesceMediaQuietMs??12000,
@@ -216,8 +220,8 @@ export async function apply(ctx,config={},dependencies={}) {
             const appId=typeof body.appId==='string'?body.appId.trim():'';if(!/^cli_[A-Za-z0-9_-]{3,128}$/.test(appId))reject('App ID 格式无效。');
             const replacement=typeof body.appSecret==='string'?body.appSecret.trim():'';
             if(replacement.length>2048||(!replacement&&(!secret||appId!==settings.feishu.appId)))reject('请填写该应用的 App Secret。');
-            if(!protector.available)reject('Windows 凭据保护不可用，未保存密钥。');
-            const nextSecret=replacement||secret,sealed=replacement?CIPHER_PREFIX+await protector.protect(replacement):settings.feishu.appSecret;
+            if(!protector.available)reject('系统凭据保护不可用，未保存密钥。');
+            const nextSecret=replacement||secret,sealed=replacement?prefix+await protector.protect(replacement):settings.feishu.appSecret;
             const candidate=transportFactory({appId,appSecret:nextSecret});assertSwitchable();stop();await candidate.verify();assertSwitchable();
             const changed=appId!==settings.feishu.appId||Boolean(replacement&&replacement!==secret);
             await commitSettings(value=>({version:1,feishu:{appId,appSecret:sealed},sessionId:body.sessionId,owner:changed?null:value.owner,paused:true,routeId:randomUUID(),boundAt:now()+1}));

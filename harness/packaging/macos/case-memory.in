@@ -1,0 +1,5 @@
+# Optional, user-installed. Match the engine and embedded database from v0.2.19.
+hindsight-api-slim[embedded-db,local-onnx]==1.2.0
+pg0-embedded==0.15.2
+# macOS process inherits the user’s HTTP(S)/SOCKS proxy for initial downloads.
+socksio==1.0.0

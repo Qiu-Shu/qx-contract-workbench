@@ -20,7 +20,7 @@ function fixture(t,setup=()=>{}){
 }
 function tree(root){return Object.fromEntries(fs.readdirSync(root,{recursive:true}).sort().filter(n=>fs.statSync(path.join(root,n)).isFile()).map(n=>{const f=path.join(root,n);return[n,[crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'),fs.statSync(f,{bigint:true}).mtimeNs.toString()]];}));}
 test('activation exposes inspect, prepare and final verification interfaces',()=>{const module=api();for(const key of ['inspectRestoreActivation','prepareRestoreActivation','verifyPreparedRestore'])assert.equal(typeof module[key],'function');});
-test('reviewed settings prepare a separate inactive copy without changing originals',{skip:process.platform!=='win32'},async t=>{
+test('reviewed settings prepare a separate inactive copy without changing originals',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),before=tree(options.root),module=api();
   const review=await module.inspectRestoreActivation(options);assert.match(review.reviewToken,/^[a-f0-9]{64}$/);
   assert.equal(review.counts.files,4);assert.equal(review.pending.length,0);assert.doesNotMatch(JSON.stringify(review),/synthetic-private|never-execute/);
@@ -37,7 +37,7 @@ test('reviewed settings prepare a separate inactive copy without changing origin
   assert.equal((await module.verifyPreparedRestore({root:options.destination,python})).phase,'prepared');
   put(options.destination,'workspace/original.txt','changed');await assert.rejects(module.verifyPreparedRestore({root:options.destination,python}),{code:'BACKUP_PREPARED_CHANGED'});
 });
-test('stale review, destination collision and host lease never replace caller files',{skip:process.platform!=='win32'},async t=>{
+test('stale review, destination collision and host lease never replace caller files',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),module=api(),review=await module.inspectRestoreActivation(options);
   await assert.rejects(module.prepareRestoreActivation({...options,reviewToken:'0'.repeat(64)}),{code:'BACKUP_REVIEW_STALE'});
   assert.equal(fs.existsSync(options.destination),false);
@@ -47,7 +47,7 @@ test('stale review, destination collision and host lease never replace caller fi
   await assert.rejects(module.prepareRestoreActivation({...options,reviewToken:review.reviewToken}),{code:'BACKUP_TARGET_EXISTS'});
   assert.equal(fs.readFileSync(path.join(options.destination,'keep.txt'),'utf8'),'keep');
 });
-test('restored source corruption and changed trusted configuration invalidate preparation',{skip:process.platform!=='win32'},async t=>{
+test('restored source corruption and changed trusted configuration invalidate preparation',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),module=api(),review=await module.inspectRestoreActivation(options);
   put(options.payload,'config/portable.json','[]');
   await assert.rejects(module.prepareRestoreActivation({...options,reviewToken:review.reviewToken}),{code:'BACKUP_REVIEW_STALE'});
@@ -55,7 +55,7 @@ test('restored source corruption and changed trusted configuration invalidate pr
   await assert.rejects(module.inspectRestoreActivation(options),{code:'BACKUP_FILE_HASH_MISMATCH'});
   assert.equal(fs.existsSync(options.destination),false);
 });
-test('failed choices release the lease and remove only the unpublished copy',{skip:process.platform!=='win32'},async t=>{
+test('failed choices release the lease and remove only the unpublished copy',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),module=api(),before=tree(options.root),review=await module.inspectRestoreActivation(options);
   await assert.rejects(module.prepareRestoreActivation({...options,reviewToken:review.reviewToken,decisions:{unknown:'draft'}}),{code:'BACKUP_PENDING_CHOICE_INVALID'});
   await assert.rejects(module.prepareRestoreActivation({...options,reviewToken:review.reviewToken,applySettings:['unknown']}),{code:'BACKUP_SETTINGS_CHOICE_INVALID'});
@@ -70,12 +70,12 @@ test('failed choices release the lease and remove only the unpublished copy',{sk
   put(options.destination,'workspace/unreviewed.txt','unexpected');
   await assert.rejects(module.verifyPreparedRestore({root:options.destination,python}),{code:'BACKUP_PREPARED_CHANGED'});
 });
-test('preparation rejects overlapping source, restore, payload and target roots',{skip:process.platform!=='win32'},async t=>{
+test('preparation rejects overlapping source, restore, payload and target roots',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),module=api(),review=await module.inspectRestoreActivation(options);
   for(const base of [options.root,options.source,options.payload])await assert.rejects(module.prepareRestoreActivation({...options,destination:path.join(base,'child'),reviewToken:review.reviewToken}),{code:'BACKUP_OVERLAPPING_PATHS'});
   assert.equal(fs.existsSync(options.destination),false);
 });
-test('the new copy always has an activation guard before its review markers move',{skip:process.platform!=='win32'},async t=>{
+test('the new copy always has an activation guard before its review markers move',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),module=api(),review=await module.inspectRestoreActivation(options),rename=fs.renameSync;let observed=false;
   t.mock.method(fs,'renameSync',function(from,to){
     if(path.basename(from)==='backup-manifest.json'){
@@ -107,7 +107,7 @@ test('an unavailable drive is rejected promptly instead of hanging path validati
   assert.equal(result.error,undefined);assert.equal(result.status,0,result.stderr);
 });
 
-test('verified snapshot activation applies pending decisions only in its new copy',{skip:process.platform!=='win32'},async t=>{
+test('verified snapshot activation applies pending decisions only in its new copy',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const queue='.local/dsh-home/qx-wechat/qx-pending.json';
   const options=fixture(t,source=>put(source,queue,JSON.stringify({version:1,pending:[{id:'draft-me',items:[{text:'合成待办转为草稿'}]},{id:'cancel-me',items:[{text:'合成待办取消'}]}],active:{id:'hold-me',items:[{text:'合成已提交待核对'}]},history:[],failed:[]})));
   const before=tree(options.root),sourceBefore=tree(options.source),module=api(),review=await module.inspectRestoreActivation(options);
@@ -123,7 +123,7 @@ test('verified snapshot activation applies pending decisions only in its new cop
   assert.equal((await module.verifyPreparedRestore({root:options.destination,python})).id,prepared.id);
 });
 
-test('migration history is protected but old completion markers cannot skip fresh initialization',{skip:process.platform!=='win32'},async t=>{
+test('migration history is protected but old completion markers cannot skip fresh initialization',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const marker='.local/migrations/upload-privacy-v1.json',history='.local/migrations/prior/cordis.patch.yml';
   const options=fixture(t,source=>{
     put(source,marker,JSON.stringify({version:'upload-privacy-v1',completedAt:'old'}));
@@ -147,7 +147,7 @@ test('migration history is protected but old completion markers cannot skip fres
   assert.deepEqual(tree(archive),tree(path.join(options.root,'.local/migrations')));
 });
 
-test('an archive identifier collision refuses publication without replacing earlier history',{skip:process.platform!=='win32'},async t=>{
+test('an archive identifier collision refuses publication without replacing earlier history',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const collision=crypto.randomUUID(),options=fixture(t,source=>put(source,'.local/restore-original/'+collision+'/keep.txt','prior audit'));
   const module=api(),before=tree(options.root),review=await module.inspectRestoreActivation(options);
   t.mock.method(crypto,'randomUUID',()=>collision);
@@ -156,7 +156,7 @@ test('an archive identifier collision refuses publication without replacing earl
   assert.ok(!fs.readdirSync(options.temp).some(name=>name.startsWith('.qx-activation-')));
 });
 
-test('Feishu restored portable configuration stays disconnected at every insert depth',{skip:process.platform!=='win32'},async t=>{
+test('Feishu restored portable configuration stays disconnected at every insert depth',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const options=fixture(t),module=api();
   put(options.payload,'config/portable.json',JSON.stringify([{id:'qx-feishu',config:{stateDir:'@DATA@/.local/feishu',autoConnect:true}},{insert:[{insert:[{id:'qx-feishu',config:{workspace:'@DATA@/workspace',autoConnect:true}}]}]}]));
   const review=await module.inspectRestoreActivation(options);
@@ -167,7 +167,7 @@ test('Feishu restored portable configuration stays disconnected at every insert 
   assert.equal(profile[0].config.stateDir,options.destination.replaceAll('\\','/')+'/.local/feishu');
 });
 
-test('Feishu verified snapshot omits settings, preserves dedup and quarantines restored inbox',{skip:process.platform!=='win32'},async t=>{
+test('Feishu verified snapshot omits settings, preserves dedup and quarantines restored inbox',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
   const queue='.local/feishu/inbox.json',seen='.local/feishu/seen.json',settings='.local/feishu/settings.json';
   const options=fixture(t,source=>{
     put(source,settings,JSON.stringify({version:1,feishu:{appId:'synthetic-app',appSecret:'dpapi:synthetic-private-feishu'},owner:{openId:'synthetic-owner'},paused:false}));

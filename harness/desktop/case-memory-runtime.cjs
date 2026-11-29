@@ -1,3 +1,4 @@
+const {runtimePython}=require('./runtime-paths.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
@@ -19,12 +20,26 @@ const messages={
 function safeEnvironment(){
   const env={};
   for(const key of ['SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATH','PATHEXT','TEMP','TMP','LOCALAPPDATA','APPDATA','USERPROFILE','PROGRAMDATA'])if(process.env[key])env[key]=process.env[key];
-  return {...env,PYTHONIOENCODING:'utf-8',PYTHONUNBUFFERED:'1',PYTHON_DOTENV_DISABLED:'1',PYTHONNOUSERSITE:'1'};
+  if (process.platform === 'darwin') {
+    // Match the user's explicitly configured network route for first-run package/model downloads.
+    for (const key of ['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','http_proxy','https_proxy','all_proxy','no_proxy','TMPDIR']) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+  }
+  return {...env,PYTHONDONTWRITEBYTECODE:'1',PYTHONIOENCODING:'utf-8',PYTHONUNBUFFERED:'1',PYTHON_DOTENV_DISABLED:'1',PYTHONNOUSERSITE:'1'};
 }
 function buildServiceEnvironment({root,instance,secret,token,port,model}){
   const directory=path.resolve(root),identity=process.platform==='win32'?directory.toLowerCase():directory;
   const name=`qx-${instance.id}-${createHash('sha256').update(identity).digest('hex').slice(0,16)}`;
-  return {...safeEnvironment(),QX_MEMORY_SERVICE_TOKEN:token,QX_MEMORY_SERVICE_PORT:String(port),
+  const localModel=path.join(directory,'models','multilingual-e5-small');
+  // Byte lengths from the pinned multilingual-e5-small snapshot. Ignore half-copied offline folders.
+  const modelFiles={'onnx/model.onnx':470268510,'config.json':655,'sentencepiece.bpe.model':5069051,
+    'special_tokens_map.json':167,'tokenizer.json':17082730,'tokenizer_config.json':443};
+  const hasLocalModel=process.platform==='darwin'&&Object.entries(modelFiles).every(([file,size])=>{
+    const entry=fs.lstatSync(path.join(localModel,file),{throwIfNoEntry:false});
+    return entry?.isFile()&&entry.size===size;
+  });
+  return {...safeEnvironment(),...(process.platform==='darwin'?{HOME:path.join(root,'pg0')}:{}),QX_MEMORY_SERVICE_TOKEN:token,QX_MEMORY_SERVICE_PORT:String(port),
     QX_MEMORY_DATABASE_DIR:path.join(root,'database'),HF_HOME:path.join(root,'models'),HF_HUB_DISABLE_TELEMETRY:'1',HF_HUB_DISABLE_XET:'1',DO_NOT_TRACK:'1',TOKENIZERS_PARALLELISM:'false',OMP_NUM_THREADS:'2',LITELLM_LOCAL_MODEL_COST_MAP:'True',
     HINDSIGHT_API_HOST:'127.0.0.1',HINDSIGHT_API_PORT:String(port),HINDSIGHT_API_WORKERS:'1',
     HINDSIGHT_API_DATABASE_URL:`pg0://qx_memory:${instance.databasePassword}@${name}?listen_addresses=127.0.0.1&shared_buffers=128MB&work_mem=8MB`,
@@ -32,6 +47,7 @@ function buildServiceEnvironment({root,instance,secret,token,port,model}){
     HINDSIGHT_API_LLM_PROVIDER:'openai',HINDSIGHT_API_LLM_BASE_URL:'https://api.deepseek.com/v1',HINDSIGHT_API_LLM_MODEL:model,HINDSIGHT_API_LLM_API_KEY:secret,
     HINDSIGHT_API_LLM_STRICT_SCHEMA:'false',HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_JSON_MODE:'true',
     HINDSIGHT_API_EMBEDDINGS_PROVIDER:'onnx',HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID:'intfloat/multilingual-e5-small',
+    ...(hasLocalModel?{HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH:path.join(localModel,'onnx','model.onnx'),HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH:localModel}:{}),
     HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE:'4',HINDSIGHT_API_EMBEDDINGS_ONNX_DEVICE:'cpu',HINDSIGHT_API_RERANKER_PROVIDER:'rrf',
     HINDSIGHT_API_ENABLE_AUTO_CONSOLIDATION:'false',HINDSIGHT_API_ENABLE_OBSERVATIONS:'false',HINDSIGHT_API_MCP_ENABLED:'false',HINDSIGHT_API_SKIP_LLM_VERIFICATION:'true',
   };
@@ -133,7 +149,19 @@ async function createCaseMemoryRuntime({data,payload,python,secret='',model=proc
   if(!/^[a-f0-9-]{36}$/.test(instance.id)||!/^[a-f0-9]{64}$/.test(instance.databasePassword))throw Error('Invalid case-memory datastore identity');
   if(!/^[a-zA-Z0-9_.:/-]{1,100}$/.test(model))throw Error('Invalid case-memory model');
   const marker=path.join(root,'installed.json'),venv=path.join(root,'venv'),interpreter=path.join(venv,process.platform==='win32'?'Scripts/python.exe':'bin/python');
-  const isInstalled=()=>{try{return JSON.parse(fs.readFileSync(marker,'utf8')).version===VERSION&&fs.statSync(interpreter).isFile();}catch{return false;}};
+  const lockFiles = process.platform === 'darwin'
+    ? ['config/case-memory-macos-arm64.lock', 'packaging/macos/case-memory-macos-arm64.lock']
+    : ['config/case-memory-requirements.lock', 'packaging/case-memory-requirements.lock'];
+  const bundledLock = lockFiles.map(file => path.join(payload, file)).find(file => fs.existsSync(file));
+  const lockDigest = bundledLock && process.platform === 'darwin'
+    ? createHash('sha256').update(fs.readFileSync(bundledLock)).digest('hex') : null;
+  const isInstalled = () => {
+    try {
+      const installed = JSON.parse(fs.readFileSync(marker, 'utf8'));
+      return installed.version === VERSION && fs.statSync(interpreter).isFile() &&
+        (!lockDigest || installed.lockSha256 === lockDigest);
+    } catch { return false; }
+  };
   const controlToken=randomBytes(32).toString('hex'),engineToken=randomBytes(32).toString('hex');
   let phase=isInstalled()?'stopped':'not-installed',job=null,child=null,installer=null,enginePort=null,disposed=false,ownsLock=false,serviceStarted=false,stopPromise=null;
   const state=()=>({phase,message:messages[phase],engine:'hindsight',version:VERSION,databaseMode:'embedded-cache',model,instanceId:instance.id});
@@ -162,11 +190,10 @@ async function createCaseMemoryRuntime({data,payload,python,secret='',model=proc
   });}
   async function install(){
     setPhase('installing');
-    python=python||path.join(payload,'runtime/python/python.exe');
+    python=python||runtimePython(payload);
     if(!fs.existsSync(interpreter))await execute(python,['-m','venv',venv]);
     const requirements=path.join(root,'requirements.in'),report=path.join(root,'dependency-plan.json'),lock=path.join(root,'requirements.lock');
     fs.writeFileSync(requirements,REQUIREMENTS);
-    const bundledLock=[path.join(payload,'config/case-memory-requirements.lock'),path.join(payload,'packaging/case-memory-requirements.lock')].find(file=>fs.existsSync(file));
     if(bundledLock)fs.copyFileSync(bundledLock,lock);
     else{
       await execute(interpreter,['-m','pip','--isolated','install','--dry-run','--ignore-installed','--only-binary=:all:','--report',report,'-r',requirements]);
@@ -174,7 +201,7 @@ async function createCaseMemoryRuntime({data,payload,python,secret='',model=proc
     }
     await execute(interpreter,['-m','pip','--isolated','install','--no-deps','--require-hashes','--only-binary=:all:','-r',lock]);
     await execute(interpreter,['-c','import importlib.metadata as m; import onnxruntime,pg0; assert m.version("hindsight-api-slim")=="1.2.0"']);
-    atomicJson(marker,{version:VERSION,preparedAt:new Date().toISOString()});
+    atomicJson(marker,{version:VERSION,...(lockDigest?{lockSha256:lockDigest}:{}),preparedAt:new Date().toISOString()});
   }
   async function terminateOwned(current){
     if(current.exitCode!==null)return;

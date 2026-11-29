@@ -27,6 +27,7 @@ function protectedSecret(text, provider) {
 
 function createModelCredentialStore({ dataParent, safeStorage, platform = process.platform, provider = 'deepseek' }) {
   if (provider !== 'deepseek' && provider !== 'typesafe') throw new TypeError('CREDENTIAL_PROVIDER_INVALID');
+  const supportsStorage = platform === 'win32' || platform === 'darwin';
   const absolute = typeof dataParent === 'string' && path.isAbsolute(dataParent);
   const parts = absolute ? dataParent.slice(path.parse(dataParent).root.length).split(/[\\/]/).filter(Boolean) : [];
   const validParent = absolute && !/^[\\/]{2}/.test(dataParent) && parts.every(part =>
@@ -47,6 +48,9 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
   };
   async function available() {
     try {
+      if (platform === 'darwin') {
+        return safeStorage?.isEncryptionAvailable() === true;
+      }
       return platform === 'win32' && safeStorage &&
         typeof safeStorage.isAsyncEncryptionAvailable === 'function' &&
         typeof safeStorage.encryptStringAsync === 'function' &&
@@ -137,8 +141,10 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
     }
   }
   async function readProtected(consumer) {
-    if (platform !== 'win32') return unavailable();
-    inspectFile();
+    if (!supportsStorage) return unavailable();
+    const existing = inspectFile();
+    // On Mac even checking Keychain availability can prompt before setup is visible.
+    if (platform === 'darwin' && !existing) return { status: 'empty' };
     if (!await available()) return unavailable();
     const before = inspectFile();
     if (!before) return { status: 'empty' };
@@ -146,7 +152,9 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
     if (!bytes) return corrupt();
     let decrypted;
     try {
-      decrypted = await safeStorage.decryptStringAsync(bytes);
+      decrypted = platform === 'darwin'
+        ? { result: safeStorage.decryptString(bytes), shouldReEncrypt: false }
+        : await safeStorage.decryptStringAsync(bytes);
     } catch (error) {
       return error?.isTemporarilyUnavailable === true ? unavailable() : corrupt();
     }
@@ -164,7 +172,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
     withSecret: consumer => serial(() => typeof consumer === 'function' ? readProtected(consumer)
       : { status: 'invalid', code: 'CREDENTIAL_INPUT_INVALID' }),
     save: (secret) => serial(async () => {
-      if (platform !== 'win32') return unavailable();
+      if (!supportsStorage) return unavailable();
       if (!validSecret(secret) || (provider === 'deepseek' && protectedSecret(secret, provider) === null)) {
         return { status: 'invalid', code: 'CREDENTIAL_INPUT_INVALID' };
       }
@@ -174,7 +182,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
       let bytes;
       const plaintext = provider === 'deepseek' ? secret.trim()
         : JSON.stringify({ format: CREDENTIAL_FORMAT, provider, secret: secret.trim() });
-      try { bytes = await safeStorage.encryptStringAsync(plaintext); }
+      try { bytes = platform === 'darwin' ? safeStorage.encryptString(plaintext) : await safeStorage.encryptStringAsync(plaintext); }
       catch (error) { return error?.isTemporarilyUnavailable === true ? unavailable() : failed(); }
       unchanged(before);
       if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > MAX_CIPHERTEXT_BYTES) return failed();
@@ -182,7 +190,7 @@ function createModelCredentialStore({ dataParent, safeStorage, platform = proces
       return { status: 'saved' };
     }),
     remove: () => serial(async () => {
-      if (platform !== 'win32') return unavailable();
+      if (!supportsStorage) return unavailable();
       if (inspectFile()) fs.unlinkSync(file);
       return { status: 'empty' };
     }),

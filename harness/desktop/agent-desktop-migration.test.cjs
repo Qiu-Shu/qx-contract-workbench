@@ -32,3 +32,36 @@ test('older payload lacking optional desktop remains usable',t=>{
   assert.equal(migrateInstalledAgentDesktop({...f,portableConfig:[]}).status,'deferred');
   assert.equal(fs.readFileSync(f.patch,'utf8'),before);
 });
+
+test('Mac migrates only its packaged desktop executable and keeps overrides and opt-outs', {skip:process.platform!=='darwin'}, t=>{
+  const f=fixture(t);
+  const {migrateInstalledLazyTools}=require('./installed-migrations.cjs');
+  const payload=path.join(f.data,'payload');
+  const plugin=path.join(payload,'plugins/lazy-mcp/index.mjs');
+  const native=path.join(payload,'tools/agent-desktop/1.2.0/agent-desktop');
+  fs.mkdirSync(path.dirname(plugin),{recursive:true});
+  fs.writeFileSync(plugin,'');
+  const desired={id:'qx-agent-desktop',name:plugin,disabled:false,config:{
+    transport:'stdio',serverName:'agent_desktop',command:native,args:['mcp'],
+  }};
+  const options={...f,payload,portableConfig:[{insert:[desired]}]};
+  for(const [disabled,command,args,pluginName,expected] of [
+    [false,native+'.exe',['mcp'],plugin,native],
+    [true,native+'.exe',['mcp'],plugin,native],
+    [false,path.join(f.data,'my-tools/agent-desktop.exe'),['mcp'],plugin,path.join(f.data,'my-tools/agent-desktop.exe')],
+    [false,native+'.exe',['other'],plugin,native+'.exe'],
+    [false,native+'.exe',['mcp'],'my-custom-plugin',native+'.exe'],
+  ]){
+    const entry={...desired,name:pluginName,config:{...desired.config,command,args}};
+    const profile=[{insert:[entry]},{id:entry.id,disabled}];
+    const before=JSON.stringify(profile);
+    fs.writeFileSync(f.patch,before);
+    const result=migrateInstalledLazyTools(options);
+    const actual=JSON.parse(fs.readFileSync(f.patch));
+    assert.equal(actual[0].insert[0].config.command,expected);
+    assert.equal(actual[1].disabled,disabled);
+    if(command===expected)assert.equal(fs.readFileSync(f.patch,'utf8'),before);
+    else assert.equal(fs.readFileSync(path.join(result.backupDirectory,'cordis.patch.yml'),'utf8'),before);
+    assert.equal(migrateInstalledLazyTools(options).status,'unchanged');
+  }
+});

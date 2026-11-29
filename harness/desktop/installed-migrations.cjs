@@ -156,6 +156,15 @@ function migrateInstalledLazyTools({data,payload,portableConfig,yaml}){
     if(!desired||canonical(desired.name)!==canonical(plugin)||!same.length)continue;
     const cfg=Object.assign({},...same.map(n=>n.config||{}));
     const selected=same.filter(n=>n.name).at(-1);
+    if(process.platform==='darwin'&&id==='qx-agent-desktop'&&
+      (selected?.name===plugin||selected?.name==='@deepseek-ai/dsh-mcp-client')&&
+      cfg.transport==='stdio'&&cfg.serverName==='agent_desktop'&&isDeepStrictEqual(cfg.args,['mcp'])){
+      const native=path.join(payload,'tools/agent-desktop/1.2.0/agent-desktop');
+      if(desired.config.command===native&&cfg.command===native+'.exe'){
+        for(const node of same)if(node.config?.command===cfg.command)node.config.command=native;
+        cfg.command=native;changed=true;
+      }
+    }
     if(selected?.name!=='@deepseek-ai/dsh-mcp-client'||cfg.transport!=='stdio'||cfg.serverName!==desired.config?.serverName||
       canonical(cfg.command)!==canonical(desired.config.command)||!isDeepStrictEqual((cfg.args||[]).map(canonical),(desired.config.args||[]).map(canonical)))continue;
     if(!/^[a-zA-Z0-9_-]+$/.test(cfg.serverName)||!fs.existsSync(path.join(payload,'plugins/lazy-mcp/catalogs',cfg.serverName+'.json')))continue;

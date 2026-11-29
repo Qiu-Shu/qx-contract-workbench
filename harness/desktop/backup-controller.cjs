@@ -1,3 +1,4 @@
+const {runtimePython}=require('./runtime-paths.cjs');
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const locations=require('./data-location.cjs'),runtime=require('./backup-runtime.cjs');
 function fail(code){throw Object.assign(Error(code),{code});}
@@ -10,7 +11,7 @@ function createBackupController(options){
   inspect:request=>activation().inspectRestoreActivation(request),prepare:request=>activation().prepareRestoreActivation(request),
   initialize:target=>require('./installed-runtime.cjs').initializePreparedRestore(payload,target),
   select:target=>locations.selectDataLocation(anchor,target),rollback:()=>options.selectionError&&!recoverySelection()?.previousData?locations.returnToOriginalData(anchor):locations.rollbackDataLocation(anchor),
-  prepareEngine:()=>runtime.prepareEngine({anchor,payload}),engineReady:()=>runtime.engineReady(anchor),...options};
+  prepareEngine:()=>runtime.prepareEngine({anchor,payload}),engineReady:()=>runtime.engineReady(anchor,payload),...options};
  let maintenance=Boolean(options.selectionError),stopped=false,busy=false,review=null,prepared=null,error=options.selectionError?'资料目录暂不可用，请进入维护后撤回原目录。':'',message='',lastResult=null;
  const selected={};
  const kinds=new Set(['backupParent','bundle','restoreParent','reviewRoot','activationParent']);
@@ -18,7 +19,7 @@ function createBackupController(options){
  async function state(){return {data,previousData:previous(),maintenance,stopped,busy,engineReady:invoke.engineReady(),selected:{...selected},review,prepared,credentialStatus:await options.credentialStatus(),error,message,lastResult};}
  const target=kind=>{if(!selected[kind])fail('BACKUP_PATH_REQUIRED');const parent=locations.normalized(selected[kind]);if(!fs.statSync(parent).isDirectory())fail('BACKUP_INVALID_PATH');return parent;};
  const newFolder=(kind,name)=>path.join(target(kind),name+'-'+new Date().toISOString().slice(0,10)+'-'+randomUUID().slice(0,8));
- const configuration=()=>({data,python:path.join(payload,'runtime/python/python.exe'),restic:runtime.enginePath(anchor),pgTools:runtime.findPgTools(data,payload)});
+ const configuration=()=>({data,python:runtimePython(payload),restic:runtime.enginePath(anchor,payload),pgTools:runtime.findPgTools(data,payload)});
  async function perform(operation){
   if(busy)return {ok:false};busy=true;error='';message='';
   try{await operation();return {ok:true};}

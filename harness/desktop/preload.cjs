@@ -108,7 +108,8 @@ if(process.isMainFrame&&(location.origin===expectedOrigin||location.href===unava
   }
 }
 if(process.isMainFrame&&location.origin===expectedOrigin){
-  contextBridge.exposeInMainWorld('__QX_UPDATES__',{
+  contextBridge.exposeInMainWorld('__QX_DESKTOP_PLATFORM__',process.platform);
+  if(process.platform==='win32')contextBridge.exposeInMainWorld('__QX_UPDATES__',{
     read:()=>ipcRenderer.invoke('qx:update-state'),
     act:action=>['check','download','cancel','install'].includes(action)?ipcRenderer.invoke('qx:update-action',action):Promise.resolve(null),
     subscribe:listener=>{

@@ -14,7 +14,8 @@ async function main(){
   assert.equal(fs.existsSync(data),false,'Use an empty, isolated data profile');
   const reserved=net.createServer();await new Promise(resolve=>reserved.listen(0,'127.0.0.1',resolve));const port=reserved.address().port;await new Promise(resolve=>reserved.close(resolve));
   const env={...process.env,QX_INSTALL_DATA:data};delete env.DEEPSEEK_API_KEY;delete env.QX_PAYLOAD_ROOT;delete env.ELECTRON_RUN_AS_NODE;
-  const child=spawn(path.join(candidate,'QunxingWorkbench.exe'),['--remote-debugging-port='+port],{env,windowsHide:true,stdio:'ignore'});
+  const executable=process.platform==='darwin'?path.join(candidate,'Contents/MacOS/Electron'):path.join(candidate,'QunxingWorkbench.exe');
+  const child=spawn(executable,['--remote-debugging-port='+port],{env,windowsHide:true,stdio:'ignore'});
   let socket;
   try{
     let page;for(let attempt=0;attempt<150;attempt++){try{page=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(item=>item.type==='page'&&item.url.endsWith('/setup.html'));if(page)break;}catch{}await delay(200);}

@@ -1,3 +1,4 @@
+import {homedir} from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {opendir,realpath,stat,mkdtemp,copyFile,rm} from 'node:fs/promises';
@@ -7,6 +8,7 @@ import {workspaceFile} from './qx-owner.js';
 
 const run=promisify(execFile);
 export async function desktopDirectories(){
+  if(process.platform==='darwin')return [join(homedir(),'Desktop')];
   if(process.platform!=='win32')throw Error('桌面文件回传目前支持 Windows');
   // Known folders follow OneDrive/redirection/localized desktops; no hard-coded user path.
   const script="[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); ConvertTo-Json -Compress -InputObject @([Environment]::GetFolderPath('DesktopDirectory'),[Environment]::GetFolderPath('CommonDesktopDirectory'))";
@@ -16,7 +18,7 @@ export async function desktopDirectories(){
   return [...new Set(directories.filter(Boolean))];
 }
 function inside(base,target){const r=relative(base,target);return r!== '..'&&!r.startsWith(`..${sep}`)&&!isAbsolute(r);}
-const shortcut=file=>['.lnk','.url'].includes(extname(file).toLowerCase());
+const shortcut=file=>['.lnk','.url','.webloc'].includes(extname(file).toLowerCase());
 
 export function createDesktopFileAccess({workspace,getDirectories=desktopDirectories}){
   async function roots(){
