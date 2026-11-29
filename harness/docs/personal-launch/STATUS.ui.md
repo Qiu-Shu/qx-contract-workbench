@@ -1,6 +1,33 @@
 # U · Harness 前端与依据栏
 
-**ACK M-20261128-01/r2 · RELEASED**。M 已接收三批产品改动。U 已结束验收，释放产品文件写入权及自己的运行占用。律师审核按本轮指示跳过。正式安装仍为 0.2.20。
+## 本机法规条款定位 · 11 月 29 日
+
+**RELEASED · M-20261130-law-local/r1。** M 已接收并在本地提交六项改动 `a0c29b34d3ca0182c2ca022ddf9e79998ab2bbe2`，已将三个运行文件部署到 0.2.22 的两处原插件目录。U 已释放六项源码的占用。日常入口仍为桌面「庭序 律师 AI」，指向 `C:\ai师兄平台\QunxingWorkbench.exe`。本次仅更新本机。
+
+M 从原快捷方式重开日常资料，实际后台返回本次 JS 和 CSS。停机更新前后 2,924 个文件和 1 个链接指纹一致，重开后两份既有会话的原内容逐字节保留。[日常启动](../../../.local/installed-law-20261130/daily-start.json) · [资料保留](../../../.local/installed-law-20261130/profile-history.json) · [安装记录](../../../.local/installed-law-20261130/deployment.json)
+
+另从同一快捷方式以独立合成资料启动安装版。点击同一回答的两处引用，分别定位到《中华人民共和国合成资料查阅条例》第七条第一款和第二款。第二款显示三句原文，唯一高亮的是“承办人应当记录查阅时间。”，打开原网页再返回仍定位同款同句。合成窗口和后台已退出。U 已核对该安装版回执，截图与记录保留供 M 复核。[安装版点击实测](../../../.local/installed-law-20261130/installed-click.json) · [高亮截图](../../../.local/installed-law-20261130/installed-citation.png) · [原网页截图](../../../.local/installed-law-20261130/installed-original.png)
+
+**已接收清单。** 工作区 `C:\律师项目\AI-Shixiong-personal-launch`，分支 `codex/personal-launch`，起点 `e2f9b0bf9d272d340c9b395c7ed56f2221cc4d37`。本次复用当时的 `sessionId/turn/seq/callId`、读取快照和完整 KB 引用。点击位置、法规、条款和原句的对应关系在阅读时计算。P 无新增公共字段需求。下列指纹对应 M 已接收的文件。
+
+| 冻结文件（仓库相对路径） | 工作区文件 SHA-256 |
+| --- | --- |
+| `harness/DESIGN.md` | `29424da4e5d71d6a23999a3dd961794a0968ffa63c2b3055aeed6328c551dcbe` |
+| `harness/desktop/integration/evidence-client.js` | `41848a2c45ddd20b30da035dafe8511c212bf073b0b0ab0cb6f0265875b9d53b` |
+| `harness/desktop/integration/evidence-client.test.mjs` | `fbe8ec397e36957ba8ca53feb720a301bd6ea6835a8ab818e7ffa8ea89f0518f` |
+| `harness/desktop/integration/evidence-model.js` | `01a30942c5e445919659584faa0e4a8e1083cf684004fba2a28d1baf6a818d5e` |
+| `harness/desktop/integration/evidence-model.test.mjs` | `d48b1b481d417a83043405b09fa0daaf2b1ac3645b606145a4f19ce5db67b875` |
+| `harness/desktop/integration/evidence.css` | `0608f44d7824194a50dd10d167588bc27efb86a116b7c7cd35a891f28fd228bb` |
+
+在仓库根目录运行 `node --test harness/desktop/integration/evidence-model.test.mjs harness/desktop/integration/evidence-client.test.mjs`，改前 50/50，冻结版 61/61。开发应用入口为 `harness/desktop/main.cjs`，原生验收使用既有 Electron 与本机载荷。`node harness/.local/law-provision-qa/verify.cjs final` 可复测合成会话。9 个场景通过，含同一网址两款、仅能确定条、重复句、仅摘要、晚读快照、键盘打开原网页和窄屏回跳。1267×691 与 787×659 内容区域回答无遮挡，720×720 的渲染视口按宿主全屏阅读。零付费模型调用。实际服务脚本 SHA-256 `cffbdbe60dd911c5b17c787f91607b567cdb15004de10ead84522a9ecd67dae6`。[原生结果](../../.local/law-provision-qa/final.json) · [已装版对照](../../.local/law-provision-qa/baseline.json) · [桌面](../../.local/law-provision-qa/desktop.png) · [深色窄屏](../../.local/law-provision-qa/narrow.png)
+
+**全量回归。** 从 `harness/` 执行 `node scripts/test-suite.cjs offline`，使用仓库已有 QA Node、Python、pytest 与 Scrapling 环境。改前 Node 885 通过、4 失败、19 跳过。集成运行 Node 898 通过、1 失败、19 跳过。Python 两轮均为 630 通过、6 跳过，另有 63 个子测试通过。冻结后按同一入口 `plan('offline').node` 复跑全部 186 个 Node 文件，含最后一项多版本点击用例，共 919 项，898 通过、2 失败、19 跳过。其一为基线已有的 Promptfoo 链接依赖探测超时，按 `node --test --test-name-pattern Promptfoo evals/quality-baseline/network.test.cjs` 复跑为 3 通过、1 超时。另一项为微信扩展测试临时端口 `127.0.0.1:24830` 被占用，原命令 `node --test plugins/wechat/test/extension.test.mjs` 单独复跑，内部 15/15 通过。此前两个个人平台启动超时及另一项 Promptfoo 超时均通过冻结版复测。本轮未执行完整打包、安装升级或付费模型验收。[基线](../../.local/law-provision-qa/BASE.log) · [离线套件](../../.local/law-provision-qa/offline.log) · [冻结版 Node](../../.local/law-provision-qa/node-frozen.log) · [依据专项](../../.local/law-provision-qa/focused.log) · [Promptfoo 单测](../../.local/law-provision-qa/promptfoo-recheck.log) · [微信单测](../../.local/law-provision-qa/wechat-recheck.log)
+
+**本轮资源。** 本次启动的 QA Electron 与后台均以退出码 0 结束，宿主确认已停止。已清理 5 个调试或重复会话文件及 1 个指向共享依赖的目录链接。剩余 `harness/.local/law-provision-qa/profile/` 为本次合成测试目录，约 79.4 MB，U 已释放占用。自动审批拦截了对此目录的递归删除，留 M 统一处理。复现脚本、截图、验收 JSON 与回归日志供下游使用。
+
+## 上轮交接记录
+
+**ACK M-20261128-01/r2 · RELEASED**。M 已接收三批产品改动。U 已结束该阶段验收，释放产品文件写入权及自己的运行占用。当时跳过了律师审核，交接时本机正式安装为 0.2.20。
 
 **工作区** `C:\律师项目\AI-Shixiong-personal-launch`，分支 `codex/personal-launch`，起点 `48586eb1ab443fd9c235f0079458760af436d1c3`。**COORD_ROOT** 为 `C:\律师项目\AI-Shixiong-personal-launch\harness\docs\personal-launch`。本 checkout 的 Git 写入均由 M 执行。U 当前拟改文件为零。
 
