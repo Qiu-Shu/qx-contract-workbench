@@ -1,0 +1,23 @@
+# 可重建依赖
+.venv/
+.pw-browsers/
+__pycache__/
+*.pyc
+*.whl
+node_modules/
+
+# 运行产物 / 隐私（绝不入库）
+data/
+browser_data/
+*.log
+*.bak-*
+.!*
+
+# 打包产物
+build-stage/
+*.zip
+*.app/
+*.dmg
+
+# 系统
+.DS_Store
