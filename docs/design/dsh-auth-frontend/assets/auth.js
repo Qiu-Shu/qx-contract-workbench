@@ -1,7 +1,7 @@
 /* ===========================================================
-   OA 认证演示 - 交互逻辑
-   纯前端模拟：账号存在 localStorage，验证码固定值
-   对接真实后端时，只需替换 DB.* 里的几个函数为 fetch 调用
+   法律工作 Agent · 登录 / 注册 / 找回密码
+   纯前端演示：账号存在 localStorage，验证码为固定值
+   对接真实 DSH 服务只改 DSH 对象里的方法，页面不用动
    =========================================================== */
 
 (function () {
@@ -12,7 +12,7 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
-  const DEMO_CODE = '8888';        // 短信验证码
+  const DEMO_CODE = '8888';        // 登录 / 注册验证码
   const DEMO_OTP = '888888';       // 找回密码分格验证码
   const QR_TTL = 90;               // 二维码有效期（秒）
 
@@ -30,15 +30,33 @@
     }
   };
 
-  const DB_KEY = 'oa_demo_users';
-  const SESSION_KEY = 'oa_demo_session';
+  const DB_KEY = 'legal_agent_users';
+  const SESSION_KEY = 'legal_agent_session';
 
   const SEED = [
-    { account: 'admin', name: '张管理', phone: '13800138000', dept: '信息中心', pwd: '123456', role: '系统管理员' },
-    { account: 'lawyer01', name: '李律师', phone: '13900139000', dept: '诉讼一部', pwd: '123456', role: '普通用户' }
+    {
+      account: 'admin@dsh.local', email: 'admin@dsh.local', phone: '13800138000',
+      name: '张管理', dept: '工作区管理员', pwd: '123456', role: '系统管理员'
+    },
+    {
+      account: 'lawyer01@dsh.local', email: 'lawyer01@dsh.local', phone: '13900139000',
+      name: '李律师', dept: '诉讼一部', pwd: '123456', role: '普通用户'
+    }
   ];
 
-  /* ---------------- 数据层（替换这里即接后端） ---------------- */
+  const isEmail = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v).trim());
+  const isPhone = v => /^1[3-9]\d{9}$/.test(String(v).trim());
+  const isAccount = v => isEmail(v) || isPhone(v);
+
+  const maskAccount = v => {
+    const s = String(v).trim();
+    if (isEmail(s)) {
+      return s.replace(/^(.)(.*)(@.*)$/, (m, a, b, c) => a + '*'.repeat(Math.min(b.length, 4)) + c);
+    }
+    return s.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2');
+  };
+
+  /* ---------------- 数据层（接后端时连同 DSH 一起替换） ---------------- */
 
   const DB = {
     users() {
@@ -50,30 +68,75 @@
       try { return JSON.parse(raw); } catch (e) { return SEED.slice(); }
     },
     save(users) { store.set(DB_KEY, JSON.stringify(users)); },
+
     byAccount(val) {
       const v = String(val).trim().toLowerCase();
       return DB.users().find(u =>
-        u.account.toLowerCase() === v || u.phone === v
+        String(u.account || '').toLowerCase() === v ||
+        String(u.email || '').toLowerCase() === v ||
+        u.phone === v
       ) || null;
     },
     byPhone(phone) {
-      return DB.users().find(u => u.phone === phone) || null;
+      return DB.users().find(u => u.phone === String(phone).trim()) || null;
     },
+    byEmail(email) {
+      const v = String(email).trim().toLowerCase();
+      return DB.users().find(u => String(u.email || '').toLowerCase() === v) || null;
+    },
+
     login(account, pwd) {
       const u = DB.byAccount(account);
-      if (!u) return { ok: false, msg: '工号或手机号不存在，请确认后重试' };
-      if (u.pwd !== pwd) return { ok: false, msg: '密码不正确，请重新输入（连续 5 次错误将锁定 15 分钟）' };
+      if (!u) return { ok: false, msg: '该邮箱或手机号尚未开通工作区，请检查后重试' };
+      if (u.pwd !== pwd) return { ok: false, msg: '密码不正确，请重新输入（连续 5 次错误将暂时锁定）' };
       return { ok: true, user: u };
     },
+
     session() {
       const raw = store.get(SESSION_KEY);
       if (!raw) return null;
       try { return JSON.parse(raw); } catch (e) { return null; }
     },
     setSession(u) {
-      store.set(SESSION_KEY, JSON.stringify({ account: u.account, name: u.name, dept: u.dept, role: u.role, at: Date.now() }));
+      store.set(SESSION_KEY, JSON.stringify({
+        account: u.account, name: u.name, dept: u.dept, role: u.role, at: Date.now()
+      }));
     },
     clearSession() { store.del(SESSION_KEY); }
+  };
+
+  /* ===========================================================
+     DSH 对接层：接后端只改这一块
+     =========================================================== */
+
+  const DSH = {
+    baseUrl: '',
+    // 登录成功后跳转的真实 DSH 地址；留空则进本地演示工作区
+    // 例：'https://dsh.your-domain.com'
+    entryUrl: '',
+
+    async login(account, password) {
+      return DB.login(account, password);
+    },
+    session() { return DB.session(); },
+    setSession(user) { DB.setSession(user); },
+    clearSession() { DB.clearSession(); },
+    byAccount(val) { return DB.byAccount(val); },
+    byPhone(phone) { return DB.byPhone(phone); },
+    byEmail(email) { return DB.byEmail(email); },
+    users() { return DB.users(); },
+    save(users) { DB.save(users); },
+
+    // 登录成功后的落点：填了 entryUrl 就跳真实 DSH，否则回本地演示工作区
+    buildEntryUrl(user) {
+      if (this.entryUrl) return this.entryUrl;
+      return 'dashboard.html?u=' + encodeURIComponent(user.account);
+    },
+
+    async sendMessage(payload) {
+      // TODO: POST `${DSH.baseUrl}/chat`，把 payload.message / workspaceId 传过去
+      return { ok: false, msg: '尚未接入 DSH 后端' };
+    }
   };
 
   /* ---------------- 提示条 ---------------- */
@@ -195,7 +258,7 @@
 
   function markError(input, isErr) {
     if (!input) return;
-    const wrap = input.closest('.control');
+    const wrap = input.closest && input.closest('.control');
     if (wrap) wrap.classList.toggle('is-error', !!isErr);
   }
 
@@ -220,8 +283,6 @@
     ctx.fillRect(0, 0, size, size);
     ctx.fillStyle = '#101b2b';
 
-    const rnd = () => Math.random() > 0.52;
-
     for (let y = 0; y < cells; y++) {
       for (let x = 0; x < cells; x++) {
         const inFinder =
@@ -229,11 +290,10 @@
           (x > cells - 9 && y < 8) ||
           (x < 8 && y > cells - 9);
         if (inFinder) continue;
-        if (rnd()) ctx.fillRect(x * cell, y * cell, cell, cell);
+        if (Math.random() > 0.52) ctx.fillRect(x * cell, y * cell, cell, cell);
       }
     }
 
-    // 三个定位角
     const finder = (ox, oy) => {
       ctx.fillStyle = '#101b2b';
       ctx.fillRect(ox * cell, oy * cell, 7 * cell, 7 * cell);
@@ -246,7 +306,6 @@
     finder(cells - 7, 0);
     finder(0, cells - 7);
 
-    // 中心 logo 留白
     ctx.fillStyle = '#fff';
     ctx.fillRect(size / 2 - 14, size / 2 - 14, 28, 28);
     ctx.fillStyle = '#16528c';
@@ -295,6 +354,12 @@
     bindReveal($('#toggle-pwd'), pwdInput);
     [accInput, pwdInput, capInput].forEach(clearOnInput);
 
+    function failAcc(msg, input) {
+      notice(accNotice, 'error', msg);
+      markError(input, true);
+      if (input && input.focus) input.focus();
+    }
+
     if (accForm) {
       accForm.addEventListener('submit', e => {
         e.preventDefault();
@@ -304,62 +369,56 @@
         const pwd = pwdInput.value;
         const cap = capInput.value.trim();
 
-        if (!acc) return fail('请输入工号或手机号', accInput);
-        if (!pwd) return fail('请输入登录密码', pwdInput);
-        if (pwd.length < 6) return fail('密码长度不足 6 位', pwdInput);
-        if (!cap) return fail('请输入图形验证码', capInput);
+        if (!acc) return failAcc('请输入邮箱或手机号', accInput);
+        if (!isAccount(acc)) return failAcc('请输入正确的邮箱或 11 位手机号', accInput);
+        if (!pwd) return failAcc('请输入登录密码', pwdInput);
+        if (pwd.length < 6) return failAcc('密码长度不足 6 位', pwdInput);
+        if (!cap) return failAcc('请输入图形验证码', capInput);
         if (!captchaOK(capInput)) {
           newCaptcha(capImg);
           capInput.value = '';
-          return fail('图形验证码不正确，已刷新，请重新输入', capInput);
+          return failAcc('图形验证码不正确，已刷新，请重新输入', capInput);
         }
 
         const r = DB.login(acc, pwd);
         if (!r.ok) {
           newCaptcha(capImg);
           capInput.value = '';
-          return fail(r.msg, pwdInput);
+          return failAcc(r.msg, pwdInput);
         }
 
         loading(accBtn, true, '登录中');
-        DB.setSession(r.user);
-        setTimeout(() => {
-          location.href = 'dashboard.html?u=' + encodeURIComponent(r.user.account);
-        }, 620);
-
-        function fail(msg, input) {
-          notice(accNotice, 'error', msg);
-          markError(input, true);
-          input.focus();
-        }
+        DSH.setSession(r.user);
+        setTimeout(() => { location.href = DSH.buildEntryUrl(r.user); }, 620);
       });
     }
 
-    /* --- 短信验证码登录 --- */
+    /* --- 验证码登录 --- */
     const smsForm = $('#form-sms');
-    const smsPhone = $('#sms-phone');
+    const smsAccount = $('#sms-account');
     const smsCode = $('#sms-code');
     const smsBtn = $('#btn-sms');
     const sendBtn = $('#btn-send-code');
     const smsNotice = $('#notice-sms');
 
-    [smsPhone, smsCode].forEach(clearOnInput);
+    [smsAccount, smsCode].forEach(clearOnInput);
 
     if (sendBtn) {
       sendBtn.addEventListener('click', () => {
         hideNotice(smsNotice);
-        const p = smsPhone.value.trim();
-        if (!/^1[3-9]\d{9}$/.test(p)) {
-          markError(smsPhone, true);
-          return notice(smsNotice, 'error', '请输入正确的 11 位手机号');
+        const v = smsAccount.value.trim();
+        if (!isAccount(v)) {
+          markError(smsAccount, true);
+          return notice(smsNotice, 'error', '请输入正确的邮箱或 11 位手机号');
         }
-        const u = DB.byPhone(p);
+        const u = DSH.byAccount(v);
         if (!u) {
-          markError(smsPhone, true);
-          return notice(smsNotice, 'error', '该手机号尚未绑定 OA 账号，请联系管理员');
+          markError(smsAccount, true);
+          return notice(smsNotice, 'error', '该账号尚未开通工作区，请先申请开通');
         }
         countdown(sendBtn, 60, '获取验证码');
-        notice(smsNotice, 'info', '验证码已发送至 ' + p.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2') + '，演示环境固定为 <b>' + DEMO_CODE + '</b>');
+        notice(smsNotice, 'info',
+          '验证码已发送至 ' + maskAccount(v) + '，演示环境固定为 <b>' + DEMO_CODE + '</b>');
         smsCode.focus();
       });
     }
@@ -368,33 +427,31 @@
       smsForm.addEventListener('submit', e => {
         e.preventDefault();
         hideNotice(smsNotice);
-        const p = smsPhone.value.trim();
+        const v = smsAccount.value.trim();
         const c = smsCode.value.trim();
 
-        if (!/^1[3-9]\d{9}$/.test(p)) {
-          markError(smsPhone, true);
-          return notice(smsNotice, 'error', '请输入正确的 11 位手机号');
+        if (!isAccount(v)) {
+          markError(smsAccount, true);
+          return notice(smsNotice, 'error', '请输入正确的邮箱或 11 位手机号');
         }
         if (c.length !== 4) {
           markError(smsCode, true);
-          return notice(smsNotice, 'error', '请输入 4 位短信验证码');
+          return notice(smsNotice, 'error', '请输入 4 位验证码');
         }
         if (c !== DEMO_CODE) {
           markError(smsCode, true);
           return notice(smsNotice, 'error', '验证码不正确或已过期，请重新获取');
         }
 
-        const u = DB.byPhone(p);
+        const u = DSH.byAccount(v);
         if (!u) {
-          markError(smsPhone, true);
-          return notice(smsNotice, 'error', '该手机号尚未绑定 OA 账号，请联系管理员');
+          markError(smsAccount, true);
+          return notice(smsNotice, 'error', '该账号尚未开通工作区，请先申请开通');
         }
 
         loading(smsBtn, true, '登录中');
-        DB.setSession(u);
-        setTimeout(() => {
-          location.href = 'dashboard.html?u=' + encodeURIComponent(u.account);
-        }, 620);
+        DSH.setSession(u);
+        setTimeout(() => { location.href = DSH.buildEntryUrl(u); }, 620);
       });
     }
 
@@ -427,14 +484,12 @@
 
     const refresh = $('#btn-qr-refresh');
     if (refresh) refresh.addEventListener('click', startQr);
+    const reload = $('#btn-qr-reload');
+    if (reload) reload.addEventListener('click', startQr);
 
-    const maskBtn = $('#btn-qr-reload');
-    if (maskBtn) maskBtn.addEventListener('click', startQr);
-
-    // 默认展示账号登录，扫码面板按需初始化
     if (panes.qr) panes.qr.hidden = true;
 
-    /* --- 顶部提示：重置成功 / 未登录 --- */
+    /* --- 顶部提示 --- */
     const flash = $('#notice-flash');
     const q = new URLSearchParams(location.search);
     if (flash) {
@@ -445,13 +500,13 @@
           pwdInput.focus();
         }
       } else if (q.get('logout') === '1') {
-        notice(flash, 'info', '您已安全退出登录。');
+        notice(flash, 'info', '你已退出登录。');
       } else if (q.get('need') === '1') {
-        notice(flash, 'info', '请先登录后再访问工作台。');
+        notice(flash, 'info', '请先登录后再进入工作区。');
       }
     }
 
-    /* --- 演示参数：index.html?tab=sms|qr 直接切到指定登录方式 --- */
+    /* --- 演示参数：index.html?tab=sms|qr --- */
     const wantTab = q.get('tab');
     if (wantTab) {
       const t = tabs.find(x => x.dataset.tab === wantTab);
@@ -471,7 +526,7 @@
     const panels = { 1: $('#step-1'), 2: $('#step-2'), 3: $('#step-3') };
     const donePanel = $('#step-done');
 
-    let target = null;   // 正在重置的账号
+    let target = null;
 
     function go(n) {
       steps.forEach(s => {
@@ -484,68 +539,66 @@
     }
 
     function done() {
-      steps.forEach(s => s.classList.add('is-done'));
-      steps.forEach(s => s.classList.remove('is-active'));
+      steps.forEach(s => { s.classList.add('is-done'); s.classList.remove('is-active'); });
       Object.keys(panels).forEach(k => { panels[k].hidden = true; });
       if (donePanel) donePanel.hidden = false;
     }
 
     /* --- 第一步：验证身份 --- */
-    const phoneInput = $('#fp-phone');
+    const idInput = $('#fp-account');
     const s1Notice = $('#notice-step1');
     const s1Btn = $('#btn-step1');
 
-    // 身份验证方式切换
     $$('input[name="verify-way"]', root).forEach(r => {
       r.addEventListener('change', () => {
-        const byMail = r.value === 'mail' && r.checked;
+        if (!r.checked) return;
+        const byMail = r.value === 'mail';
         const label = $('#fp-identity-label');
-        const input = $('#fp-phone');
-        if (label) label.textContent = byMail ? '企业邮箱' : '手机号';
-        if (input) {
-          input.value = '';
-          input.placeholder = byMail ? 'name@firm.com' : '请输入登录时绑定的手机号';
-          input.type = byMail ? 'email' : 'tel';
-          input.maxLength = byMail ? 60 : 11;
-          input.inputMode = byMail ? 'email' : 'numeric';
+        if (label) label.textContent = byMail ? '邮箱' : '手机号';
+        if (idInput) {
+          idInput.value = '';
+          idInput.placeholder = byMail ? '请输入注册时绑定的邮箱' : '请输入注册时绑定的手机号';
+          idInput.type = byMail ? 'email' : 'tel';
+          idInput.maxLength = byMail ? 60 : 11;
+          idInput.inputMode = byMail ? 'email' : 'numeric';
         }
         hideNotice(s1Notice);
       });
     });
 
-    if (phoneInput) clearOnInput(phoneInput);
+    if (idInput) clearOnInput(idInput);
 
     if (s1Btn) {
       s1Btn.addEventListener('click', () => {
         hideNotice(s1Notice);
         const way = ($('input[name="verify-way"]:checked', root) || {}).value || 'phone';
-        const v = phoneInput.value.trim();
+        const v = idInput.value.trim();
 
         if (way === 'phone') {
-          if (!/^1[3-9]\d{9}$/.test(v)) {
-            markError(phoneInput, true);
+          if (!isPhone(v)) {
+            markError(idInput, true);
             return notice(s1Notice, 'error', '请输入正确的 11 位手机号');
           }
           const u = DB.byPhone(v);
           if (!u) {
-            markError(phoneInput, true);
-            return notice(s1Notice, 'error', '该手机号未开通 OA 账号，请检查或联系管理员');
+            markError(idInput, true);
+            return notice(s1Notice, 'error', '该手机号未绑定工作区账号，请检查或联系管理员');
           }
           target = u;
         } else {
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) {
-            markError(phoneInput, true);
-            return notice(s1Notice, 'error', '请输入正确的企业邮箱地址');
+          if (!isEmail(v)) {
+            markError(idInput, true);
+            return notice(s1Notice, 'error', '请输入正确的邮箱地址');
           }
-          // 演示环境：邮箱不校验存在性，统一进入下一步
-          target = { account: v.split('@')[0], phone: '' };
+          const u = DB.byEmail(v);
+          if (!u) {
+            markError(idInput, true);
+            return notice(s1Notice, 'error', '该邮箱未绑定工作区账号，请检查或联系管理员');
+          }
+          target = u;
         }
 
-        const masked = way === 'phone'
-          ? v.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2')
-          : v.replace(/^(.)(.*)(@.*)$/, (m, a, b, c) => a + '*'.repeat(Math.min(b.length, 4)) + c);
-
-        $('#fp-target').textContent = masked;
+        $('#fp-target').textContent = maskAccount(v);
         go(2);
         startOtpCountdown();
         const first = $('.otp input', root);
@@ -576,7 +629,7 @@
       });
     });
 
-    function otpValue() { return otpInputs.map(i => i.value).join(''); }
+    const otpValue = () => otpInputs.map(i => i.value).join('');
 
     let otpTimer = null;
     const resend = $('#btn-otp-resend');
@@ -610,7 +663,6 @@
       });
     }
 
-    // 返回上一步
     $$('[data-back]', root).forEach(b => {
       b.addEventListener('click', () => go(Number(b.dataset.back)));
     });
@@ -649,26 +701,27 @@
 
         loading(s3Btn, true, '提交中');
         setTimeout(() => {
-          const users = DB.users();
+          const users = DSH.users();
           const hit = users.find(u =>
+            (target.account && String(u.account).toLowerCase() === String(target.account).toLowerCase()) ||
             (target.phone && u.phone === target.phone) ||
-            u.account.toLowerCase() === String(target.account).toLowerCase()
+            (target.email && String(u.email || '').toLowerCase() === String(target.email).toLowerCase())
           );
           if (hit) {
             hit.pwd = p1;
-            DB.save(users);
+            DSH.save(users);
           }
           loading(s3Btn, false);
           done();
           const back = $('#btn-back-login');
           if (back) {
-            back.href = 'index.html?reset=ok&u=' + encodeURIComponent((hit && hit.account) || target.account || '');
+            back.href = 'index.html?reset=ok&u=' + encodeURIComponent((hit && hit.account) || '');
           }
         }, 560);
       });
     }
 
-    /* --- 演示参数：forgot-password.html?step=2|3 直接跳到指定步骤 --- */
+    /* --- 演示参数：forgot-password.html?step=2|3 --- */
     const wantStep = Number(new URLSearchParams(location.search).get('step'));
     if (wantStep === 2 || wantStep === 3) {
       go(wantStep);
@@ -677,7 +730,7 @@
   }
 
   /* ===========================================================
-     页面：开通账号（注册）
+     页面：申请开通
      =========================================================== */
 
   function initRegister() {
@@ -685,22 +738,17 @@
     if (!form) return;
 
     const f = {
-      account: $('#reg-account'),
       name: $('#reg-name'),
-      phone: $('#reg-phone'),
-      dept: $('#reg-dept'),
+      account: $('#reg-account'),
+      code: $('#reg-code'),
       pwd: $('#reg-password'),
-      pwd2: $('#reg-confirm'),
-      cap: $('#reg-captcha')
+      pwd2: $('#reg-confirm')
     };
     const agree = $('#reg-agree');
-
-    const capImg = $('#reg-captcha-img');
+    const sendBtn = $('#reg-send-code');
     const noticeEl = $('#notice-register');
     const btn = $('#btn-register');
 
-    newCaptcha(capImg);
-    if (capImg) capImg.addEventListener('click', () => newCaptcha(capImg));
     bindStrength(f.pwd, $('#reg-strength'));
     bindReveal($('#reg-toggle-pwd'), f.pwd);
     Object.keys(f).forEach(k => clearOnInput(f[k]));
@@ -708,7 +756,23 @@
     function fail(msg, input) {
       notice(noticeEl, 'error', msg);
       markError(input, true);
-      input.focus();
+      if (input && input.focus) input.focus();
+    }
+
+    if (sendBtn) {
+      sendBtn.addEventListener('click', () => {
+        hideNotice(noticeEl);
+        const v = f.account.value.trim();
+        if (!isAccount(v)) {
+          return fail('请输入正确的邮箱或 11 位手机号', f.account);
+        }
+        if (DSH.byAccount(v)) {
+          return fail('该账号已开通，请直接登录或使用找回密码', f.account);
+        }
+        countdown(sendBtn, 60, '获取验证码');
+        notice(noticeEl, 'info', '验证码已发送至 ' + maskAccount(v) + '，演示环境固定为 <b>' + DEMO_CODE + '</b>');
+        f.code.focus();
+      });
     }
 
     if (btn) {
@@ -716,52 +780,44 @@
         e.preventDefault();
         hideNotice(noticeEl);
 
-        const account = f.account.value.trim();
         const name = f.name.value.trim();
-        const phone = f.phone.value.trim();
-        const dept = f.dept.value;
+        const account = f.account.value.trim();
+        const code = f.code.value.trim();
         const pwd = f.pwd.value;
         const pwd2 = f.pwd2.value;
-        const cap = f.cap.value.trim();
 
-        if (!/^[a-zA-Z0-9._-]{3,20}$/.test(account)) {
-          return fail('工号需为 3–20 位字母、数字或 . _ -', f.account);
-        }
         if (name.length < 2) return fail('请输入真实姓名', f.name);
-        if (!/^1[3-9]\d{9}$/.test(phone)) return fail('请输入正确的 11 位手机号', f.phone);
-        if (!dept) return fail('请选择所属部门', f.dept);
+        if (!isAccount(account)) return fail('请输入正确的邮箱或 11 位手机号', f.account);
+        if (DSH.byAccount(account)) return fail('该账号已开通，请直接登录或使用找回密码', f.account);
+        if (code.length !== 4) return fail('请输入 4 位验证码', f.code);
+        if (code !== DEMO_CODE) return fail('验证码不正确，请重新获取（演示环境固定为 ' + DEMO_CODE + '）', f.code);
         if (pwd.length < 8) return fail('密码至少 8 位', f.pwd);
         if (!/[A-Za-z]/.test(pwd) || !/\d/.test(pwd)) return fail('密码需同时包含字母和数字', f.pwd);
         if (pwd !== pwd2) return fail('两次输入的密码不一致', f.pwd2);
-        if (!captchaOK(f.cap)) {
-          newCaptcha(capImg);
-          f.cap.value = '';
-          return fail('图形验证码不正确，已刷新', f.cap);
-        }
-        if (agree && !agree.checked) {
-          return fail('请先阅读并同意《信息系统使用与保密承诺》', agree);
-        }
-
-        const users = DB.users();
-        if (users.some(u => u.account.toLowerCase() === account.toLowerCase())) {
-          return fail('该工号已存在，请直接登录或联系管理员', f.account);
-        }
-        if (users.some(u => u.phone === phone)) {
-          return fail('该手机号已绑定其他账号', f.phone);
-        }
+        if (agree && !agree.checked) return fail('请先阅读并同意《服务条款与保密承诺》', agree);
 
         loading(btn, true, '提交中');
         setTimeout(() => {
-          users.push({ account, name, phone, dept, pwd, role: '普通用户', pending: true });
-          DB.save(users);
+          const users = DSH.users();
+          users.push({
+            account: account,
+            email: isEmail(account) ? account : '',
+            phone: isPhone(account) ? account : '',
+            name: name,
+            dept: '待分配',
+            pwd: pwd,
+            role: '普通用户',
+            pending: true
+          });
+          DSH.save(users);
           loading(btn, false);
 
           const box = $('#register-done');
           if (box) {
             form.hidden = true;
-            $('.head', box).hidden = false;
             box.hidden = false;
-            $('#done-account').textContent = account;
+            const acc = $('#done-account');
+            if (acc) acc.textContent = account;
           } else {
             notice(noticeEl, 'success', '申请已提交，待管理员审批后即可登录。');
           }
@@ -771,7 +827,7 @@
   }
 
   /* ===========================================================
-     页面：工作台（登录守卫）
+     页面：工作区（登录守卫 + DSH 对话）
      =========================================================== */
 
   function initDashboard() {
@@ -779,16 +835,16 @@
     if (!app) return;
 
     const q = new URLSearchParams(location.search);
-    let s = DB.session();
+    let s = DSH.session();
 
     // 存储被禁用时用 URL 参数兜底
     if (!s) {
       const u = q.get('u');
       if (u) {
-        const user = DB.byAccount(u);
+        const user = DSH.byAccount(u);
         if (user) {
           s = { account: user.account, name: user.name, dept: user.dept, role: user.role };
-          DB.setSession(user);
+          DSH.setSession(user);
         }
       }
     }
@@ -809,7 +865,7 @@
     const out = $('#btn-logout');
     if (out) {
       out.addEventListener('click', () => {
-        DB.clearSession();
+        DSH.clearSession();
         location.href = 'index.html?logout=1';
       });
     }
@@ -826,6 +882,49 @@
       };
       tick();
       setInterval(tick, 30000);
+    }
+
+    // 工作区输入框：统一走 DSH.sendMessage，后续接后端只改 DSH 对接层
+    const form = $('#dsh-form');
+    const input = $('#dsh-input');
+    const messages = $('#dsh-messages');
+
+    const appendMsg = (who, text) => {
+      if (!messages) return;
+      messages.hidden = false;
+      const box = document.createElement('div');
+      box.className = 'dsh-msg dsh-msg--' + who;
+      box.textContent = text;
+      messages.appendChild(box);
+      messages.scrollTop = messages.scrollHeight;
+    };
+
+    if (form) {
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const text = input ? input.value.trim() : '';
+        if (!text) return;
+        if (input) input.value = '';
+        appendMsg('user', text);
+
+        try {
+          const res = await DSH.sendMessage({ message: text, workspaceId: 'default' });
+          appendMsg('agent', res && res.ok && res.reply
+            ? res.reply
+            : '已收到。这条消息会交给内置的 DSH 服务处理，后端接口接上后这里就是它的回复。');
+        } catch (err) {
+          appendMsg('agent', 'DSH 服务暂时连不上，请稍后重试。');
+        }
+      });
+    }
+
+    const newBtn = $('#dsh-new');
+    if (newBtn && messages) {
+      newBtn.addEventListener('click', () => {
+        messages.innerHTML = '';
+        messages.hidden = true;
+        if (input) { input.value = ''; input.focus(); }
+      });
     }
   }
 

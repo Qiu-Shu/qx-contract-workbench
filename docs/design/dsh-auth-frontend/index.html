@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 · OA 协同办公平台</title>
+<title>登录 · 法律工作 Agent</title>
 <link rel="stylesheet" href="assets/app.css">
 </head>
 <body data-page="login">
@@ -13,27 +13,27 @@
   <!-- ============ 左侧品牌区 ============ -->
   <aside class="brand">
     <div class="brand__top">
-      <div class="brand__mark">OA</div>
+      <div class="brand__mark">法</div>
     </div>
   </aside>
 
   <!-- ============ 右侧表单区 ============ -->
   <main class="panel">
     <div class="panel__topbar">
-      <a href="#">帮助中心</a>
+      <a href="#">使用帮助</a>
       <a href="#">简体中文</a>
     </div>
 
     <div class="panel__inner">
 
       <div class="brand-mini">
-        <div class="brand__mark">OA</div>
-        <strong>协同办公平台</strong>
+        <div class="brand__mark">法</div>
+        <strong>法律工作 Agent</strong>
       </div>
 
       <div class="head">
-        <h1>欢迎回来</h1>
-        <p>请使用工号或手机号登录，首次登录请先开通账号</p>
+        <h1>登录工作区</h1>
+        <p>用绑定的邮箱或手机号进入你的工作区</p>
       </div>
 
       <div id="notice-flash" class="notice" hidden></div>
@@ -41,7 +41,7 @@
       <!-- 登录方式切换 -->
       <div class="tabs" role="tablist" aria-label="登录方式">
         <button class="tab is-active" role="tab" aria-selected="true" data-tab="account">账号密码</button>
-        <button class="tab" role="tab" aria-selected="false" data-tab="sms">短信验证码</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="sms">验证码登录</button>
         <button class="tab" role="tab" aria-selected="false" data-tab="qr">扫码登录</button>
       </div>
 
@@ -53,11 +53,11 @@
 
           <form id="form-account" novalidate>
             <div class="field">
-              <label for="acc-account">工号 / 手机号</label>
+              <label for="acc-account">邮箱 / 手机号</label>
               <div class="control">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.7 3.9-5.6 7.5-5.6s6.7 1.9 7.5 5.6"/></svg>
                 <input id="acc-account" name="account" type="text" autocomplete="username"
-                       placeholder="请输入工号或手机号" spellcheck="false">
+                       placeholder="请输入绑定的邮箱或手机号" spellcheck="false">
               </div>
             </div>
 
@@ -87,7 +87,7 @@
             <div class="row-between">
               <label class="check">
                 <input type="checkbox" id="remember" checked>
-                <span>记住登录状态</span>
+                <span>保持登录状态</span>
               </label>
               <a class="link-soft" href="forgot-password.html">忘记密码？</a>
             </div>
@@ -96,24 +96,24 @@
           </form>
         </section>
 
-        <!-- ---------- 短信验证码 ---------- -->
+        <!-- ---------- 验证码登录 ---------- -->
         <section id="pane-sms" role="tabpanel" hidden>
           <div id="notice-sms" class="notice" hidden></div>
 
           <form id="form-sms" novalidate>
             <div class="field">
-              <label for="sms-phone">手机号</label>
+              <label for="sms-account">邮箱 / 手机号</label>
               <div class="control">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
-                <input id="sms-phone" name="phone" type="tel" inputmode="numeric" maxlength="11"
-                       placeholder="请输入绑定 OA 账号的手机号" spellcheck="false">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6.5h16v11H4z"/><path d="M4 7l8 6 8-6"/></svg>
+                <input id="sms-account" name="account" type="text" maxlength="60"
+                       placeholder="请输入绑定的邮箱或手机号" spellcheck="false">
               </div>
             </div>
 
             <div class="field">
-              <label for="sms-code">短信验证码</label>
+              <label for="sms-code">验证码</label>
               <div class="control">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6.5h16v11H4z"/><path d="M4 7l8 6 8-6"/></svg>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M8.5 12l2.4 2.4 4.6-4.8"/></svg>
                 <input id="sms-code" name="code" type="text" inputmode="numeric" maxlength="4"
                        placeholder="4 位验证码" autocomplete="one-time-code">
                 <button class="code-btn" type="button" id="btn-send-code">获取验证码</button>
@@ -121,7 +121,7 @@
             </div>
 
             <div class="row-between">
-              <span class="hint mt-0">未绑定手机号，请联系管理员变更</span>
+              <span class="hint mt-0">验证码 10 分钟内有效</span>
             </div>
 
             <button class="btn btn--primary" type="submit" id="btn-sms">登 录</button>
@@ -140,8 +140,8 @@
                 </div>
               </div>
             </div>
-            <p class="qr-title">使用企业微信扫一扫</p>
-            <p class="qr-sub">扫码后请在手机端确认登录</p>
+            <p class="qr-title">使用手机端扫码</p>
+            <p class="qr-sub">扫码后请在手机上确认登录</p>
             <div class="qr-foot">
               <span id="qr-status">90 秒后失效</span>
               <span>·</span>
@@ -164,14 +164,14 @@
           钉钉
         </button>
         <button type="button">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 2"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 2"/></svg>
           统一认证
         </button>
       </div>
 
       <div class="demo-tip">
-        <div><b>演示账号</b>　admin / 123456　　　lawyer01 / 123456</div>
-        <div><b>验&nbsp;证&nbsp;码</b>　短信 8888　　　找回密码 888888</div>
+        <div><b>演示账号</b>　admin@dsh.local / 13800138000</div>
+        <div><b>密&nbsp;&nbsp;&nbsp;&nbsp;码</b>　123456　　<b>验证码</b>　8888</div>
       </div>
 
       <p class="panel__foot">

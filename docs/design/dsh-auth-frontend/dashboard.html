@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>法律工作 Agent · 工作区</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-page="dashboard">
+
+<div class="dsh-app" id="app">
+
+  <!-- ============ 左侧工作区导航 ============ -->
+  <aside class="dsh-side">
+    <div class="dsh-logo">
+      <span class="dsh-mark">法</span>
+      <span class="dsh-logo-name">法律工作 Agent</span>
+      <span class="dsh-badge">WORKSPACE</span>
+    </div>
+
+    <button class="dsh-new" type="button" id="dsh-new">＋ 新会话</button>
+
+    <nav class="dsh-nav">
+      <div class="dsh-nav-item">插件</div>
+      <div class="dsh-nav-item">自动化任务</div>
+      <div class="dsh-nav-item">更多</div>
+
+      <div class="dsh-section-title">工作区</div>
+      <div class="dsh-workspace is-active">默认工作区</div>
+      <div class="dsh-workspace">新会话</div>
+    </nav>
+
+    <div class="dsh-side-foot">
+      <div class="dsh-notice">
+        <b>工作区已就绪</b>
+        <span>模型由服务端内置，无需自行配置</span>
+      </div>
+      <div class="dsh-user">
+        <div class="dsh-avatar" id="user-avatar"></div>
+        <div class="dsh-user-meta">
+          <strong id="user-name">—</strong>
+          <span id="user-dept">—</span>
+        </div>
+        <button class="dsh-logout" type="button" id="btn-logout" title="退出登录">↗</button>
+      </div>
+      <span id="user-role" hidden></span>
+      <span id="welcome" hidden></span>
+      <span id="clock" hidden></span>
+    </div>
+  </aside>
+
+  <!-- ============ 主对话区 ============ -->
+  <main class="dsh-main">
+    <header class="dsh-top">
+      <span>默认工作区</span>
+      <button type="button" title="更多">⋯</button>
+    </header>
+
+    <section class="dsh-stage">
+      <div class="dsh-hero">
+        <div class="dsh-hero-mark">法</div>
+        <h1>探索未至之境 <span class="dsh-badge">法律版</span></h1>
+      </div>
+
+      <div class="dsh-context">
+        <span>默认工作区</span>
+        <span class="dsh-arrow">⌄</span>
+        <span>标准模式</span>
+        <span class="dsh-arrow">⌄</span>
+      </div>
+
+      <form class="dsh-composer" id="dsh-form">
+        <textarea id="dsh-input" rows="2" placeholder="描述你想要构建的内容，/ 调用指令，@ 文件与对话"></textarea>
+        <div class="dsh-composer-foot">
+          <button class="dsh-chip dsh-chip--icon" type="button" title="添加">＋</button>
+          <button class="dsh-chip" type="button">工作区内修改 <span>⌄</span></button>
+          <span class="dsh-model">内置模型 · 标准模式</span>
+          <button class="dsh-send" type="submit" title="发送">↑</button>
+        </div>
+      </form>
+
+      <div class="dsh-messages" id="dsh-messages" hidden></div>
+    </section>
+  </main>
+
+</div>
+
+<script src="assets/auth.js"></script>
+</body>
+</html>
