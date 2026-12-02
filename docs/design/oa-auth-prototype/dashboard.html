@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作台 · OA 协同办公平台</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-page="dashboard">
+
+<div class="app" id="app">
+
+  <!-- ============ 侧边导航 ============ -->
+  <nav class="side">
+    <div class="side__brand">
+      <div class="brand__mark">OA</div>
+      <span>协同办公平台</span>
+    </div>
+
+    <a class="nav-item is-active" href="#">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+      <span>工作台</span>
+    </a>
+    <a class="nav-item" href="#">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4.5h14v15H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>
+      <span>待办审批</span>
+      <i class="badge">3</i>
+    </a>
+    <a class="nav-item" href="#">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5A2.5 2.5 0 016.5 5H10l2 2.5h5.5A2.5 2.5 0 0120 10v7a2 2 0 01-2 2H6a2 2 0 01-2-2z"/></svg>
+      <span>文档中心</span>
+    </a>
+    <a class="nav-item" href="#">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M3.5 10.5h17"/></svg>
+      <span>日程会议</span>
+    </a>
+
+    <div class="side__group">管理</div>
+
+    <a class="nav-item" href="#">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.7-3.2 3.1-4.8 5.5-4.8s4.8 1.6 5.5 4.8"/><path d="M16 11.5a3 3 0 100-6"/><path d="M17 19c-.3-2-1-3.4-2-4.2"/></svg>
+      <span>通讯录</span>
+    </a>
+    <a class="nav-item" href="#">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.6 1.6 0 00-2.7 1.1v.2a2 2 0 11-4 0v-.1a1.6 1.6 0 00-2.8-1.1l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.6 1.6 0 003.4 15z"/></svg>
+      <span>系统设置</span>
+    </a>
+  </nav>
+
+  <!-- ============ 主区 ============ -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar__search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+        <input type="text" placeholder="搜索文档、合同、审批单…">
+      </div>
+
+      <div class="topbar__right">
+        <span id="clock" style="font-size:12px;color:var(--muted)"></span>
+        <div class="avatar" id="user-avatar">管理</div>
+        <div class="user-meta">
+          <strong id="user-name">—</strong>
+          <span><b id="user-dept">—</b> · <b id="user-role">—</b></span>
+        </div>
+        <button class="btn btn--ghost" type="button" id="btn-logout" style="width:auto;height:32px;padding:0 12px;font-size:12.5px">退出登录</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <h1 class="page-title" id="welcome">欢迎回来</h1>
+      <p class="page-sub">今天有 3 项待办、2 场会议待确认，1 份合同已进入用印环节。</p>
+
+      <div class="grid">
+        <div class="stat">
+          <div class="stat__label">待我审批</div>
+          <div class="stat__value">3 <small>项</small></div>
+          <div class="stat__foot">其中 <b>1 项</b> 已超时未处理</div>
+        </div>
+        <div class="stat">
+          <div class="stat__label">今日会议</div>
+          <div class="stat__value">2 <small>场</small></div>
+          <div class="stat__foot">下一场 <b>14:30</b> · 三号会议室</div>
+        </div>
+        <div class="stat">
+          <div class="stat__label">在办案件</div>
+          <div class="stat__value">17 <small>件</small></div>
+          <div class="stat__foot">本周新增 <b>2 件</b></div>
+        </div>
+        <div class="stat">
+          <div class="stat__label">未读通知</div>
+          <div class="stat__value">6 <small>条</small></div>
+          <div class="stat__foot">含 <b>1 条</b> 安全提醒</div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-card__head">
+          待办事项
+          <span>按截止时间排序</span>
+        </div>
+        <ul class="list">
+          <li><i class="dot dot--warn"></i>《技术服务合同》用印申请，需合伙人复核<time>今天 12:00 前</time></li>
+          <li><i class="dot"></i>（2026）鄂 0192 民初 16917 号 · 证据目录确认<time>今天 18:00 前</time></li>
+          <li><i class="dot"></i>新员工账号开通申请 · 行政人事部 王倩<time>明天 10:00 前</time></li>
+        </ul>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-card__head">
+          系统公告
+          <span>信息中心</span>
+        </div>
+        <ul class="list">
+          <li><i class="dot dot--ok"></i>OA 平台已支持企业微信扫码登录，可在登录页切换<time>2026-11-28</time></li>
+          <li><i class="dot dot--ok"></i>密码策略调整：密码有效期由 180 天缩短为 90 天<time>2026-11-20</time></li>
+          <li><i class="dot dot--ok"></i>关于规范外发文件水印的通知<time>2026-11-12</time></li>
+        </ul>
+      </div>
+    </main>
+
+  </div>
+</div>
+
+<script src="assets/auth.js"></script>
+</body>
+</html>

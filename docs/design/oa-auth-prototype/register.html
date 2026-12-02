@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>申请开通 · OA 协同办公平台</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-page="register">
+
+<div class="auth-shell">
+
+  <!-- ============ 左侧品牌区 ============ -->
+  <aside class="brand">
+    <div class="brand__top">
+      <div class="brand__mark">OA</div>
+    </div>
+  </aside>
+
+  <!-- ============ 右侧表单区 ============ -->
+  <main class="panel">
+    <div class="panel__topbar">
+      <a href="index.html">返回登录</a>
+    </div>
+
+    <div class="panel__inner">
+
+      <div class="brand-mini">
+        <div class="brand__mark">OA</div>
+        <strong>协同办公平台</strong>
+      </div>
+
+      <div class="head">
+        <h1>申请开通账号</h1>
+        <p>请填写真实信息，提交后由管理员审批</p>
+      </div>
+
+      <div id="notice-register" class="notice" hidden></div>
+
+      <form id="form-register" novalidate>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="field" style="margin-bottom:0">
+            <label for="reg-account">工号</label>
+            <div class="control">
+              <input id="reg-account" type="text" placeholder="如 A1024" spellcheck="false">
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="reg-name">姓名</label>
+            <div class="control">
+              <input id="reg-name" type="text" placeholder="真实姓名">
+            </div>
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:16px">
+          <label for="reg-phone">手机号</label>
+          <div class="control">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+            <input id="reg-phone" type="tel" inputmode="numeric" maxlength="11" placeholder="用于接收审批结果与找回密码" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-dept">所属部门</label>
+          <div class="control">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V7.5L12 4l8 3.5V20"/><path d="M9.5 20v-5h5v5"/></svg>
+            <select id="reg-dept">
+              <option value="">请选择部门</option>
+              <option>诉讼一部</option>
+              <option>诉讼二部</option>
+              <option>非诉与合规部</option>
+              <option>公司与并购部</option>
+              <option>知识产权部</option>
+              <option>行政人事部</option>
+              <option>财务部</option>
+              <option>信息中心</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-password">登录密码</label>
+          <div class="control">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.8a4 4 0 018 0v2.7"/></svg>
+            <input id="reg-password" type="password" autocomplete="new-password" placeholder="至少 8 位，含字母和数字">
+            <button class="control__btn" type="button" id="reg-toggle-pwd" aria-label="显示密码">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12s3.6-6 9-6 9 6 9 6-3.6 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/></svg>
+            </button>
+          </div>
+          <div class="strength" id="reg-strength" data-level="0">
+            <div class="strength__bars"><i></i><i></i><i></i><i></i></div>
+            <div class="strength__text"><span>建议混合大小写与符号</span><span></span></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-confirm">确认密码</label>
+          <div class="control">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.8a4 4 0 018 0v2.7"/><path d="M9.5 15.3l1.7 1.7 3.3-3.4"/></svg>
+            <input id="reg-confirm" type="password" autocomplete="new-password" placeholder="请再次输入密码">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-captcha">图形验证码</label>
+          <div class="control">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M7 15.5h4M7 9h2"/></svg>
+            <input id="reg-captcha" type="text" maxlength="4" placeholder="不区分大小写" spellcheck="false">
+            <div class="control__split"></div>
+            <div class="captcha-img" id="reg-captcha-img" title="看不清？点击刷新">----</div>
+          </div>
+        </div>
+
+        <label class="check" style="margin:6px 0 18px;align-items:flex-start;line-height:1.6">
+          <input type="checkbox" id="reg-agree" checked>
+          <span>我已阅读并同意<a href="#" onclick="return false">《信息系统使用与保密承诺》</a></span>
+        </label>
+
+        <button class="btn btn--primary" type="button" id="btn-register">提交申请</button>
+      </form>
+
+      <!-- 提交成功 -->
+      <div id="register-done" hidden>
+        <div class="done">
+          <div class="done__icon">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+          </div>
+          <div class="head" style="margin-bottom:14px">
+            <h2 style="font-size:19px;margin:0 0 6px">申请已提交</h2>
+          </div>
+          <p>
+            工号 <b id="done-account">—</b> 的开通申请已进入审批流程。<br>
+            审批结果将以短信通知，预计 1 个工作日内完成。
+          </p>
+          <a class="btn btn--primary" href="index.html" style="text-decoration:none">返回登录</a>
+        </div>
+      </div>
+
+      <p class="panel__foot">
+        已有账号？<a href="index.html">直接登录</a>
+      </p>
+
+    </div>
+  </main>
+
+</div>
+
+<script src="assets/auth.js"></script>
+</body>
+</html>
