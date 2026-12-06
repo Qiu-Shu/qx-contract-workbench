@@ -40,6 +40,39 @@ def test_redacts_identifiers_names_organizations_addresses_without_changing_date
     assert (tmp_path / 'vault' / manifest['mapping_file']).is_file()
 
 
+def test_declared_repository_is_masked_in_references_but_dependencies_survive(tmp_path):
+    text = ('- **项目仓库：** `Example-Lab/fictional-kit`。\n'
+            '见 https://example.org/example-lab/Fictional-Kit/blob/main/demo.py 。\n'
+            '第三方参考：https://example.org/Other-Lab/fictional-kit 与 '
+            'https://example.org/Example-Lab/fictional-kit-docs 。\n'
+            '依赖仓库：`public-org/tool`。')
+    source = tmp_path / 'plan.md'
+    source.write_text(text, encoding='utf-8', newline='\n')
+    for mode in ('standard', 'deep'):
+        result = privacy.prepare_upload(str(source), str(tmp_path / 'vault'), privacy_mode=mode, review=True)
+        preview = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+        assert {item['original'] for item in preview['replacements']} == {
+            'Example-Lab/fictional-kit', 'example-lab/Fictional-Kit'}
+        safe = preview['safe_text']
+        assert result['replacement_count'] == 2
+        for item in preview['replacements']:
+            assert safe.count(item['token']) == 1
+            safe = safe.replace(item['token'], item['original'])
+        assert safe == text
+
+
+def test_repository_examples_and_reference_sections_do_not_declare_ownership(tmp_path):
+    examples = ('例如：\n````md\n仓库：`public-org/demo`\n```\n仓库：`public-org/another`\n````\n'
+                '## 参考依赖\n### 解析库\n仓库：`public-org/parser`。\n')
+    text = examples + '## 当前项目\n仓库：`Private-Lab/fictional-kit`。'
+    _, safe = prepare(tmp_path, text, context_id='fixture')
+    assert safe.startswith(examples)
+    assert 'Private-Lab/fictional-kit' not in safe
+    result, safe = prepare(tmp_path, 'https://example.org/private-lab/FICTIONAL-KIT.git', context_id='fixture')
+    assert result['replacement_count'] == 1
+    assert 'FICTIONAL-KIT' not in safe and safe.endswith('】.git')
+
+
 def test_longest_custom_phrase_wins_and_replacements_never_cascade(tmp_path):
     result, safe = prepare(tmp_path, '甲公司与甲公司法务👩‍⚖️；甲公司法务👩‍⚖️审查。',
                            custom_terms=['甲公司', '甲公司法务👩‍⚖️'])

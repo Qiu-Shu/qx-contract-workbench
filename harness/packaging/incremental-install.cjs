@@ -49,7 +49,12 @@ function validatePlan(value){
     if(!item||typeof item!=='object')fail('UPDATE_PLAN');
     const name=relativeName(item.path),key=name.toLowerCase();
     if(names.has(key)||(item.oldSha256!==null&&!HASH.test(item.oldSha256))||(item.newSha256!==null&&!HASH.test(item.newSha256))||item.oldSha256===item.newSha256)fail('UPDATE_PLAN');
-    names.add(key);return {path:name,oldSha256:item.oldSha256,newSha256:item.newSha256};
+    const change={path:name,oldSha256:item.oldSha256,newSha256:item.newSha256};
+    if(item.omitPatchInput!==undefined){
+      if(item.omitPatchInput!==true||!item.oldSha256||name===MARKER)fail('UPDATE_PLAN');
+      change.omitPatchInput=true;
+    }
+    names.add(key);return change;
   }).sort((a,b)=>(a.path===MARKER?1:0)-(b.path===MARKER?1:0)||a.path.localeCompare(b.path,'en'));
   for(const item of changes){let parent=path.posix.dirname(item.path);while(parent!=='.'){if(names.has(parent.toLowerCase()))fail('UPDATE_PLAN','File/directory type changes require a full repair installer');parent=path.posix.dirname(parent);}}
   const marker=changes.find(c=>c.path===MARKER);
@@ -210,7 +215,7 @@ async function applyUpdate({installDir,planFile,patchFile,hpatchz,onProgress=()=
     try{
       const work=path.join(tx,'work'),patched=path.join(tx,'patched'),backup=path.join(tx,'backup');fs.mkdirSync(work);fs.mkdirSync(backup);
       onProgress({phase:'preparing',changedFiles:plan.changes.length});
-      for(const item of plan.changes)if(item.oldSha256!==null){const target=checkedPath(work,item.path);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(checkedPath(root,item.path),target);}
+      for(const item of plan.changes)if(item.oldSha256!==null&&!item.omitPatchInput){const target=checkedPath(work,item.path);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(checkedPath(root,item.path),target);}
       await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(patchFile),pid=>{journal.nativePid=pid;writeJournal(tx,journal);});
       journal.nativePid=null;writeJournal(tx,journal);verifyWork(patched,plan);
       verifyFiles(root,plan,'oldSha256');journal.phase='applying';writeJournal(tx,journal);

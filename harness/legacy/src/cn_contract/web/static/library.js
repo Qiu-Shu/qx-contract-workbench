@@ -21,7 +21,7 @@
   function coverage(data) {
     const c = data.coverage || {};
     $('coverage').textContent = data.state === 'not_ready' ? '索引尚未就绪，收录范围暂不可用。' :
-      `当前可检索：${(c.case_csv || 0).toLocaleString()} 条案例 · ${(c.law_markdown || 0).toLocaleString()} 份法规版本`;
+      `当前可检索：${(c.case_csv || 0).toLocaleString()} 条裁判文书 · ${(c.precedent_json || 0).toLocaleString()} 份公开案例 · ${(c.law_markdown || 0).toLocaleString()} 份法规版本`;
   }
   function clearOriginal() {
     originalEpoch += 1;
@@ -103,7 +103,8 @@
       title.addEventListener('click', () => showOriginal(hit, article));
       heading.append(title);
       const fields = hit.fields;
-      const meta = hit.kind === 'case_csv' ? [fields.case_no, fields.court, fields.decision_date] :
+      const meta = hit.kind === 'precedent_json' ? [fields.collection === 'guiding_cases' ? '指导性案例' : '公报案例', fields.case_no, fields.court] :
+        hit.kind === 'case_csv' ? [fields.case_no, fields.court, fields.decision_date] :
         [fields.region_candidate, fields.filename_date_candidate ? `${fields.filename_date_candidate}（文件名日期）` : null];
       article.append(heading, node('p', meta.filter(Boolean).join(' · ') || '来源字段待补核', 'result-meta'),
         node('span', `待核验${hit.body_status === 'catalog_only' ? ' · 仅目录' : ''}`, 'status-label'), node('p', hit.snippet));

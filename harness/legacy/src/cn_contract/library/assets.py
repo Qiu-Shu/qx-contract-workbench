@@ -43,9 +43,10 @@ def register_source(root: Path, path: Path, batch_id: str, kind: str) -> Library
 def _register_source_in_transaction(root: Path, path: Path, batch_id: str, kind: str, db) -> LibrarySource:
     path = checked_path(path)
     validate_locations(root, path)
-    if kind not in ('case_csv', 'law_markdown') or not isinstance(batch_id, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', batch_id):
+    extensions = {'case_csv': '.csv', 'law_markdown': '.md', 'law_json': '.json', 'precedent_json': '.json'}
+    if kind not in extensions or not isinstance(batch_id, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', batch_id):
         raise ValueError('SOURCE_KIND_OR_BATCH_INVALID')
-    if not path.is_file() or path.suffix.lower() != ('.csv' if kind == 'case_csv' else '.md'):
+    if not path.is_file() or path.suffix.lower() != extensions[kind]:
         raise ValueError('SOURCE_FORMAT_INVALID')
     before = path.stat()
     check_budget(root, additional_bytes=before.st_size)

@@ -39,10 +39,14 @@ async function download(url,file,sha){
   }
   if(await digest(file)!==sha)throw Error('Bootstrap checksum mismatch: '+path.basename(file));
 }
-const excluded=name=>['node_modules','.git','.local','__pycache__','tests'].includes(name)||/\.(test\.(?:mjs|cjs|js)|pyc|pyo|log)$/.test(name);
-function overlay(source,target,manifest,relative=''){
+function excluded(name){
+  if(['node_modules','.git','.local','__pycache__','tests'].includes(name)||/\.(test\.(?:mjs|cjs|js)|pyc|pyo|log)$/.test(name)||/^test_.+\.py$/.test(name))return true;
+  // The Mac release verifier runs the document smoke check, which imports the business MCP client.
+  return /^check_.+_mcp\.py$/.test(name)&&!['check_document_mcp.py','check_business_mcp.py'].includes(name);
+}
+function overlay(source,target,manifest,relative='',omitAtRoot=''){
   for(const entry of fs.readdirSync(source,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
-    if(excluded(entry.name))continue;
+    if(excluded(entry.name)||entry.name===omitAtRoot)continue;
     if(entry.isSymbolicLink())throw Error('Source links are not distributable');
     const from=path.join(source,entry.name),to=path.join(target,entry.name),name=relative?relative+'/'+entry.name:entry.name;
     if(entry.isDirectory()){fs.mkdirSync(to,{recursive:true});overlay(from,to,manifest,name);}
@@ -53,10 +57,37 @@ function copySource(from,to,target,manifest){
   fs.copyFileSync(from,to);
   manifest.push({source:path.relative(root,from).split(path.sep).join('/'),target,sha256:crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex')});
 }
+function copyDesktopIntegration(sourceRoot,payload,manifest,prefix='resources/workbench'){
+  const from=path.join(sourceRoot,'desktop/integration');
+  for(const name of ['desktop/integration','node_modules/@qunxing/desktop-session']){
+    const folder=path.join(payload,name);
+    fs.mkdirSync(folder,{recursive:true});
+    const packaged=name.startsWith('node_modules/');
+    overlay(from,folder,manifest,prefix+'/'+name,packaged?'index.mjs':'');
+    if(packaged)copySource(path.join(__dirname,'desktop-session-entry.mjs'),path.join(folder,'index.mjs'),prefix+'/'+name+'/index.mjs',manifest);
+  }
+}
 function copyBackupConfiguration(sourceRoot,payload,manifest){
   fs.mkdirSync(path.join(payload,'config'),{recursive:true});
   for(const name of ['backup-settings.json','postgres-backup-runtime.json'])
     copySource(path.join(sourceRoot,'config',name),path.join(payload,'config',name),'resources/workbench/config/'+name,manifest);
+}
+function copyWordTemplates(sourceRoot,payload,manifest,collection){
+  const folder='config/templates/'+collection,source=path.join(sourceRoot,folder),target=path.join(payload,folder);
+  const catalog=JSON.parse(fs.readFileSync(path.join(source,'catalog.json'),'utf8'));
+  fs.mkdirSync(target,{recursive:true});
+  for(const {id,asset,source:origin} of catalog.templates){
+    const expectedId=(collection==='contracts'?'contract-':'')+asset.slice(0,-5);
+    if(!/^[a-z0-9-]+\.docx$/.test(asset)||id!==expectedId)
+      throw Error('Invalid built-in contract template asset: '+id);
+    copySource(path.join(source,asset),path.join(target,asset),'resources/workbench/'+folder+'/'+asset,manifest);
+    if(manifest.at(-1).sha256!==origin.sha256)throw Error('Contract template digest mismatch: '+id);
+  }
+  copySource(path.join(source,'catalog.json'),path.join(target,'catalog.json'),'resources/workbench/'+folder+'/catalog.json',manifest);
+}
+function copyContractTemplates(sourceRoot,payload,manifest){
+  copyWordTemplates(sourceRoot,payload,manifest,'contracts');
+  copyWordTemplates(sourceRoot,payload,manifest,'practice');
 }
 function copyDesktopRunners(sourceRoot,payload,manifest){
   const runner=path.join(payload,'desktop-runner');
@@ -163,6 +194,12 @@ async function refresh(stage){
     }
   }
   await require('./verify-stage.cjs').verifyUpgradeBases(stage);
+  await stageApplication(stage);
+}
+// The application overlay is independent of the historical upgrade images. The
+// installer build still verifies every base and every staged byte before packaging.
+async function stageApplication(stage){
+  const base=path.join(stage,'base'),candidate=path.join(stage,'win-unpacked');
   const payload=path.join(candidate,'resources/workbench'),asar=load('@electron/asar');
   const cache=path.resolve(process.env.QX_RELEASE_CACHE||path.join(stage,'downloads'));fs.mkdirSync(cache,{recursive:true});
   const upstream=[];
@@ -171,7 +208,8 @@ async function refresh(stage){
   for(const component of upstreamInputs){
     const file=path.join(cache,component.cache);
     await download(component.url,file,component.sha256);
-    fs.copyFileSync(file,path.join(candidate,component.file));
+    const destination=path.join(candidate,component.file);
+    if(!fs.existsSync(destination)||await digest(destination)!==component.sha256)fs.copyFileSync(file,destination);
     upstream.push({target:component.file,sha256:component.sha256});
   }
   await verifyRuntimeManifest(runtime,{os:process.platform,arch:process.arch},candidate);
@@ -184,14 +222,21 @@ async function refresh(stage){
     for(const folder of ['bridge','plugins','legacy','workspace-seed'])overlay(path.join(root,folder),path.join(payload,folder),manifest,'resources/workbench/'+folder);
     copyMediaRegistry(path.join(root,'sources/media-source-registry.json'),payload,manifest);
     overlay(path.join(__dirname,'payload-config'),path.join(payload,'config'),manifest,'resources/workbench/config');
+    copyContractTemplates(root,payload,manifest);
     copyBackupConfiguration(root,payload,manifest);
-    verifyPatchInputs(runtime.patches,path.join(base,'resources/workbench/node_modules'));
+    // The conversation override is based on the branded bundle produced from the pinned bootstrap.
+    const brandHeadings=stageBrandHeadings(path.join(base,'resources/workbench'),payload,require('./app-template.json').productName);
+    const branded=new Set(brandHeadings.map(record=>record.target));
+    const patchedTargets=new Set();
     for(const patch of runtime.patches){
       const relative=patch.package+'/'+patch.path;
-      copySource(path.join(__dirname,'runtime-overrides',relative),path.join(payload,'node_modules',relative),'resources/workbench/node_modules/'+relative,manifest);
+      const target='resources/workbench/node_modules/'+relative;
+      const modules=branded.has(target)?path.join(payload,'node_modules'):path.join(base,'resources/workbench/node_modules');
+      verifyPatchInputs([patch],modules);
+      copySource(path.join(__dirname,'runtime-overrides',relative),path.join(payload,'node_modules',relative),target,manifest);
+      patchedTargets.add(target);
     }
     const skillLabels=copySkillLabels(path.join(root,'config/skill-labels.zh-CN.json'),payload,manifest);
-    const brandHeadings=stageBrandHeadings(path.join(base,'resources/workbench'),payload,require('./app-template.json').productName);
     const toolLabels=require('../scripts/tool-labels.cjs').stageToolLabels(root,payload,manifest);
     for(const name of ['component-install.py','python-tool.py'])copySource(path.join(__dirname,name),path.join(payload,name),'resources/workbench/'+name,manifest);
     copyContentWatchAssets(payload,manifest);
@@ -199,7 +244,7 @@ async function refresh(stage){
     copyDesktopApp(root,app,manifest);
     await require('../desktop/stage-personal-auth.cjs').stagePersonalAuth(app,manifest,{origin:process.env.QX_PERSONAL_API_ORIGIN});
     copySource(path.join(__dirname,'app-template.json'),path.join(app,'package.json'),'app.asar/package.json',manifest);
-    for(const target of ['desktop/integration','node_modules/@qunxing/desktop-session'])overlay(path.join(root,'desktop/integration'),path.join(payload,target),manifest,'resources/workbench/'+target);
+    copyDesktopIntegration(root,payload,manifest);
     // The initialization identifier is generated from source, never hashed into itself.
     const previousId=manifest.findIndex(item=>item.target==='resources/workbench/config/initialization.json');
     if(previousId>=0)manifest.splice(previousId,1);
@@ -212,7 +257,7 @@ async function refresh(stage){
     const generated=[
       ...upstream,
       skillLabels,
-      ...brandHeadings,
+      ...brandHeadings.filter(record=>!patchedTargets.has(record.target)),
       toolLabels,
       {target:'resources/workbench/config/initialization.json',sha256:await digest(path.join(payload,'config/initialization.json'))},
       {target:'resources/app.asar',sha256:await digest(path.join(candidate,'resources/app.asar'))},
@@ -225,4 +270,4 @@ async function refresh(stage){
 
 }
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1});
-module.exports={overlay,digest,download,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};
+module.exports={overlay,digest,download,stageApplication,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyContractTemplates,copyDesktopIntegration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};

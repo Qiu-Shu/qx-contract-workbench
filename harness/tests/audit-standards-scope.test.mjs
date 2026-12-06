@@ -24,7 +24,7 @@ for(const returnToOriginal of [false,true])test(returnToOriginal?'an A-to-B-to-A
   }finally{release?.();f.service.dispose();}
 });
 
-test('scope changes keep the shared turn byte budget and a genuine user turn renews it',async()=>{
+test('valid reads continue across a case switch, return and new user turn',async()=>{
   const f=fixture();
   try{
     f.add('session');f.store.project({id:'case-a',title:'合成A'});f.store.project({id:'case-b',title:'合成B'});f.store.bind('session','case-a');
@@ -32,8 +32,8 @@ test('scope changes keep the shared turn byte budget and a genuine user turn ren
     const read=async n=>handler(exec,{content:[{type:'text',text:'a'.repeat(n)}]},async()=>({kind:'accept'}));
     assert.equal((await read(9000)).kind,'accept');
     f.store.bind('session','case-b');assert.equal((await read(5000)).kind,'accept');
-    f.store.bind('session','case-a');assert.equal((await read(4000)).kind,'block','returning to A must retain the 14000-byte usage');
+    f.store.bind('session','case-a');assert.equal((await read(4000)).kind,'accept');
     f.sessions.get('session').messages.push({seq:2,role:'user',text:'新的合成用户任务'});
-    assert.equal((await read(9000)).kind,'accept','an actual new user turn should renew the allowance');
+    assert.equal((await read(9000)).kind,'accept');
   }finally{f.service.dispose();}
 });

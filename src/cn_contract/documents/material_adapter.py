@@ -98,15 +98,13 @@ def parse_material(data, name, version, settings):
             if part not in parts:
                 parts.append(part)
 
-    if kind in TEXT_KINDS:
+    if kind in {'html', 'htm'}:
+        from .html_paragraphs import html_paragraphs
+        for path, text in html_paragraphs(decode_text(data)):
+            add('html', text, path)
+    elif kind in TEXT_KINDS:
         value = decode_text(data)
-        if kind == 'html' or kind == 'htm':
-            from bs4 import BeautifulSoup
-            soup = BeautifulSoup(value, 'html.parser')
-            for node in soup(['script', 'style', 'template', 'noscript']):
-                node.decompose()
-            value = soup.get_text('\n')
-        elif kind == 'rtf':
+        if kind == 'rtf':
             from striprtf.striprtf import rtf_to_text
             value = rtf_to_text(value)
         for number, line in enumerate(value.splitlines(), 1):

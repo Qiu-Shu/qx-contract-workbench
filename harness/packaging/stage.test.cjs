@@ -3,6 +3,75 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {copyMediaRegistry}=require('./stage.cjs');
 const {spawnSync}=require('node:child_process');
 
+test('source verification reopens a rebuilt ASAR at the same path and rejects different bytes',async t=>{
+  const {load}=require('./toolchain.cjs'),asar=load('@electron/asar');
+  const {hash}=require('./incremental-package.cjs'),{verifySources}=require('./verify-stage.cjs');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-rebuilt-asar-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const root=path.join(temp,'win-unpacked/resources'),input=path.join(temp,'input'),archive=path.join(root,'app.asar');
+  fs.mkdirSync(root,{recursive:true});fs.mkdirSync(input);
+  fs.writeFileSync(path.join(input,'module.cjs'),'old');await asar.createPackage(input,archive);
+  assert.equal(asar.extractFile(archive,'module.cjs').toString(),'old');
+  const source='desktop/installed-migrations.cjs',actual=path.resolve(__dirname,'..',source);
+  fs.writeFileSync(path.join(input,'a.txt'),'a new earlier member changes offsets');
+  fs.copyFileSync(actual,path.join(input,'module.cjs'));
+  const rebuilt=path.join(temp,'rebuilt.asar');await asar.createPackage(input,rebuilt);fs.copyFileSync(rebuilt,archive);
+  const manifest={files:[{source,target:'app.asar/module.cjs',sha256:await hash(actual)}],
+    generated:[{target:'resources/app.asar',sha256:await hash(archive)}]};
+  fs.writeFileSync(path.join(temp,'source-manifest.json'),JSON.stringify(manifest));
+  assert.equal((await verifySources(temp,new Map())).size,1);
+  fs.writeFileSync(path.join(input,'module.cjs'),'unexpected');
+  await asar.createPackage(input,rebuilt);fs.copyFileSync(rebuilt,archive);
+  await assert.rejects(verifySources(temp,new Map()),/Candidate differs from source/);
+});
+
+test('release bridge omits Python development fixtures and retains its packaged smoke checks',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-bridge-release-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const source=path.join(temp,'inputs'),output=path.join(temp,'overlay');
+  fs.mkdirSync(source);fs.mkdirSync(output);
+  for(const name of ['server.py','test_docx_delivery.py','check_image_objects_mcp.py','check_business_mcp.py','check_document_mcp.py'])
+    fs.writeFileSync(path.join(source,name),'fixture');
+  require('./stage.cjs').overlay(source,output,[]);
+  assert.deepEqual(fs.readdirSync(output).sort(),['check_business_mcp.py','check_document_mcp.py','server.py']);
+});
+
+test('installed desktop-session delegates to the canonical application graph',async t=>{
+  const {pathToFileURL}=require('node:url');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-desktop-package-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const source=path.join(temp,'source'),out=path.join(temp,'workbench'),records=[];
+  fs.mkdirSync(path.join(source,'desktop/integration'),{recursive:true});
+  fs.mkdirSync(path.join(out,'plugins/knowledge'),{recursive:true});
+  fs.writeFileSync(path.join(out,'plugins/knowledge/history.mjs'),'export const handler=()=>true;');
+  fs.writeFileSync(path.join(source,'desktop/integration/index.mjs'),"export {handler as apply} from '../../plugins/knowledge/history.mjs';");
+  fs.writeFileSync(path.join(source,'desktop/integration/client.js'),'// renderer asset');
+  require('./stage.cjs').copyDesktopIntegration(source,out,records);
+  const canonical=await import(pathToFileURL(path.join(out,'desktop/integration/index.mjs')));
+  const pkg=path.join(out,'node_modules/@qunxing/desktop-session');
+  const packaged=await import(pathToFileURL(path.join(pkg,'index.mjs')));
+  assert.equal(packaged.apply,canonical.apply);
+  assert.ok(fs.existsSync(path.join(pkg,'client.js')));
+  assert.equal(records.length,new Set(records.map(item=>item.target)).size);
+});
+
+test('packaged contract catalog and Word assets match the product templates',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-contract-assets-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const records=[];
+  require('./stage.cjs').copyContractTemplates(path.resolve(__dirname,'..'),temp,records);
+  const folder=path.join(temp,'config/templates/contracts');
+  const {templates}=JSON.parse(fs.readFileSync(path.join(folder,'catalog.json')));
+  assert.equal(templates.length,8);
+  const practice=path.join(temp,'config/templates/practice');
+  const forms=JSON.parse(fs.readFileSync(path.join(practice,'catalog.json'))).templates;
+  assert(forms.some(t=>t.id==='practice-representative'));
+  assert.deepEqual(new Set(fs.readdirSync(practice)),new Set(['catalog.json',...forms.map(t=>t.asset)]));
+  for(const row of forms)assert(records.some(f=>f.target.endsWith('/'+row.asset)&&f.sha256===row.source.sha256));
+  assert.deepEqual(new Set(fs.readdirSync(folder)),new Set(['catalog.json',...templates.map(t=>t.asset)]));
+  for(const row of templates)assert(records.some(f=>f.target.endsWith('/'+row.asset)&&f.sha256===row.source.sha256));
+});
+
 test('staging replaces both prebuilt Chinese brand strings and matches the development UI patches',t=>{
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-brand-stage-'));
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));

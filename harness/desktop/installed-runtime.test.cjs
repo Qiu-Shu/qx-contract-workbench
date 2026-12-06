@@ -34,6 +34,32 @@ test('initialize Chinese/spaced path without overwriting user configuration or m
 });
 test('missing runtime does not count as running',async()=>assert.equal(await readRuntime(path.join(os.tmpdir(),'qx-missing-runtime')),null));
 
+test('workspace upgrade retains old session cwd, explicit workspaces and a single recoverable registry',t=>{
+  const {migrateInstalledWorkspace}=require('./installed-migrations.cjs');
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'qx-workspace-'));t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+  const home=path.join(data,'.local/dsh-home'),registry=path.join(home,'storages/workspace.json'),patch=path.join(home,'profiles/web/cordis.patch.yml');
+  fs.mkdirSync(path.dirname(registry),{recursive:true});fs.mkdirSync(path.dirname(patch),{recursive:true});
+  const chosen=path.join(data,'律师指定的资料路径');
+  fs.writeFileSync(patch,JSON.stringify([{id:'qx-desktop-session',config:{workspace:chosen}}]));
+  const old={path:path.join(data,'Documents/deepseek-harness/default-workspace'),title:'default-workspace',sessionIds:['old'],createdAt:'2026-01-01',updatedAt:'2026-01-02'};
+  const explicit={...old,path:path.join(data,'自选工作区'),title:'我的工作区',sessionIds:['custom']};
+  const record={unit:{name:'workspace',version:2},global:{initialized:true,workspaceIds:['user','native'],defaultWorkspaceId:'native',archivedSessionIds:[],pinnedSessionIds:['old']},tables:{workspaces:{native:old,user:explicit}}};
+  function reset(value){const text=JSON.stringify(value);fs.writeFileSync(registry,text);return text;}
+  const original=reset(record);migrateInstalledWorkspace(data);
+  const nextText=fs.readFileSync(registry,'utf8'),next=JSON.parse(nextText),id=next.global.defaultWorkspaceId;
+  assert.deepEqual(next.tables.workspaces.user,explicit);assert.deepEqual(next.tables.workspaces.native,old);
+  assert.deepEqual(next.global.workspaceIds,['user',id,'native']);assert.deepEqual(next.global.pinnedSessionIds,['old']);
+  assert.equal(next.tables.workspaces[id].path,fs.realpathSync(chosen));
+  const backups=fs.readdirSync(path.join(data,'.local/migrations'));assert.equal(backups.length,1);
+  assert.equal(fs.readFileSync(path.join(data,'.local/migrations',backups[0]),'utf8'),original);
+  migrateInstalledWorkspace(data);assert.equal(fs.readFileSync(registry,'utf8'),nextText);
+  for(const alter of [r=>{r.global.defaultWorkspaceId='user'},r=>{delete r.tables.workspaces.native},r=>{r.global.pendingMutation={operation:'create',workspaceId:'native'}},r=>{r.tables.workspaces.native.title='律师自定义名称'},r=>{r.unit.version=3}]){
+    const r=structuredClone(record);alter(r);const before=reset(r);migrateInstalledWorkspace(data);assert.equal(fs.readFileSync(registry,'utf8'),before);
+  }
+  const existing=structuredClone(record);existing.tables.workspaces.user.path=chosen;reset(existing);migrateInstalledWorkspace(data);
+  const reused=JSON.parse(fs.readFileSync(registry));assert.equal(reused.global.defaultWorkspaceId,'user');assert.deepEqual(reused.tables,existing.tables);
+});
+
 test('settings and installer refuse an uncontrolled live backend instead of reporting a completed restart',async()=>{
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'qx-orphan-test-'));
   try{

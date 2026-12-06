@@ -74,13 +74,13 @@ export function createLazyConnection({config,catalog,prepare=resolveOptionalComp
     }
   }
   return {
-    async call(name,args,exec={}){
+    async call(name,args,exec={},meta){
       exec.signal?.throwIfAborted();
       if(!expected.has(name))throw Error('未登记的工具。');
       const current=await ensure(exec.signal);exec.signal?.throwIfAborted();
       if(disposed||current.down)throw Error('工具连接已关闭，请重新发起操作。');
       // Never retry tools/call: a transport failure may follow a completed action.
-      return current.client.callTool({name,arguments:args},{signal:exec.signal,timeout,toolDefinition:expected.get(name)});
+      return current.client.callTool({name,arguments:args,...(meta&&{_meta:meta})},{signal:exec.signal,timeout,toolDefinition:expected.get(name)});
     },
     async resource(request,exec={}){
       exec.signal?.throwIfAborted();const current=await ensure(exec.signal);exec.signal?.throwIfAborted();

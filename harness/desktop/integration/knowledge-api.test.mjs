@@ -1,5 +1,156 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {KnowledgeStore} from './knowledge-store.mjs';import {installKnowledge} from './knowledge-api.mjs';
-function fixture(options={}){const routes=new Map(),tools=new Map(),services=new Map(),hooks=new Map(),effects=[],s=new KnowledgeStore(':memory:');const ctx={on:(name,handler)=>hooks.set(name,handler),provide:(name,value)=>services.set(name,value),connection:{fetch:{register:r=>routes.set(r.path,r)}},systemPrompt:{context:r=>{ctx.prompt=r;return()=>{};}},tools:{register:r=>tools.set(r.name,r)},effect:f=>{effects.push(f());},sessions:{get:()=>({id:'chat'})}};const source={list:async()=>[{id:'chat'},...s.origins().filter(row=>!row.deleted&&row.session!=='chat').map(row=>({id:row.session}))],describe:async()=>({version:'v1',records:[]}),current:async()=>'v1',read:async()=>({text:'有限原文'}),messages:async function*(){}};s.setting('settings',{enabled:false});const handle=installKnowledge(ctx,{store:s,source,model:async()=>({items:[]}),schedule:false,...options});return {ctx,s,routes,tools,services,hooks,source,runner:handle.runner,close:()=>{for(const d of effects)d?.();handle.dispose();}};}
+
+test('step-specific knowledge guidance follows the visible tools of the calling agent',()=>{
+  const f=fixture(), agent={session:{id:'chat'}};
+  try{
+    const writer='mcp__qx_materials__generate_document_from_template', read='mcp__qx_legal__read_case_material';
+    let names=new Set([writer,read]);
+    f.ctx.tools.get=(name,scope,step)=>{assert.equal(scope,agent);return (step?.tools??names).has(name);};
+    const prompt=toolSet=>f.ctx.prompt.text({agent,toolSet});
+    for(const surface of [undefined,{tools:new Set([writer,read])}]){
+      const before=prompt(surface);
+      assert.doesNotMatch(before,/knowledge_start|list_knowledge|search_knowledge/);
+      assert.match(before,/当前案件/);
+    }
+    names=new Set([writer]);
+    const ready=prompt();
+    assert.match(ready,/本步直接调用 mcp__qx_materials__generate_document_from_template/);
+    assert.doesNotMatch(ready,/knowledge_start|list_knowledge|search_knowledge/);
+    assert.match(prompt({tools:new Set(['knowledge_start'])}),/先调用 knowledge_start/);
+    names.clear();
+    assert.doesNotMatch(prompt(),/knowledge_start|generate_document_from_template/);
+  }finally{f.close();}
+});
+
+test('the server keeps the original identity and project of a stored answer check',()=>{
+  const f=fixture();
+  try{
+    const load=f.hooks.get('qx/knowledge/load-answer-check'),save=f.hooks.get('qx/knowledge/save-answer-check');
+    const key={session:'chat',messageSeq:12};
+    const row={...key,turn:1,answer:'saved',project:'case-a',matched:[],missing:[]};
+    assert.equal(load(key),null);save(row);assert.deepEqual(load(key),row);
+    save({...row,missing:[{reason:'已失效'}]});assert.equal(load(key).project,'case-a');
+    for(const patch of [{project:'case-b'},{turn:2},{answer:'other'}])assert.throws(()=>save({...row,...patch}),/固定/);
+    assert.equal(load({...key,session:'another'}),null);assert.equal(load({...key,messageSeq:13}),null);
+    assert.throws(()=>load({...key,messageSeq:1.5}));
+  }finally{f.close();}
+});
+
+test('related-law reads use their fixed coverage and preserve continuation context, receipts and unknown fields',async()=>{
+  const {admitKnowledgeResult}=await import('./knowledge-budget.mjs');
+  const {unpackKnowledgeResult}=await import('./knowledge-memory.mjs');
+  const next={generation_id:'g',record_id:'b',fragment_id:'f',offset:46,conduct_date:'2024-03-01',
+    query_date:'2026-11-30',region:'全国',procedure_stage:'审查起诉'};
+  const coverage={start:21,end:46,fragment_start:0,fragment_end:99,next};
+  const quality={official_comparison:{official_snapshot_sha256:'a'.repeat(64),official_evidence:[{official_position:'x'}]}};
+  const budget={used:0}, digest=quality.official_comparison.official_snapshot_sha256;
+  for(const fields of [{quality:{relations:[{official_snapshot_sha256:digest}]},related_reads:[{locator:next}]},{quality}]){
+    const receipt={kind:'law',quality:fields.quality,coverage,native_ref:{title:'法条',quote:'原句'}};
+    const row={state:'read',title:'法条',...fields,coverage,receipt,extra:'保留'};
+    const before=structuredClone(row);
+    const content=[{type:'text',text:JSON.stringify(row)}];
+    const value={content,structuredContent:row}, decision=admitKnowledgeResult(budget,'mcp__qx_knowledge__read_law',{content,value},{kind:'accept'});
+    const compact=decision.value.structuredContent;
+    assert.equal(compact.coverage,undefined);assert.equal(compact.coverage_path,'receipt.coverage');
+    assert.equal(compact.title,undefined);
+    assert.deepEqual(compact.receipt,before.receipt);assert.equal(compact.extra,'保留');assert.deepEqual(row,before);
+    assert.deepEqual(unpackKnowledgeResult({content:decision.value.content}).coverage,coverage);
+    assert.equal(unpackKnowledgeResult({content:decision.value.content}).title,before.title);
+  }
+});
+
+test('only a second conduct date at the same admitted law locator is bound within the turn',async()=>{
+  const {admitKnowledgeResult}=await import('./knowledge-budget.mjs');
+  const a='2024-02-12',b='2024-03-12',c='2024-04-12',name='mcp__qx_knowledge__search_law';
+  const row=(date,options={})=>{
+    const {record='r',fragment='f',generation='g',offset=0}=options;
+    const point={generation_id:generation,record_id:record,fragment_id:fragment,offset,...date&&{conduct_date:date}};
+    return {state:'ready',generation_id:generation,context:{conduct_date:date},matches:[{locator:point,
+      continuation_locator:{...point,fragment_id:'next-'+fragment}}]};
+  };
+  const deliver=(budget,data,options={})=>{
+    const content=[{type:'text',text:JSON.stringify(data)}],value={content,structuredContent:data};
+    const projected=admitKnowledgeResult(budget,name,{content,value,...options},{kind:'accept'}).value;
+    assert.deepEqual(JSON.parse(projected.content[0].text),projected.structuredContent);
+    return projected.structuredContent.matches[0];
+  };
+  const turn={used:0};
+  const first=row(a);
+  assert.deepEqual(deliver(turn,first),first.matches[0]);
+  for(const [date,expected] of [[b,true],[a,undefined],[b,true],[c,true],[null,undefined]]) {
+    const data=row(date), before=structuredClone(data), hit=deliver(turn,data);
+    assert.equal(hit.locator.bind_context,expected);
+    assert.equal(hit.continuation_locator.bind_context,expected);
+    assert.deepEqual(data,before);
+  }
+  for(const options of [{record:'r2'},{generation:'g2'},{fragment:'other'},{offset:10}])
+    assert.equal(deliver(turn,row(b,options)).locator.bind_context,undefined);
+  const reverse={used:0};
+  assert.equal(deliver(reverse,row(null)).locator.bind_context,undefined);
+  assert.equal(deliver(reverse,row(b)).locator.bind_context,undefined);
+  assert.equal(deliver(reverse,row(a)).locator.bind_context,true);
+  const invalid={used:0}, stale=row(a);
+  stale.context.conduct_date=b;
+  deliver(invalid,stale);
+  deliver(invalid,{...row(a),state:'timeout'});
+  deliver(invalid,row(a),{isError:true});
+  const large={used:13000};
+  assert.equal(deliver(large,{...row(a),extra:'x'.repeat(8500)}).locator.bind_context,undefined);
+  assert.ok(large.searchBytes>8192&&large.used>16384);
+  assert.equal(deliver(large,row(b)).locator.bind_context,true);
+  admitKnowledgeResult(invalid,name,{content:[{type:'text',text:'legacy'}]},{kind:'accept'});
+  assert.equal(deliver(invalid,row(b)).locator.bind_context,undefined);
+  const mismatch=row(a);
+  mismatch.matches[0].locator.generation_id='another';
+  assert.equal(deliver(invalid,mismatch).locator.bind_context,undefined);
+});
+
+test('law tools count flat and structured projections, retaining large results and verifying mirrors',async()=>{
+  const {admitKnowledgeResult}=await import('./knowledge-budget.mjs');
+  const ref='LAW:'+'a'.repeat(64),quality={missing_attachment_count:3,notes:'质'.repeat(330)};
+  const coverage={start:1,end:8,next:{offset:8}};
+  const row={state:'read',citation_label:ref,quality,coverage,citation_line:'「原句」 '+ref,
+    receipt:{kind:'law',native_ref:{citation_id:ref.slice(4),quote:'原句'},quality,coverage,receipt_sha256:'unchanged'}};
+  const name='mcp__qx_knowledge__read_law',blocks=v=>[{type:'text',text:JSON.stringify(v,null,2)}];
+  const invoke=(value,content=blocks(row),start=20000)=>{
+    const budget={used:start};return {decision:admitKnowledgeResult(budget,name,{content,value},{kind:'accept'}),budget};
+  };
+  for(const value of [row,{content:blocks(row)},{content:blocks(row),structuredContent:row}]){
+    const {decision,budget}=invoke(value);
+    const actual=decision.value.content?JSON.parse(decision.value.content[0].text):decision.value;
+    assert.equal(actual.quality,undefined);assert.equal(actual.quality_path,'receipt.quality');
+    assert.deepEqual(actual.receipt,row.receipt);assert.deepEqual(actual.coverage.next,{offset:8});
+    assert.equal(actual.citation_line,row.citation_line);assert.equal(row.quality,quality);
+    if(value.structuredContent)assert.deepEqual(decision.value.structuredContent,actual);
+    assert.ok(budget.used>20000);
+  }
+  for(const field of ['quality','coverage']){
+    const conflict={...row,[field]:{...row[field],changed:true}};
+    assert.throws(()=>invoke(conflict,blocks(conflict),0),/不一致/);
+  }
+  assert.throws(()=>invoke({content:blocks(row),structuredContent:{...row,citation_label:'other'}}),/不一致/);
+  const huge={...row,unknown:'x'.repeat(18000)};
+  const expanded=invoke(huge,blocks(huge),0);
+  assert.equal(expanded.decision.value.unknown,huge.unknown);assert.deepEqual(expanded.decision.value.receipt,row.receipt);
+  assert.ok(expanded.budget.used>18000);
+  const mixed=[...blocks(row),{type:'text',text:'x'.repeat(18000)}];
+  for(const value of [{content:blocks(row),other:'x'.repeat(18000)},{content:mixed}]){
+    const {decision,budget}=invoke(value,value.content,0);
+    assert.deepEqual(decision,{kind:'accept'},'unrecognised envelopes retain the original content and value');
+    assert.equal(budget.used,Buffer.byteLength(JSON.stringify(value)));
+  }
+  const f=fixture();
+  try{
+    const exec={name,agent:{session:{id:'chat'}}};
+    const decision=await f.hooks.get('tools/post-execute')(exec,{value:{content:blocks(row)},content:blocks(row)},async()=>({kind:'accept'}));
+    assert.equal(decision.kind,'accept');
+    assert.deepEqual(JSON.parse(decision.value.content[0].text).receipt,row.receipt);
+    const large=await f.hooks.get('tools/post-execute')(exec,{value:huge,content:blocks(huge)},async()=>({kind:'accept'}));
+    assert.equal(large.kind,'accept');assert.equal(large.value.unknown,huge.unknown);assert.deepEqual(large.value.receipt,row.receipt);
+  }finally{f.close();}
+});
+
+function fixture(options={}){const routes=new Map(),tools=new Map(),services=new Map(),hooks=new Map(),effects=[],s=new KnowledgeStore(':memory:');const ctx={on:(name,handler)=>hooks.set(name,handler),provide:(name,value)=>services.set(name,value),connection:{fetch:{register:r=>routes.set(r.path,r)}},systemPrompt:{context:r=>{ctx.prompt=r;return()=>{};}},tools:{register:r=>tools.set(r.name,r),get:name=>tools.get(name)},effect:f=>{effects.push(f());},sessions:{get:()=>({id:'chat'})}};const source={list:async()=>[{id:'chat'},...s.origins().filter(row=>!row.deleted&&row.session!=='chat').map(row=>({id:row.session}))],describe:async()=>({version:'v1',records:[]}),current:async()=>'v1',read:async()=>({text:'有限原文'}),messages:async function*(){}};s.setting('settings',{enabled:false});const handle=installKnowledge(ctx,{store:s,source,model:async()=>({items:[]}),schedule:false,...options});return {ctx,s,routes,tools,services,hooks,source,runner:handle.runner,close:()=>{for(const d of effects)d?.();handle.dispose();}};}
 test('界面修改必须是同源可信提交，模型检索不能自选项目',async()=>{const f=fixture();const route=f.routes.get('/api/qx-layered/project');let r=await route.fetch(new Request('http://localhost/api/qx-layered/project',{method:'POST',body:'{}'}));assert.equal(r.status,403);r=await route.fetch(new Request('http://localhost/api/qx-layered/project',{method:'POST',headers:{'x-qx-layered':'1','content-type':'application/json'},body:JSON.stringify({title:'项目'})}));assert.equal(r.status,200);const search=f.tools.get('knowledge_recall');assert.ok(!search.parameters.project);f.close();});
 test('未命中来源不能直接通过模型读原文；普通对话自动取得独立项目',async()=>{const f=fixture();const result=await f.tools.get('knowledge_read').execute({entryId:'unknown'}, {agent:{session:{id:'chat'}}});assert.match(result,/未绑定项目|先检索/);const c=await f.ctx.prompt.text({agent:{session:{id:'chat'}}});assert.match(c,/当前项目索引/);assert.ok(f.s.binding('chat').startsWith('task-'));f.close();});
 test('追溯入口只允许指定条目的来源，拒绝伪造seq',async()=>{const f=fixture(),p=f.s.project({title:'项目'});f.s.bind('chat',p.id);f.s.source('chat','v1');f.s.upsertBatch('chat','v1','b',[{kind:'summary',title:'摘要',content:'内容',sources:[{seq:1,quote:'原文'}]}]);const e=f.s.list(p.id)[0];const request=new Request('http://localhost/api/qx-layered/trace',{method:'POST',headers:{'x-qx-layered':'1','content-type':'application/json'},body:JSON.stringify({project:p.id,entryId:e.id,seq:99})});const r=await f.routes.get('/api/qx-layered/trace').fetch(request);assert.equal(r.status,403);f.close();});
@@ -102,7 +253,7 @@ test('内容工具不读取附件或案件记忆，直接私有资料结果不�
     for(const entryId of ['attachment-private','memory-private'])assert.match(await f.tools.get('knowledge_read').execute({entryId},exec),/先检索|仅可读取/);
     assert.equal(caseReads,0);assert.equal(materials,0);
     const post=f.hooks.get('tools/post-execute');
-    for(const name of ['mcp__qx_knowledge__list_knowledge','mcp__qx_knowledge__search_knowledge','mcp__qx_knowledge__read_knowledge','mcp__qx_knowledge__read_knowledge_citation','mcp__qx_case_memory__list_case_memories','mcp__qx_case_memory__recall_case_memory','mcp__qx_case_memory__read_case_memory']){
+    for(const name of ['mcp__qx_knowledge__list_knowledge','mcp__qx_knowledge__search_knowledge','mcp__qx_knowledge__read_knowledge','mcp__qx_knowledge__read_knowledge_citation','mcp__qx_knowledge__search_law','mcp__qx_knowledge__read_law','mcp__qx_case_memory__list_case_memories','mcp__qx_case_memory__recall_case_memory','mcp__qx_case_memory__read_case_memory']){
       const result=await post({...exec,name},{content:[{type:'text',text:'不可泄露私有正文'}]},async()=>({kind:'accept'}));
       assert.equal(result.kind,'block');assert.ok(!JSON.stringify(result).includes('不可泄露私有正文'));
     }
@@ -136,18 +287,21 @@ test('内容规则被撤回或读取期间归属变化时丢弃结果',async()=>
   }finally{f.close();}
 });
 
-test('内容分层读取按UTF-8共享16 KiB预算，自动消息不重置额度',async()=>{
+test('内容分层可在同轮累计读过16 KiB，每页受限且自动消息不重置去重记录',async()=>{
   const f=fixture();try{
     f.services.get('qxKnowledge').ensureContentProject('qx-content-watch');f.s.source('qx-content-watch','v1');
     f.s.upsertBatch('qx-content-watch','v1','rules',Array.from({length:8},(_,index)=>({kind:'preference',title:'表达偏好'+index,content:('汉字内容'+index).repeat(500),sources:[{seq:1,quote:'偏好'}]})));
     const rows=f.s.list('lawyer-content');for(const row of rows)f.s.review(row.id,{action:'confirm',revision:row.revision});
     let turn=1;f.source.userTurn=async()=>turn;const exec={agent:{session:{id:'qx-content-watch'}}};let bytes=0;
     for(const [name,limit] of [['knowledge_start',4096],['knowledge_recall',6144]]){const output=await f.tools.get(name).execute({query:'表达'},exec);assert.ok(!JSON.parse(output).error);const size=Buffer.byteLength(output);assert.ok(size<=limit);bytes+=size;}
-    let denied;
-    for(const row of rows){const output=await f.tools.get('knowledge_read').execute({entryId:row.id},exec);if(JSON.parse(output).error){denied=row;assert.match(output,/16 KiB/);break;}assert.ok(Buffer.byteLength(output)<=4096);bytes+=Buffer.byteLength(output);}
-    assert.ok(denied);assert.ok(bytes<=16384);turn=null;
-    assert.match(await f.tools.get('knowledge_read').execute({entryId:denied.id},exec),/16 KiB/);
-    turn=2;await f.tools.get('knowledge_recall').execute({query:'表达'},exec);assert.ok(!JSON.parse(await f.tools.get('knowledge_read').execute({entryId:denied.id},exec)).error);
+    const read=row=>f.tools.get('knowledge_read').execute({entryId:row.id},exec);
+    for(const row of rows){
+      const output=await read(row);assert.ok(!JSON.parse(output).error);assert.ok(Buffer.byteLength(output)<=4096);bytes+=Buffer.byteLength(output);
+    }
+    assert.ok(bytes>16384);turn=null;
+    assert.equal(JSON.parse(await read(rows[0])).alreadyReturned,true);
+    turn=2;await f.tools.get('knowledge_recall').execute({query:'表达'},exec);
+    assert.equal(typeof JSON.parse(await read(rows[0])).content,'string');
   }finally{f.close();}
 });
 

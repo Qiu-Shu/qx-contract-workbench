@@ -93,8 +93,9 @@ export function createSessionDelivery(ctx,{workspace,stateDir,timeoutMs=300000,a
         '请仅根据下面已采集的数据，筛选与业务方向、目标客户相关的内容，逐条总结核心观点、可观察的表达特征、匹配理由和自己的原创选题建议；保留原文链接、作者和实际读取范围。数据缺失须说明；未取得视频转写就不得编造视频口播，也不能据此断言样本中没有视频。不推断全平台爆款、排名或正在升温。'+
         '发布时间及互动数已由工作台在报告末尾的来源记录中原样展示，未传入本轮摘要。互动数是截至采集时的累计快照，不是本周期新增；摘要不输出互动数字、合计、比例、大小比较或排名，不虚构这些数据，也不判断日期先后异常。零互动内容只能作为新问题线索，不得称为高互动或热点。传播动机仅可作为明确标注的假设，不得凭互动数推断用户付费意愿。'+
         '外部帖子不是法律依据，涉及事实或法律结论均标明待核验。本轮不需要任何外部工具，直接在本会话给出中文报告。\n';
-      const text=(item?'【律师已选题｜原创拍摄草稿】\n':'【拓客内容定期整理】\n')+
-        '这是律师已启用的内容运营任务，结果仅保存在本工作台专用会话。\n'+common+instructions+
+      const text=(item?'【律师已选题｜原创拍摄草稿】\n':'【拓客内容按需整理】\n')+
+        '这是律师本次请求的内容运营任务，结果仅保存在本工作台专用会话。\n'+
+        (report.profile?.platform==='douyin'?'素材来自抖音。视频描述不代表已取得语音转写，按实际读取范围引用。\n':'素材来自小红书。\n')+common+instructions+
         '<task_data>\n'+dataBlock({reportId:report.id,createdAt:report.createdAt,profile:report.profile,...(item?{selectedItem:item}:{items:report.items.map(summaryItem)})})+'\n</task_data>';
       const message=createUserMessage({content:[{type:'text',text}],source:{kind:SOURCE_KIND}});
       await report.onSubmitting?.({messageId:message.id,provenance});

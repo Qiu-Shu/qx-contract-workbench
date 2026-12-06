@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import stat
+from uuid import uuid4
 from schema_recovery import ensure_schema, require_healthy
 
 SUPPORTED = {'.txt','.md','.csv','.tsv','.json','.html','.htm','.rtf','.doc','.docx',
@@ -23,6 +24,19 @@ REVISION_MODES = ('original', 'accepted_view')
 def check_revision_mode(mode):
     if mode is not None and mode not in REVISION_MODES:
         raise ValueError('revision_mode 只能为 original 或 accepted_view。')
+
+def unpaged_read_info(db, table, condition, params, page, page_count=None):
+    """Only broaden a page request when this exact view has text and no page anchors."""
+    if page is None or page < 1 or page_count is not None:
+        return {}
+    source = f' FROM {table} WHERE {condition}'
+    only_unpaged = db.execute('SELECT EXISTS(SELECT 1'+source+' AND page IS NULL) '
+                              'AND NOT EXISTS(SELECT 1'+source+' AND page IS NOT NULL)',
+                              (*params, *params)).fetchone()[0]
+    if not only_unpaged:
+        return {}
+    return {'requested_page':page, 'page_filter_applied':False,
+            'page_note':'这个解析版本没有可核验的页码。已按原件片段顺序返回，请按 location 和 ordinal 定位，按 next_start 续读。'}
 
 
 def read_chunks(rows):
@@ -125,6 +139,8 @@ class MaterialStore:
             raise ValueError('只允许访问当前工作区内的文件。')
         if not internal and resolved.is_relative_to(self.internal):
             raise ValueError('索引目录不是用户材料目录。')
+        if not internal and resolved.relative_to(self.root).parts[0].casefold() in {'knowledge', '.qx-law-library'}:
+            raise ValueError('请通过专用知识库入口按当前权限和版本读取。')
         # Reject junctions/symlinks even when their current target happens to be inside.
         current = path.absolute()
         while current != self.root:
@@ -182,6 +198,26 @@ class MaterialStore:
         for link in links:
             self._capture_material(db, link)
 
+    @staticmethod
+    def legacy_html_chunks(db, key):
+        first = db.execute('SELECT location FROM chunks WHERE path=? ORDER BY ordinal LIMIT 1', (key,)).fetchone()
+        return first is not None and first['location'].startswith('text:line[')
+
+    @staticmethod
+    def advance_html_snapshots(db, key, digest):
+        # Old read receipts and note cards keep their link and exact pre-upgrade offsets.
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='legal_material_chunks'").fetchone():
+            return
+        affected = db.execute('''SELECT a.link_id FROM legal_material_links a
+                                 JOIN legal_material_chunks c ON c.link_id=a.link_id AND c.ordinal=0
+                                 WHERE a.path=? AND a.sha256=? AND c.location LIKE 'text:line[%'
+                                   AND NOT EXISTS (SELECT 1 FROM legal_material_links b WHERE b.case_id=a.case_id
+                                                   AND b.path=a.path AND b.version>a.version)''', (key, digest)).fetchall()
+        for link in affected:
+            db.execute('''INSERT INTO legal_material_links(link_id,case_id,path,version,sha256,bytes,mtime,linked_at)
+                          SELECT ?,case_id,path,version+1,sha256,bytes,mtime,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                          FROM legal_material_links WHERE link_id=?''', (str(uuid4()), link['link_id']))
+
     def archive_word_view(self, db, key, digest, mode, status, warnings):
         db.execute('UPDATE word_revision_views SET selected=0 WHERE path=? AND registered=1', (key,))
         view = db.execute('SELECT id FROM word_revision_views WHERE path=? AND registered=1 AND revision_mode=?',
@@ -230,6 +266,10 @@ class MaterialStore:
                            (key,after.st_size,after.st_mtime_ns,digest))
             else:
                 db.execute('UPDATE materials SET size=?,mtime=? WHERE path=?',(after.st_size,after.st_mtime_ns,key))
+            if (old and old['sha256'] == digest and old['status'] == 'ready'
+                    and material_extension(source) in {'.html', '.htm'} and self.legacy_html_chunks(db, key)):
+                self.capture_linked_material(db, key, digest)
+                db.execute("UPDATE materials SET status='pending' WHERE path=?", (key,))
             return dict(db.execute('SELECT *, (SELECT COUNT(*) FROM chunks WHERE path=materials.path) AS chunks FROM materials WHERE path=?',(key,)).fetchone())
 
     def current(self, path, db):
@@ -246,7 +286,7 @@ class MaterialStore:
         offset=max(0,offset);limit=max(1,min(limit,100))
         files=[]
         for directory, dirs, names in os.walk(self.root, followlinks=False):
-            dirs[:]=sorted(d for d in dirs if d not in {'.qx-materials','.dsh','.git','legal-library','knowledge'} and not (Path(directory)/d).is_symlink()
+            dirs[:]=sorted(d for d in dirs if d not in {'.qx-materials','.dsh','.git','legal-library','knowledge','.qx-law-library'} and not (Path(directory)/d).is_symlink()
                            and not getattr((Path(directory)/d).lstat(),'st_file_attributes',0)&0x400)
             for name in sorted(names):
                 path=Path(directory)/name
@@ -283,14 +323,15 @@ class MaterialStore:
                     table='word_revision_chunks';condition='view_id=?';params=[view['id'] if view else None]
                 warnings=json.loads(view['warnings']) if view else ['该修订视图尚无已保存的解析文字。']
                 status=view['status'] if view else 'not_parsed'
-            if page is not None:condition+=' AND page=?';params.append(page)
+            page_info=unpaged_read_info(db,table,condition,params,page,row['page_count'])
+            if page is not None and not page_info:condition+=' AND page=?';params.append(page)
             total=db.execute('SELECT COUNT(*) FROM '+table+' WHERE '+condition,params).fetchone()[0]
             rows=db.execute('SELECT ordinal,page,location,text FROM '+table+' WHERE '+condition+' ORDER BY ordinal LIMIT ? OFFSET ?',(*params,limit,start)).fetchall()
             failed_pages=([r[0] for r in db.execute('SELECT page FROM parse_failures WHERE path=? ORDER BY page',(key,))]
                           if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parse_failures'").fetchone() else [])
         result=read_chunks(rows)
         return {'path':key,'sha256':row['sha256'],'status':status,'total_chunks':total,
-                **({'revision_mode':mode} if mode else {}),
+                **({'revision_mode':mode} if mode else {}),**page_info,
                 'page_count':row['page_count'],
                 'page_out_of_range':bool(page is not None and row['page_count'] is not None and not 1<=page<=row['page_count']),
                 'next_page':page+1 if page is not None and row['page_count'] is not None and 1<=page<row['page_count'] else None,

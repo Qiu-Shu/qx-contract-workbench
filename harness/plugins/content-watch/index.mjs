@@ -53,11 +53,14 @@ async function installOwner(ctx,{stateDir,workspace},dependencies,owner){
     if(disposed)fail('拓客助手已停止。',503);
     await runtime.ensureStarted();
   };
-  const service=await createContentWatch({stateDir,client:{checkLogin:options=>selected().checkLogin(options),
+  const service=await createContentWatch({stateDir,provider:()=>connection.status().provider,client:{checkLogin:options=>selected().checkLogin(options),
     loginQr:options=>selected().loginQr(options),collect:(profile,options)=>selected().collect(profile,options)},
     prepareDelivery:()=>delivery.prepare(),deliver:report=>delivery.deliver(report),draft:(report,item)=>delivery.draft(report,item),ensureStarted,prepare});
-  ctx.provide?.('qxSelectedTopic',{resolve:service.selectedTopic,active:service.activeTopic,detach:service.detachTopic});
   let background=null,backgroundKind=null,disposed=false,mutating=false;
+  ctx.provide?.('qxSelectedTopic',{resolve:service.selectedTopic,active:service.activeTopic,detach:service.detachTopic,search(input,sessionId){
+    if(disposed||mutating){const message='工作台正在关闭或更新设置，请稍后重试。';throw Object.assign(Error(message),{safeMessage:message});}
+    return service.collectForChat(input,sessionId);
+  }});
   const activeRequests=new Set(),lifetime=new AbortController();
   const status=()=>({...service.status(),connection:connection.status(),
     ...(backgroundKind==='draft'?{scriptPending:true}:background?{status:'running'}:{})});
@@ -86,8 +89,8 @@ async function installOwner(ctx,{stateDir,workspace},dependencies,owner){
   route('status',['GET'],()=>json(status()));
   route('profile',['POST'],async data=>{
     if(busy())fail('正在整理，请完成后修改业务方向和目标客户。',409);
+    if(data.platform!==undefined&&!['douyin','xiaohongshu'].includes(data.platform))fail('请选择小红书或抖音。');
     for(const [key,label] of [['practice','业务方向'],['targetClients','目标客户']])if(typeof data[key]!=='string'||!data[key].trim()||data[key].trim().length>500||data[key].includes('\0'))fail(label+'请填写 1–500 字。');
-    if(typeof data.enabled!=='boolean')fail('启用状态无效。');
     await service.saveProfile(data);return json(status());
   });
   route('connection',['POST'],async data=>{
@@ -110,7 +113,10 @@ async function installOwner(ctx,{stateDir,workspace},dependencies,owner){
       if(!report||data.reportId!==report.id||!report.items?.some(item=>item.id===data.itemId))fail('请从本期报告选择有效选题。');
       return start('draft',()=>service.draft(data));
     }
-    if(['prepare','login'].includes(data.action)&&connection.status().provider!=='local-xhs')fail('当前使用 API 采集，请在采集设置中更新 Token。');
+    if(['prepare','login'].includes(data.action)){
+      if(service.status().profile?.platform==='douyin')fail('抖音搜集需要 JustOneAPI，请在采集设置中选择 API 方式。');
+      if(connection.status().provider!=='local-xhs')fail('当前使用 API 采集，请在采集设置中更新 Token。');
+    }
     if(data.action==='prepare')return start('prepare',()=>service.prepare());
     if(data.action==='login')return json({...await service.login(),connection:connection.status()});
     if(data.action==='check-login')await service.checkLogin();
@@ -122,13 +128,10 @@ async function installOwner(ctx,{stateDir,workspace},dependencies,owner){
   for(const [file,type] of [['client.js','text/javascript'],['panel.css','text/css']])ctx.connection.fetch.register({
     path:'/api/qx-content-watch/'+file,methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(new URL(file,import.meta.url)),
       {headers:{'content-type':type+'; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});
-  let timer,initial;
-  const tick=()=>{if(!disposed&&!busy()&&!mutating)void service.tick().catch(()=>{});};
-  if(dependencies.schedule!==false){timer=setInterval(tick,60000);timer.unref?.();initial=setTimeout(tick,30000);initial.unref?.();}
   let shutdown;
   function dispose(){
     if(shutdown)return shutdown;
-    disposed=true;lifetime.abort();clearInterval(timer);clearTimeout(initial);delivery.dispose();
+    disposed=true;lifetime.abort();delivery.dispose();
     shutdown=(async()=>{
       await Promise.all([Promise.allSettled([...activeRequests,service.dispose(),background]),runtime.stop()]);
       await owner.close();

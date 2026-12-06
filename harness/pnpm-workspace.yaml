@@ -11,3 +11,6 @@ patchedDependencies:
   '@deepseek-ai/dsh-client-ui-skill@0.2.2-alpha.2': patches/@deepseek-ai__dsh-client-ui-skill@0.2.2-alpha.2.patch
   '@deepseek-ai/dsh-client-ui-tool@0.2.2-alpha.2': patches/@deepseek-ai__dsh-client-ui-tool@0.2.2-alpha.2.patch
   '@deepseek-ai/dsh-client-ui-workspace@0.2.2-alpha.2': patches/@deepseek-ai__dsh-client-ui-workspace@0.2.2-alpha.2.patch
+  '@deepseek-ai/dsh-api-workspace-files@0.2.2-alpha.2': patches/@deepseek-ai__dsh-api-workspace-files@0.2.2-alpha.2.patch
+  '@deepseek-ai/dsh-office-to-pdf@0.2.2-alpha.2': patches/@deepseek-ai__dsh-office-to-pdf@0.2.2-alpha.2.patch
+  '@deepseek-ai/dsh-api-session-controller@0.2.2-alpha.2': patches/@deepseek-ai__dsh-api-session-controller@0.2.2-alpha.2.patch

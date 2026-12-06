@@ -69,6 +69,7 @@ def verified_stream(source, expected, directory):
 def docx_style_fallback(raw, revision_mode):
     """Read body text from the same package bytes already checked by parse_docx."""
     from docx_delivery import _paragraphs, _w, _xml
+    from cn_contract.documents.docx_adapter import word_form_symbol
     from cn_contract.documents.docx_styles import EffectiveStyles, StyleDependencyError
     with ZipFile(BytesIO(raw)) as archive:
         root = _xml(archive.read('word/document.xml'))
@@ -85,7 +86,7 @@ def docx_style_fallback(raw, revision_mode):
             pass  # Unresolved inherited appearance is reported, not a reason to lose text.
         values = []
         for node in paragraph.iter():
-            if node.tag not in {_w(tag) for tag in ('t', 'delText', 'tab', 'br', 'cr')}: continue
+            if node.tag not in {_w(tag) for tag in ('t', 'delText', 'tab', 'br', 'cr', 'sym')}: continue
             ancestors = list(node.iterancestors())
             if next((a for a in ancestors if a.tag == _w('p')), None) is not paragraph: continue
             if any(a.tag in excluded for a in ancestors): continue
@@ -99,8 +100,11 @@ def docx_style_fallback(raw, revision_mode):
                                  for prop in run.findall(_w('rPr')) for flag in prop
                                  if flag.tag in {_w('vanish'), _w('webHidden')})
                 if hidden: continue
-            values.append(node.text or '' if node.tag in {_w('t'), _w('delText')}
-                          else '\t' if node.tag == _w('tab') else '\n')
+            if node.tag == _w('sym'):
+                values.append(word_form_symbol(node) or '')
+            else:
+                values.append(node.text or '' if node.tag in {_w('t'), _w('delText')}
+                              else '\t' if node.tag == _w('tab') else '\n')
         value = ''.join(values)
         if value.strip(): yield value, 'word/document.xml:' + root.getroottree().getpath(paragraph)
 
@@ -115,6 +119,14 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
             db.execute('DELETE FROM parsed_pages WHERE path=?',(key,));existing=set()
         if record['status']=='pending':db.execute('DELETE FROM parse_failures WHERE path=?',(key,))
         warnings=[];extension=material_extension(source);ordinal=0
+        legacy_html = extension in {'.html', '.htm'} and store.legacy_html_chunks(db, key)
+        if extension == '.doc':
+            with source.open('rb') as candidate:
+                if candidate.read(4) == b'PK\x03\x04':
+                    with ZipFile(source) as package:
+                        if 'word/document.xml' in package.namelist():
+                            extension = '.docx'
+                            warnings.append('原文件名为 DOC，包内签名为 OOXML Word，按 DOCX 读取。')
         def add(value,location,page=None):
             nonlocal ordinal
             for offset in range(0,len(value),CHARS):
@@ -173,6 +185,14 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                         if value.strip():add(value,f'page:{number}:native',number)
                         if force_ocr or not value.strip() or images:
                             width,height=page.get_size()
+                            if height > 4 * width and height > 2400:
+                                from material_scan import tall_page_rows
+                                rows, issues = tall_page_rows(page, number, native_rects)
+                                for row in rows:
+                                    add(row['value'], row['location'], number)
+                                warnings.extend(issues)
+                                page_done(number)
+                                continue
                             bitmap=page.render(scale=min(2,2400/max(width,height)))
                             try:
                                 regions=[];converter=bitmap.get_posconv(page)
@@ -208,6 +228,8 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
                 # Another parser may have committed a view after the initial lookup.
                 store.freeze_selected_word_view(db,key,record['sha256'])
                 store.capture_linked_material(db,key,record['sha256'])
+            if legacy_html:
+                store.capture_linked_material(db, key, record['sha256'])
             db.execute('DELETE FROM chunks WHERE path=?',(key,))
             if extension in {'.txt','.md','.csv','.tsv','.json'}:
                 with verified_stream(source, record['sha256'], store.internal) as data:
@@ -275,18 +297,22 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
         _, _, latest = store.current(path, db)
         check_digest(record['sha256'], latest['sha256'])
         count=db.execute('SELECT COUNT(*) FROM chunks WHERE path=?',(key,)).fetchone()[0]
-        status='partial' if next_page else 'ready' if count else 'no_text'
+        pages_with_text = {r[0] for r in db.execute('SELECT DISTINCT page FROM chunks WHERE path=?',(key,))} if total_pages else set()
+        unread_pages = sorted(existing - pages_with_text) if total_pages else []
+        status='partial' if next_page or (count and unread_pages) else 'ready' if count else 'no_text'
         old_warnings=[w for w in json.loads(record['warnings']) if not w.startswith('未完成页 ')] if total_pages else []
         failures=db.execute('SELECT page,detail FROM parse_failures WHERE path=? ORDER BY page',(key,)).fetchall()
         warnings.extend(row['detail'] for row in failures)
         warnings=list(dict.fromkeys(old_warnings+warnings))
         db.execute('UPDATE materials SET status=?,page_count=?,warnings=? WHERE path=?',
                    (status,total_pages,json.dumps(warnings,ensure_ascii=False),key))
+        if legacy_html:
+            store.advance_html_snapshots(db, key, record['sha256'])
         if extension=='.docx':
             store.archive_word_view(db,key,record['sha256'],revision_mode,status,json.dumps(warnings,ensure_ascii=False))
     return {'path':key,'status':status,'chunks':count,'total_pages':total_pages,
             **({'revision_mode':revision_mode} if extension=='.docx' else {}),
-            'next_page':next_page,'failed_pages':[row['page'] for row in failures],'warnings':warnings[:20],
+            'next_page':next_page,'failed_pages':[row['page'] for row in failures],'unread_pages':unread_pages,'warnings':warnings[:20],
             'next_step':'已提取内容可先 read_material 使用；未完成页可用 start_page 和 page_count=1 单独重试。'}
 
 

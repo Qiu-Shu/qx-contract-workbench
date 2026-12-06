@@ -8,7 +8,11 @@ const window = {};
 let script = '';
 try { script = await readFile(new URL('./evidence-model.js', import.meta.url), 'utf8'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
-if (script) vm.runInNewContext(script, {window, URL});
+if (script) {
+  const context={window,URL};
+  vm.runInNewContext(await readFile(new URL('./citation-layout.cjs',import.meta.url),'utf8'),context);
+  vm.runInNewContext(script,context);
+}
 function api() { assert.ok(window.qxEvidenceModel, 'evidence model is missing'); return window.qxEvidenceModel; }
 const event = (seq, type, data) => ({type:'event',event:{seq,type,time:seq,data}});
 const call = (seq,id,name,args={},turn=1) => event(seq,'tool/call',{turn,step:1,callId:id,name,arguments:JSON.stringify(args)});
@@ -28,6 +32,17 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 const lawName = '中华人民共和国合成资料查阅条例';
 const lawUrl = 'https://www.gov.cn/test-law';
+test('a public-case receipt follows its recorded type, source and read range',()=>{
+  const reference='CASE:'+'2'.repeat(64),args={record_id:'1'.repeat(64),version_id:'3'.repeat(64),start:0};
+  const quote='示例裁判文字。',sha='4'.repeat(64),collection='gazette_cases';
+  const data={state:'read',collection,title:'合成公报案例',text:quote,citation_label:reference,source_sha256:sha,
+    source_url:'http://gongbao.court.gov.cn/Details/test',receipt:{...args,end:Array.from(quote).length,source_sha256:sha,collection}};
+  const history=build([call(1,'case','mcp__qx_knowledge__read_precedent',args),result(2,'case',data),answer(3,'answer',quote+' '+reference)]);
+  const [source]=api().citationsForMessage(history,history.messages[0]);assert.equal(source.type,'case');assert.equal(source.siteName,'公报案例');
+  assert.equal(source.text,quote);assert.equal(source.reference,reference);assert.equal(api().lawProvision(source),null);
+  const mismatch=build([call(1,'case','mcp__qx_knowledge__read_precedent',{...args,start:1}),result(2,'case',data),answer(3,'answer',reference)]);
+  assert.equal(api().citationsForMessage(mismatch,mismatch.messages[0]).length,0);
+});
 const lawBody = '# '+lawName+'\n\n第七条　第一款　登记测试文件。\n第二款　应当核对合成记录。\n\n第八条之一　仅处理虚构材料。\n此行未标明款序。';
 const lawRead = (seq,body,partial=false) => [call(seq,'law'+seq,'web_fetch',{url:lawUrl}),
   result(seq+1,'law'+seq,fetched(body,lawUrl),{url:lawUrl,statusCode:200,truncated:partial})];

@@ -40,11 +40,12 @@ test('legacy case memory rejects stale sources in rendered and canonical payload
     }
   }finally{f.service.dispose();}
 });
-test('legacy case-memory payloads share native knowledge budget and cannot return oversize canonical values',async()=>{
+test('legacy case-memory and library reads pass large results only in their permitted scope',async()=>{
   const f=fixture();try{f.add('a');f.store.project({id:caseId,title:'虚构案件'});f.store.bind('a',caseId);const post=f.listeners.get('tools/post-execute'),exec={name:'mcp__qx_case_memory__read_case_memory',agent:{session:{id:'a'}}};
-    const result=await post(exec,{content:[{type:'text',text:'短显示'}],value:{structuredContent:{case_id:caseId,content:'原文'.repeat(5000)}}},async()=>({kind:'accept'}));assert.equal(result.kind,'block');assert.match(result.feedback[0].text,/预算/);assert.equal(result.value,undefined);
+    const allowed={kind:'accept'},large={content:[{type:'text',text:'短显示'}],value:{structuredContent:{case_id:caseId,content:'原文'.repeat(5000)}}};
+    assert.equal(await post(exec,large,async()=>allowed),allowed);
     const small={content:[{type:'text',text:'短显示'}],value:{structuredContent:{case_id:caseId,content:'a'.repeat(9000)}}};assert.equal((await post(exec,small,async()=>({kind:'accept'}))).kind,'accept');
-    assert.equal((await post({...exec,name:'mcp__qx_knowledge__read_knowledge'},{content:[{type:'text',text:'b'.repeat(9000)}]},async()=>({kind:'accept'}))).kind,'block');
+    assert.equal((await post({...exec,name:'mcp__qx_knowledge__read_knowledge'},{content:[{type:'text',text:'b'.repeat(9000)}]},async()=>({kind:'accept'}))).kind,'accept');
     assert.equal((await post(exec,{content:[],value:{case_id:'other-case',content:'跨案'}},async()=>({kind:'accept'}))).kind,'block');
   }finally{f.service.dispose();}
 });

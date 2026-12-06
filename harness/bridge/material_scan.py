@@ -49,6 +49,91 @@ def source_layout(source):
     except (ValueError,TypeError):return None
 
 
+def _row_image(original, info):
+    from contextlib import closing
+    import io
+    from PIL import Image
+
+    width,height = original.get_size()
+    if not all(math.isfinite(x) and x > 0 for x in (width,height)) or info.get('rotation_degrees'):
+        return None
+    strip = info.get('strip')
+    if strip is not None:
+        if not isinstance(strip,dict) or strip.get('pdf_page_size') != [width,height]:
+            return None
+        scale = min(2.0,1440 / width)
+        top,bottom = strip['top_px'],strip['bottom_px']
+        if (strip.get('scale') != scale or type(top) is not int or type(bottom) is not int
+                or not 0 <= top < bottom <= math.ceil(height*scale) or bottom-top > 1600):
+            return None
+        crop = (0,max(0,height-bottom/scale),0,top/scale)
+        pdf_boxes = info['pdf_boxes']
+    else:
+        # reader.parse renders these upright, before OCR, with this exact scale.
+        scale = min(2.0,2400 / max(width,height))
+        top,crop,pdf_boxes = 0,(0,0,0,0),None
+    if info['image_size'] != [math.ceil(width*scale),math.ceil(height*scale)]:
+        return None
+    boxes = info['boxes']
+    if (not isinstance(boxes,list) or not 1 <= len(boxes) <= 128
+            or (strip is not None and (not isinstance(pdf_boxes,list) or len(boxes)!=len(pdf_boxes)))):
+        return None
+    if set(info.get('flags', ())) & {'uncertain_geometry','overlapping_geometry','sideways_geometry'}:
+        return None
+    with closing(original.render(scale=scale,crop=crop)) as bitmap:
+        converter = bitmap.get_posconv(original)
+        xs,ys = [],[]
+        for index,shape in enumerate(boxes):
+            if not _bounds(shape):
+                return None
+            for pos,(x,y) in enumerate(shape):
+                if (not all(type(v) in (float,int) and math.isfinite(v) for v in (x,y))
+                        or not 0 <= x <= bitmap.width or not 0 <= y-top <= bitmap.height):
+                    return None
+                if pdf_boxes is not None:
+                    pdf_shape = pdf_boxes[index]
+                    if len(pdf_shape)!=4 or len(pdf_shape[pos])!=2:
+                        return None
+                    if not all(type(v) in (float,int) and math.isfinite(v) for v in pdf_shape[pos]):
+                        return None
+                    bx,by = converter.to_bitmap(*pdf_shape[pos])
+                    if abs(bx-x)>2 or abs(by-(y-top))>2:
+                        return None
+                xs.append(x)
+                ys.append(y-top)
+        if max(ys)-min(ys)>192:
+            return None
+        box = (max(0,math.floor(min(xs))-4),max(0,math.floor(min(ys))-4),
+               min(bitmap.width,math.ceil(max(xs))+4),min(bitmap.height,math.ceil(max(ys))+4))
+        with bitmap.to_pil() as image, image.crop(box) as row:
+            row.thumbnail((1200,200),Image.Resampling.LANCZOS)
+            buffer = io.BytesIO()
+            row.save(buffer,format='PNG')
+            return buffer.getvalue() if buffer.tell()<=256*1024 else None
+
+
+def row_preview(file_path, location, page):
+    """Render one line from an authorized original using the sizes saved by the parser."""
+    from contextlib import closing
+    import base64
+    parsed = source_layout({'location':location}) if isinstance(location,str) else None
+    if not parsed or type(page) is not int or page<1 or parsed[0][1]!=f'page:{page}':
+        return None
+    match,info = parsed
+    if not isinstance(info,dict):
+        return None
+    try:
+        import pypdfium2
+        with pypdfium2.PdfDocument(file_path) as document, closing(document[page-1]) as original:
+            png = _row_image(original,info)
+        if png:
+            return {'mime':'image/png','data':base64.b64encode(png).decode('ascii'),
+                    'page':page,'row':int(match[2])}
+    except (ImportError,IndexError,KeyError,TypeError,ValueError,OverflowError,OSError,RuntimeError):
+        return None
+    return None
+
+
 def source_warnings(source):
     location=source.get('location','')
     if location.startswith('xlsx:') and ':row:' in location:
@@ -184,6 +269,87 @@ def _native_duplicate(block, regions, rotation, size):
         overlap=max(0,min(right,c)-max(left,a))*max(0,min(bottom,d)-max(top,b))
         if min(area,other)>0 and overlap>=.8*min(area,other) and overlap>=.6*max(area,other):return True
     return False
+
+
+def tall_page_rows(page, number, native_rects=(), extract=None):
+    """Render only one strip at a time. Keep real page and pixel/PDF coordinates."""
+    width, height = page.get_size()
+    scale = min(2.0, 1440 / width)
+    full_size = [math.ceil(width * scale), math.ceil(height * scale)]
+    # Each 1,600-pixel strip overlaps the next by 160 pixels.
+    extract = extract or ocr_rows
+    rows, warnings, previous = [], [], []
+    top = 0
+    while top < full_size[1]:
+        bottom = min(top + 1600, full_size[1])
+        crop = (0, max(0, height - bottom / scale), 0, top / scale)
+        bitmap = page.render(scale=scale, crop=crop)
+        current = []
+        try:
+            converter = bitmap.get_posconv(page)
+            native = []
+            for (x0, y0, x1, y1), text in native_rects:
+                pts = [converter.to_bitmap(x, y) for x, y in ((x0,y0),(x1,y0),(x1,y1),(x0,y1))]
+                xs, ys = zip(*pts)
+                native.append({'text':text, 'box':[min(xs), min(ys), max(xs), max(ys)]})
+            image = bitmap.to_pil().convert('RGB')
+            try:
+                part, issues = extract(image, number, native_regions=native)
+            finally:
+                image.close()
+            warnings.extend(issues)
+            if not part:
+                warnings.append(f'page:{number} 原页图像区域 y={top}–{bottom} 未识别到文字，需核对原件。')
+            for row in part:
+                info = json.loads(row['location'].split(':layout:',1)[1])
+                rotation = info.pop('rotation_degrees', 0)
+                def original_point(point):
+                    x, y = point
+                    if rotation == 90: return bitmap.width - y, x
+                    if rotation == 180: return bitmap.width - x, bitmap.height - y
+                    if rotation == 270: return y, bitmap.height - x
+                    return x, y
+
+                local = [[original_point(pt) for pt in box] if box else [] for box in info['boxes']]
+                boxes = [[[x, y+top] for x,y in box] for box in local]
+                all_points = [p for box in boxes for p in box]
+                bounds = None
+                if all_points:
+                    xs, ys = zip(*all_points)
+                    bounds = [min(xs),min(ys),max(xs),max(ys)]
+                # Keep two different readings. Only remove spatially coincident, equal text.
+                value = re.sub(r'\s+', '', row['value'])
+                if bounds and any(text == value and _same_strip_line(box, bounds) for text,box in previous):
+                    continue
+                if bounds and bounds[3] >= bottom - 160:
+                    current.append((value, bounds))
+                info.update(boxes=boxes, image_size=full_size, row_linking_uncertain=True,
+                            pdf_boxes=[[converter.to_page(round(x), round(y)) for x,y in box] for box in local],
+                            strip={'top_px':top, 'bottom_px':bottom, 'scale':scale, 'ocr_rotation':rotation,
+                                   'pdf_page_size':[width,height]})
+                # Grid and crop reviews use the OCR strip's own coordinate system.
+                for key in ('scan_grid','ocr_reviews','header_bindings'):
+                    if key in info:
+                        info['strip'][key] = info.pop(key)
+                rows.append({'page':number, 'value':row['value'], 'info':info})
+        finally:
+            bitmap.close()
+        if bottom == full_size[1]:
+            break
+        previous = current
+        top = bottom - 160
+    for i,row in enumerate(rows,1):
+        layout = row.pop('info')
+        layout.update(row_count=len(rows), content_first_row=1, content_last_row=len(rows))
+        row['location'] = f'page:{number}:ocr-row:{i}:layout:' + json.dumps(layout, ensure_ascii=False, separators=(',',':'))
+    warnings.append('超长原页按重叠带识别，位置绑定原页。边缘文字、数字及否定词仍需人工核对。')
+    return rows, list(dict.fromkeys(warnings))
+
+
+def _same_strip_line(a,b):
+    overlap = max(0,min(a[2],b[2])-max(a[0],b[0])) * max(0,min(a[3],b[3])-max(a[1],b[1]))
+    area = max((a[2]-a[0])*(a[3]-a[1]), (b[2]-b[0])*(b[3]-b[1]))
+    return area > 0 and overlap / area > .65
 
 
 def ocr_rows(image, page=1, prefix='page', recognize=None, native_regions=()):

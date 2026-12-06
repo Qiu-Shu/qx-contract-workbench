@@ -9,7 +9,7 @@ from pathlib import Path
 import posixpath
 import re
 from tempfile import NamedTemporaryFile
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from lxml import etree as ET
@@ -138,11 +138,15 @@ def _filename(filename):
         raise ValueError('filename 不能使用系统保留名称。')
 
 
-def _publish(store, filename, data):
+def _publish(store, filename, data, case_id=None):
     _filename(filename)
     directory = store.root / 'drafts'
-    if directory.exists(): store.safe(directory, internal=True)
-    directory.mkdir(exist_ok=True)
+    if case_id is not None:
+        if not isinstance(case_id,str) or str(UUID(case_id)) != case_id:
+            raise ValueError('案件编号无效。')
+        directory = directory / case_id
+    store.safe(directory, must_exist=False, internal=True)
+    directory.mkdir(parents=True, exist_ok=True)
     store.safe(directory, internal=True)
     temporary = None
     try:
@@ -341,8 +345,76 @@ def write_review_docx(workspace, source, filename, edits, author='律师', sourc
     return result
 
 
-def list_templates():
-    return json.loads(MANIFEST.read_text(encoding='utf-8'))
+# A draft can leave these execution details for its signer. Mixed fields such as
+# 裁决编号及日期 and substantive dates such as 调查基准日 still require case facts.
+_DRAFT_FORMALITIES = frozenset((
+    '出具日期', '提交日期', '申请日期', '签署日期', '签署人', '签署与用印', '编制人及日期',
+    '承办律师及日期', '甲方签署栏', '乙方签署栏', '甲方签署人', '乙方签署人',
+    '甲方签署日期', '乙方签署日期', '甲方签章日期', '乙方签章日期',
+))
+
+
+def _word_pairs(text):
+    return {word[i:i+2] for word in re.findall(r'\w+', text.casefold())
+            for i in range(len(word)-1)}
+
+
+def _registered_asset(template):
+    directory = MANIFEST.parent / ('contracts' if template['kind'] == 'contract' else 'practice')
+    location = (directory / template['asset']).resolve(strict=True)
+    if location.parent != directory.resolve() or location.suffix != '.docx':
+        raise ValueError('模板文件位置无效。')
+    return location
+
+
+def _field_layout(template):
+    data = _registered_asset(template).read_bytes()
+    if sha256(data).hexdigest() != template['source']['sha256']:
+        raise ValueError('模板版本变化，请核对底稿与目录中登记的版本。')
+    with ZipFile(BytesIO(data)) as archive:
+        body = _xml(archive.read('word/document.xml'))
+    return list(dict.fromkeys(line for p in body.iter(_w('p')) if '{{' in (line := _text(p))))
+
+
+def list_templates(kind='', template_id='', query='', task=''):
+    terms = query.casefold().split()
+    templates = []
+    discover = bool(task.strip()) and not template_id
+    for path, kinds in [(MANIFEST, ('complaint', 'evidence')),
+                        (MANIFEST.parent / 'contracts' / 'catalog.json', ('contract',)),
+                        (MANIFEST.parent / 'practice' / 'catalog.json', ('practice',))]:
+        if kind and kind not in kinds:
+            continue
+        if discover and not kind and path == MANIFEST:
+            continue
+        for item in json.loads(path.read_text(encoding='utf-8'))['templates']:
+            if (kind and item['kind'] != kind) or (template_id and item['id'] != template_id):
+                continue
+            if discover:
+                templates.append({key: item.get(key, '') for key in ('id', 'name', 'purpose')})
+                continue
+            searchable = ' '.join(item.get(key, '') for key in ('id', 'name', 'purpose')).casefold()
+            if all(term in searchable for term in terms):
+                if item['kind'] == 'practice' and not template_id:
+                    item = {key: item[key] for key in ('id', 'kind', 'name', 'purpose')}
+                elif item['kind'] in ('practice', 'contract'):
+                    item['deferrable_fields'] = [field for field in item['input_fields'] if field in _DRAFT_FORMALITIES]
+                    item['field_layout'] = _field_layout(item)
+                templates.append(item)
+        if template_id and templates:
+            break
+    if discover:
+        # Rank the menu for convenience. Keep every title available for semantic
+        # selection when an ordinary-language request shares no words with it.
+        clues = _word_pairs(task)
+        templates.sort(key=lambda item: -(2*len(clues & _word_pairs(item['name']))
+                                         + len(clues & _word_pairs(item['purpose']))))
+        for item in templates[6:]:
+            item.pop('purpose')
+        return {'templates': templates, 'count': len(templates),
+                'notice': '结合当前案件已读取的材料、出具主体、阶段及请求判断文种。排序仅为文字线索。'
+                          '用 template_id 读取候选用途和字段；文种确有歧义才向律师询问区分事实。'}
+    return {'templates': templates, 'notice': '按名称或用途检索，选定后传 template_id 查看完整字段和复核事项。'}
 
 
 def _items(value, label):
@@ -350,16 +422,190 @@ def _items(value, label):
     return [_string(item, f'{label}[{i}]', empty=False) for i, item in enumerate(value)]
 
 
-def generate_template_document(workspace, template_id, filename, data, author=''):
+def _evidence_rows(template, data):
+    spec = template['repeat_table']
+    columns = spec['columns']
+    key = spec['input_key']
+    rows = data[key]
+    if set(data) != set(spec['document_fields']) | {key} or not isinstance(rows, list) or not rows:
+        raise ValueError('请提供全部文书字段和至少一行明细。')
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or row.keys() != set(columns):
+            raise ValueError(f'明细第 {i} 行的列须为：' + '、'.join(columns))
+        for column in columns:
+            _string(row[column], f'明细第 {i} 行的{column}', empty=False)
+    # The shipped Word blank has two sample rows for manual filling in older versions.
+    flat = {field: data[field] for field in spec['document_fields']}
+    for prefix, row in zip(('首项', '次项'), (rows[0], rows[min(1, len(rows)-1)])):
+        flat.update({prefix + col: row[col] for col in columns})
+
+    def fit_table(document):
+        from docx.table import _Row
+        table, = document.tables
+        if len(table.rows) != 3 or [c.text for c in table.rows[0].cells] != columns:
+            raise ValueError('底稿明细列与目录不一致，请核对模板版本。')
+        prototype = table.rows[-1]._tr
+        if len(rows) == 1:
+            table._tbl.remove(prototype)
+        for row in rows[2:]:
+            extra = deepcopy(prototype)
+            table._tbl.append(extra)
+            for cell, col in zip(_Row(extra, table).cells, columns):
+                cell.paragraphs[0].runs[0].text = row[col]
+    return flat, fit_table
+
+
+def _append_field_record(document, template, data, roles):
+    from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
+    from docx.oxml import OxmlElement
+    from docx.shared import Cm, Pt
+
+    # Transfer the registered topics and the draft's explicit list items into writable rows.
+    administrative = {'项目名称','调查项目','范围','项目与日期','用途与收件人','编制人及日期'}
+    topics = [field for field in template['input_fields'] if field not in administrative]
+    for field in list(topics):
+        if not re.search(r'补件|补充文件|核查事项|核查清单|待办事项|待交资料', field):
+            continue
+        body = data.get(field, '')
+        if not isinstance(body, str):
+            continue
+        topics.extend(m.strip() for m in re.findall(
+            r'(?:^|[\s】；;。])(?:[（(]\d+[)）]|\d+[.、．])\s*([^；;。\n]+)', body) if m.strip())
+        for item in re.findall(r'[□☐][ \t　]*([^□☐\r\n]+)', body):
+            label = item.strip(' \t　；;。')
+            if label and label not in ('已核','待核','不适用','已核实','未取得'):
+                topics.append(label)
+    topics = list(dict.fromkeys(topics))
+    if not topics:
+        topics = ['现场事项']
+    section = document.sections[-1]
+    width = section.page_width - section.left_margin - section.right_margin
+
+    def table_with_header(titles, proportions):
+        table = document.add_table(rows=1, cols=len(titles))
+        table.style = 'Table Grid'
+        table.autofit = False
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        for i,(title,part) in enumerate(zip(titles, proportions)):
+            table.columns[i].width = int(width*part)
+            cell = table.rows[0].cells[i]
+            cell.width = table.columns[i].width
+            cell.paragraphs[0].add_run(title).bold = True
+        table.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
+        return table
+
+    def blank_row(table, labels, height):
+        row = table.add_row()
+        row.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+        row.height = Cm(height)
+        row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+        for i,(cell,label) in enumerate(zip(row.cells,labels)):
+            cell.width = table.columns[i].width
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            para = cell.paragraphs[0]
+            para.paragraph_format.space_after = Pt(0)
+            para.paragraph_format.line_spacing = 1.15
+            para.add_run(label).font.size = Pt(10.5)
+
+    for start in range(0,len(topics),8):
+        heading = document.add_paragraph('现场核对记录' if start==0 else '现场核对记录（续）',style='Heading 1')
+        heading.paragraph_format.page_break_before = True
+        document.add_paragraph('逐项勾选核对结果，手写现场所见、待办事项或材料编号。')
+        table = table_with_header(('核对事项','核对结果','现场补记及凭证编号'),(.29,.23,.48))
+        last = start+8>=len(topics)
+        for label in topics[start:start+8]+(['',''] if last else []):
+            blank_row(table,(label,'□ 已核\n□ 待核\n□ 不适用',''),1.48)
+    document.add_paragraph('现场会签',style='Heading 2')
+    signatures = table_with_header(('签署角色','本人签名','实际签署日期'),(.29,.41,.30))
+    for role in roles:
+        blank_row(signatures,(role,'',''),1.45)
+
+
+def generate_template_document(workspace, template_id, filename, data, author='', defer_formalities=False, *, case_id=None,
+                               draft_origin_date=None, field_record=None):
     """Build a clean document with the supplied template's layout, never its example facts."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
     from docx.oxml import OxmlElement
     from docx.shared import Pt, Twips, RGBColor
     _filename(filename); _string(author, 'author')
-    template = next((t for t in list_templates()['templates'] if t['id'] == template_id), None)
+    template = next(iter(list_templates(template_id=template_id)['templates']), None)
     if template is None: raise ValueError('模板编号不存在，请先 list_templates。')
     if not isinstance(data, dict): raise ValueError('data 必须为对象。')
+    if template['kind'] in ('contract', 'practice'):
+        from custom_word_template import render_word_fields
+        fit_table = None
+        row_count = None
+        deferred = []
+        if defer_formalities:
+            data = dict(data)
+            authority, award = data.get('仲裁机构'), data.get('裁决编号及日期')
+            if (isinstance(authority,str) and authority.strip() and isinstance(award,str) and authority.strip() in award and '作出' in award
+                    and any(re.search(r'{{\s*仲裁机构\s*}}作出{{\s*裁决编号及日期\s*}}',line) for line in template['field_layout'])):
+                raise ValueError('底稿已写“仲裁机构作出”。裁决编号及日期只填裁决编号和日期，例如“（年份）案号裁决（作出日期）”。')
+            for field in template['input_fields']:
+                value = data.get(field)
+                empty = value is None or (isinstance(value, str) and not value.strip())
+                if isinstance(value, str) and re.fullmatch(
+                        rf'[【（(\[]?(?:{re.escape(field)})?(?:待补(?:充)?|待填(?:写)?|待核(?:实)?|待确认|待定|未定|未提供|未知)[】）)\]]?',
+                        value.strip()):
+                    empty = True
+                if empty and field in template['deferrable_fields']:
+                    data[field] = f'【{field}待补】'
+                    deferred.append(field)
+                elif empty and field in data:
+                    data[field] = None
+        if 'repeat_table' in template and template['repeat_table']['input_key'] in data:
+            row_count = len(data['明细']) if isinstance(data['明细'], list) else 0
+            data, fit_table = _evidence_rows(template, data)
+        fields = set(template['input_fields'])
+        missing = sorted(field for field in fields if field not in data or data[field] is None
+                         or (isinstance(data[field], str) and not data[field].strip()))
+        extra = sorted(str(field) for field in data if field not in fields)
+        if missing or extra:
+            details = (['尚需填写：' + '、'.join(missing)] if missing else []) + (['未识别：' + '、'.join(extra)] if extra else [])
+            raise ValueError('请核对模板字段。' + '。'.join(details))
+        # Older callers supplied only a duration. An agreed trigger in a complete
+        # clause takes its place and must never be combined with a default event.
+        defaulted = []
+        for field, spelling in template.get('bare_period_format', {}).items():
+            value = data.get(field)
+            if isinstance(value, str) and re.fullmatch(
+                    r'\s*[零〇一二两三四五六七八九十百千万\d]+\s*个?(?:工作日|自然日|日历日|日|天|月|年)(?:以?内)?\s*', value):
+                term = value.strip()
+                if spelling.endswith('{期限}内'):
+                    term = re.sub(r'以?内$', '', term)
+                period = spelling.replace('{期限}', term)
+                data = {**data, field:period}
+                defaulted.append(f'{field}沿用底稿起算条件“{period}”，请在发签前核对。')
+        # The catalog selects the asset. A user-supplied path is never a template ID.
+        use_record = defer_formalities and field_record in ('review','legal_engineering') and template['kind']=='practice' and re.search(
+            r'(?:核查|查验|核验|核对|勘查|踏勘|调查)(?:工作)?(?:表|清单|记录)', template['name'])
+        if draft_origin_date:
+            datetime.strptime(draft_origin_date, '%Y年%m月%d日')
+        def edit_document(doc):
+            if fit_table:
+                fit_table(doc)
+            if draft_origin_date:
+                existing = doc.core_properties.comments or ''
+                doc.core_properties.comments = (existing + '\n经办底稿日期：' + draft_origin_date).strip()
+            if use_record:
+                roles = ('法务核对人','总工复核人') if field_record=='legal_engineering' else ('现场核对人','复核人')
+                _append_field_record(doc,template,data,roles)
+        result = render_word_fields(_store(workspace), lambda: _registered_asset(template), filename, data,
+                                    source_sha256=template['source']['sha256'], author=author, edit_document=edit_document,
+                                    case_id=case_id)
+        result.pop('source_path')
+        result.update(template_id=template_id, template_source=template['source'],
+                      counts={'fields': len(fields)}, warnings=defaulted, notice=template['notice'])
+        if deferred:
+            result.update(deferred_fields=deferred)
+            result['warnings'].append('定稿前填写：'+'、'.join(deferred))
+        if defer_formalities and template['kind']=='contract':
+            result['warnings'].append('发签前请核对样板固定条款与本案约定。'+template['notice'])
+        if row_count is not None:
+            result['counts']['rows'] = row_count
+        return result
     if template['kind'] == 'complaint':
         parties = _items(data.get('parties'), 'parties'); claims = _items(data.get('claims'), 'claims'); facts = _items(data.get('facts'), 'facts')
     else:
@@ -451,7 +697,7 @@ def generate_template_document(workspace, template_id, filename, data, author=''
     with ZipFile(BytesIO(output.getvalue())) as archive:
         for name in archive.namelist():
             if name.endswith(('.xml', '.rels')): _xml(archive.read(name))
-    result = _publish(_store(workspace), filename, output.getvalue())
+    result = _publish(_store(workspace), filename, output.getvalue(), case_id=case_id)
     result.update(status='draft', template_id=template_id, template_source=template['source'],
                   counts=counts, warnings=warnings,
                   notice='按所选模板版式生成干净草稿，仅使用传入内容；请核对事实、诉请、证据和实际分页。')

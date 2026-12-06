@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir,realpath,lstat,readFile,unlink} from 'node:fs/promises';
 import {createReadStream,createWriteStream} from 'node:fs';
-import {resolve,dirname,join,extname,sep} from 'node:path';
+import {resolve,dirname,join,basename,extname,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
@@ -11,6 +11,7 @@ import {installRealname} from './realname.mjs';
 export const name='qx-upload-privacy';
 export const inject=['connection'];
 const formats=new Set('.txt .md .csv .tsv .json .html .htm .rtf .doc .docx .pdf .xls .xlsx .ppt .pptx .odt .ods .odp .png .jpg .jpeg .webp .gif .bmp .tif .tiff'.split(' '));
+const exportTypes=new Map([['docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document'],['pdf','application/pdf']]);
 const root=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const errorResponse=(error,status=400)=>Response.json({error},{status,headers:{'cache-control':'no-store'}});
 function ownerRequest(request){
@@ -53,17 +54,37 @@ export function apply(ctx,config={}){
   ctx.connection.fetch.register({path:'/api/qx-privacy/review.js',methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(join(root,'plugins/privacy/review.js')),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});
   ctx.connection.fetch.register({path:'/api/qx-privacy/realname-client.js',methods:['GET'],requestBody:'buffered',fetch:async()=>new Response(await readFile(join(root,'plugins/privacy/realname-client.js')),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})});
   ctx.connection.fetch.register({path:'/api/qx-privacy/confirm',methods:['POST'],requestBody:'buffered',fetch:async request=>{
+    let temporary;
     try{
       if(!ownerRequest(request))return errorResponse('请从工作台复核资料。',403);
       if(disposed)return errorResponse('脱敏服务正在重启，请稍后确认。',503);
       const body=await request.json();
+      const format=body.export_format;
+      if(format!==undefined&&!exportTypes.has(format))return errorResponse('不支持此导出格式。');
       const result=await runPrivacy(config.python,{action:'confirm',vault_dir:vault,workspace_dir:workspace,
-        document_id:body.document_id,review_token:body.review_token,text:body.text,manual_replacements:body.manual_replacements},children,request.signal);
+        document_id:body.document_id,review_token:body.review_token,text:body.text,manual_replacements:body.manual_replacements,export_format:format},children,request.signal);
       const safe=await realpath(result.safe_path),actualVault=await realpath(vault);
-      if(!safe.startsWith(actualVault+sep)||extname(safe)!=='.txt')throw Error('safe path');
-      return new Response(Readable.toWeb(createReadStream(safe)),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store',
-        'x-content-type-options':'nosniff','x-qx-reviewed':result.revision,'x-qx-safe-name':encodeURIComponent(result.display_name)}});
+      const headers={'content-type':'text/plain; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff',
+        'x-qx-reviewed':result.revision,'x-qx-safe-name':encodeURIComponent(result.display_name)};
+      if(!format){
+        if(dirname(safe)!==join(actualVault,'safe')||extname(safe)!=='.txt'||basename(safe)!==result.display_name)throw Error('safe path');
+        return new Response(Readable.toWeb(createReadStream(safe)),{headers});
+      }
+      if(!/^[a-f0-9]{32}$/.test(result.revision))throw Error('invalid revision');
+      const expectedName='已复核脱敏-'+result.revision+'.'+format;
+      if(safe!==join(actualVault,'exports',expectedName)||result.display_name!==expectedName)throw Error('export path');
+      temporary=safe;
+      if(!['layout','reflow'].includes(result.layout))throw Error('invalid layout');
+      headers['x-qx-export-layout']=result.layout;
+      headers['content-type']=exportTypes.get(format);
+      headers['content-disposition']="attachment; filename*=UTF-8''"+encodeURIComponent(expectedName);
+      const stream=createReadStream(safe,{signal:request.signal});
+      stream.once('close',()=>unlink(safe).catch(()=>{}));
+      const response=new Response(Readable.toWeb(stream),{headers});
+      temporary=undefined;
+      return response;
     }catch{return errorResponse('复核版本未能保存，附件未发送。请保留当前修改并重试。');}
+    finally{if(temporary)await unlink(temporary).catch(()=>{});}
   }});
   ctx.connection.fetch.register({path:'/api/qx-privacy/prepare',methods:['POST'],requestBody:'streaming',fetch:async request=>{
     let incoming;

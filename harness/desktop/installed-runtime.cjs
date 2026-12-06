@@ -9,7 +9,7 @@ const {createSupervisor,createEventLog,observeHarnessOutput}=require('./host-rec
 const {createCaseMemoryRuntime}=require('./case-memory-runtime.cjs');
 const {confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,launcherOwnsPipe,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
 const {migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
-const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
+const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
 
 const PREPARED_RESTORE=Symbol('prepared restore initialization');
 function initialize(payload,data,capability){
@@ -50,22 +50,24 @@ function initialize(payload,data,capability){
   const portableConfig=transform(template);
   relocateInstalledPaths({data,payload,template,previousData:previous?.data});
   if(!fs.existsSync(patch))fs.writeFileSync(patch,JSON.stringify(portableConfig,null,2));
+  require('./installed-migrations.cjs').migrateInstalledWorkspace(data,previous?.data,payload);
   migrateInstalledBrand({data,payload,portableConfig});
   const skillRoots=migrateInstalledSkillRoots({data,payload,portableConfig});
-  migrateInstalledKnowledge({data,payload,portableConfig,
-    seedInstructions:transform(fs.readFileSync(path.join(payload,'workspace-seed/AGENTS.md'),'utf8'))});
+  const instructionsOptions={data,payload,portableConfig,seedInstructions:transform(fs.readFileSync(path.join(payload,'workspace-seed/AGENTS.md'),'utf8'))};
+  migrateInstalledKnowledge(instructionsOptions);
   migrateInstalledPrivacy({data,payload,portableConfig});
   migrateInstalledContentWatch({data,payload,portableConfig});
   migrateInstalledFeishu({data,payload,portableConfig});
   migrateInstalledAgentDesktop({data,payload,portableConfig});
   migrateInstalledVerifiedDelivery({data,payload,portableConfig});
   migrateInstalledMedia({data,payload,portableConfig});
-  migrateInstalledCaseMemory({data,payload,portableConfig,seedInstructions:transform(fs.readFileSync(path.join(payload,'workspace-seed/AGENTS.md'),'utf8'))});
+  migrateInstalledCaseMemory(instructionsOptions);
   migrateInstalledLegalSearch({data,payload,portableConfig});
   migrateInstalledModelRecovery({data,payload,portableConfig});
   migrateInstalledContract({data,payload});
+  migrateInstalledTemplateDrafting(instructionsOptions);
   const skillFixes=migrateInstalledSkillFixes({data,payload});
-  const skillQuality=migrateInstalledSkillQuality({data,payload,portableConfig,seedInstructions:transform(fs.readFileSync(path.join(payload,'workspace-seed/AGENTS.md'),'utf8'))});
+  const skillQuality=migrateInstalledSkillQuality(instructionsOptions);
   const lazyTools=migrateInstalledLazyTools({data,payload,portableConfig});
   const pkg=JSON.parse(fs.readFileSync(path.join(payload,'config/profile-package.json'),'utf8'));
   fs.writeFileSync(path.join(profile,'package.json'),JSON.stringify(pkg,null,2));
@@ -201,7 +203,7 @@ async function runHost({payload,data,store,app,platform=null}){
       }
       const child=spawn(windows?runtime.python:runtime.node,args,{
         cwd:path.join(data,'workspace'),detached:process.platform!=='win32',windowsHide:true,stdio:[windows?'pipe':'ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
-          DSH_HOME:path.join(local,'dsh-home'),DSH_TELEMETRY_MODE:'OFF',
+          DSH_HOME:path.join(local,'dsh-home'),QX_WORKBENCH_ROOT:data,DSH_TELEMETRY_MODE:'OFF',
           ...(platform?{QX_PLATFORM_RELAY_URL:platform.url,QX_PLATFORM_RELAY_TOKEN:platform.token,QX_PLATFORM_MODEL:platform.model}:{DEEPSEEK_API_KEY:secret}),
           PATH:path.join(payload,'runtime')+path.delimiter+(process.env.PATH||''),
           PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),

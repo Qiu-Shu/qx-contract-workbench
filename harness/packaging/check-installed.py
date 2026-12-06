@@ -50,7 +50,11 @@ with sync_playwright() as p:
         end=time.time()+180
         while not context.pages and time.time()<end:time.sleep(.2);browser.new_browser_cdp_session().send('Browser.getVersion')
         page=context.pages[0]
-        page.get_by_role('button',name='微信连接',exact=True).wait_for(timeout=180000)
+        # Upgrade checks may start from a package that predates the grouped entries.
+        more=page.get_by_role('button',name='其他功能',exact=True)
+        wechat=page.get_by_role('button',name='微信连接',exact=True)
+        footer_entry=more.or_(wechat)
+        footer_entry.wait_for(timeout=180000)
         start=page.get_by_role('button',name=re.compile('^(开始使用|继续)$'))
         if start.is_visible():start.click()
         assert page.evaluate('typeof window.__DSH_DIRECTORY_PICKER__.pick')=='function'
@@ -59,12 +63,13 @@ with sync_playwright() as p:
             assert update and update['version']==os.environ['QX_EXPECT_UPDATER_VERSION']
             assert page.evaluate("window.__QX_UPDATES__.act('invalid-action')") is None
             report['packagedUpdaterIPC']=True
-        assert (page.get_by_role('button',name='微信连接',exact=True).bounding_box()['y']<page.locator('.qx-balance-refresh').bounding_box()['y'])
+        assert footer_entry.bounding_box()['y']<page.locator('.qx-balance-refresh').bounding_box()['y']
         page.get_by_role('checkbox',name='上传前脱敏',exact=True).wait_for()
         assert not page.get_by_role('checkbox',name='上传前脱敏',exact=True).is_checked()
-        page.get_by_role('button',name='微信连接',exact=True).click()
+        if more.is_visible():more.click()
+        wechat.click()
         page.get_by_role('dialog',name='微信连接',exact=True).wait_for()
-        report.update(privacyAvailable=True,wechatDialog=True,installedRuntimeStarts=True,desktopIPC=True,wechatAboveBalance=True,noModelRequest=True,providerKey='synthetic only')
+        report.update(privacyAvailable=True,wechatDialog=True,installedRuntimeStarts=True,desktopIPC=True,footerEntryAboveBalance=True,noModelRequest=True,providerKey='synthetic only')
         page.close()
         browser.close()
     finally:close(process,stream)

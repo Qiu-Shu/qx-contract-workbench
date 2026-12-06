@@ -14,6 +14,9 @@ def main(argv=None):
     cases.add_argument('--batch-id', required=True)
     cases.add_argument('--limit', type=int, help='本来源累计记录上限；省略表示直到文件结束')
     cases.add_argument('--batch-size', type=int, default=1000)
+    precedents = commands.add_parser('import-precedents', help='从固定快照登记指导性案例和公报案例')
+    precedents.add_argument('--library-root', required=True, type=Path)
+    precedents.add_argument('--snapshot', required=True, type=Path)
     pilot = commands.add_parser('import-pilot')
     pilot.add_argument('--library-root', required=True, type=Path)
     pilot.add_argument('--pilot-root', required=True, type=Path)
@@ -23,16 +26,22 @@ def main(argv=None):
     laws.add_argument('--library-root', required=True, type=Path)
     laws.add_argument('--input', required=True, type=Path)
     laws.add_argument('--batch-id', required=True)
+    snapshot = commands.add_parser('import-law-json', help='从已固定的 JSON 快照登记指定法规')
+    snapshot.add_argument('--library-root', required=True, type=Path)
+    snapshot.add_argument('--snapshot', required=True, type=Path)
+    law_scope = snapshot.add_mutually_exclusive_group(required=True)
+    law_scope.add_argument('--slug', action='append')
+    law_scope.add_argument('--all', dest='all_laws', action='store_true', help='登记已固定索引中的全部法规')
     build = commands.add_parser('build-index')
     build.add_argument('--library-root', required=True, type=Path)
     build.add_argument('--activate', action='store_true')
     build.add_argument('--resume', help='继续未发布的索引代际')
-    for name in ('verify', 'activate', 'export-manifest'):
+    for name in ('verify', 'activate', 'export-manifest', 'copy-library'):
         maintenance = commands.add_parser(name)
         maintenance.add_argument('--library-root', required=True, type=Path)
         if name == 'activate':
             maintenance.add_argument('--generation-id', required=True)
-        if name == 'export-manifest':
+        if name in ('export-manifest', 'copy-library'):
             maintenance.add_argument('--destination', required=True, type=Path)
     search = commands.add_parser('search')
     search.add_argument('--library-root', required=True, type=Path)
@@ -64,6 +73,10 @@ def main(argv=None):
             from .portability import relocate_library
             print(json.dumps(relocate_library(args.library_root)))
             return 0
+        if args.command == 'copy-library':
+            from .portability import copy_library
+            print(json.dumps(copy_library(args.library_root, args.destination)))
+            return 0
         if args.command == 'export-manifest':
             from .portability import export_manifest
             export_manifest(args.library_root, args.destination)
@@ -93,6 +106,15 @@ def main(argv=None):
             result = import_pilot(args.library_root, args.pilot_root, args.source_root, batch_id=args.batch_id)
             print(json.dumps(result, ensure_ascii=False))
             return 0 if not result['mismatched'] else 2
+        if args.command == 'import-law-json':
+            from .json_laws import import_snapshot
+            result = import_snapshot(args.library_root, args.snapshot, args.slug, all_laws=args.all_laws)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0 if not result['failed'] else 2
+        if args.command == 'import-precedents':
+            from .precedents import import_precedents
+            print(json.dumps(import_precedents(args.library_root, args.snapshot), ensure_ascii=False))
+            return 0
         if args.command == 'import-laws':
             from .law_sections import import_laws
             result = import_laws(args.library_root, args.input, args.batch_id)

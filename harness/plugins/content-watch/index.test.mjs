@@ -95,6 +95,7 @@ test('recovery action uses the saved original report after report rotation and r
   await f.request('action',{action:'draft',reportId:first.id,itemId:first.items[0].id});await f.watcher.whenIdle();
   const token=(await f.request('status')).value.topicRecovery;
   assert.ok(token);assert.notEqual(token,'draft-message');
+  await f.request('profile',{practice:'合同争议',targetClients:'企业负责人'});
   await f.request('action',{action:'run'});await f.watcher.whenIdle();
   const rotated=(await f.request('status')).value;assert.notEqual(rotated.lastReport.id,first.id);
   assert.equal(rotated.topicRecovery,token);
@@ -105,4 +106,15 @@ test('recovery action uses the saved original report after report rotation and r
   assert.equal(await f.watcher.service.selectedTopic('qx-content-watch','draft-message'),null);
   assert.equal((await f.request('action',{action:'recover-topic',token})).status,409);
   assert.equal(f.calls.draft,1);
+});
+
+test('panel saves the selected platform, preserves it for legacy writes and blocks local QR for Douyin',async t=>{
+  const f=await fixture(t);const profile={practice:'合成业务',targetClients:'合成客户'};
+  assert.equal((await f.request('profile',{...profile,platform:'unknown'})).status,400);
+  assert.equal((await f.request('profile',{...profile,platform:'douyin'})).value.profile.platform,'douyin');
+  assert.equal((await f.request('profile',profile)).value.profile.platform,'douyin');
+  await f.request('connection',{provider:'local-xhs'});
+  for(const action of ['login','prepare'])assert.match((await f.request('action',{action})).value.error,/抖音.*JustOneAPI/);
+  const checked=await f.request('action',{action:'check-login'});assert.match(checked.value.message,/抖音.*JustOneAPI/);
+  assert.equal(f.calls.start,0);assert.equal(f.calls.prepare,0);
 });

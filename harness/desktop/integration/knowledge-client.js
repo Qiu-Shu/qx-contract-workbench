@@ -4,7 +4,16 @@ window.qxInstallKnowledge=function(ctx,React){
   const states={saved:'人工选入',manual_confirmed:'人工确认记忆',pending:'待律师确认',active:'自动整理',confirmed:'律师已确认',invalid:'来源失效',rejected:'已驳回'};
   const reports={running:'正在整理',complete:'本次已完成',partial:'部分未完成',failed:'未完成',paused:'已暂停',budget:'达到本周调用上限'};
   const active=()=>{const rows=Object.values(ctx.sessions.list.getSnapshot().byId).filter(row=>(row.retainedBy?.mainView||0)>0);return rows.length===1?rows[0].id:'';};
-  async function api(path,data){const response=await fetch('/api/qx-layered/'+path,{credentials:'same-origin',cache:'no-store',headers:{'x-qx-layered':'1',...(data!==undefined?{'content-type':'application/json'}:{})},...(data!==undefined?{method:'POST',body:JSON.stringify(data)}:{})});if(!response.headers.get('content-type')?.includes('application/json'))throw Error('知识服务未连接，请重新连接工作台后重试。');const result=await response.json();if(!response.ok)throw Object.assign(Error(result.error||'操作未完成'),{status:response.status});if(path==='bind'||path==='undo-bind')window.dispatchEvent(new Event('qx-knowledge-binding-changed'));return result;}
+  async function api(path,data){const response=await fetch('/api/qx-layered/'+path,{credentials:'same-origin',cache:'no-store',headers:{'x-qx-layered':'1',...(data!==undefined?{'content-type':'application/json'}:{})},...(data!==undefined?{method:'POST',body:JSON.stringify(data)}:{})});if(!response.headers.get('content-type')?.includes('application/json'))throw Error('知识服务未连接，请重新连接工作台后重试。');const result=await response.json();if(!response.ok)throw Object.assign(Error(result.error||'操作未完成'),{status:response.status});if(path==='bind'||path==='undo-bind'){
+      for(const tab of ctx.sidebarRight?.openTabs?.getSnapshot()||[]){
+        if(tab.sessionId!==data.session||!tab.contentId?.startsWith('dsh-resource://file/session/'))continue;
+        let file;
+        try{file=decodeURIComponent(tab.contentId).replaceAll('\\','/');}catch{continue;}
+        const owner=file.match(/(?:^|\/)drafts\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\//i)?.[1].toLowerCase();
+        if(owner&&owner!==result.project)ctx.sidebarRight.closeIn(tab.sessionId,tab.tabId);
+      }
+      window.dispatchEvent(new Event('qx-knowledge-binding-changed'));
+    }return result;}
   async function bindSession(session,project){const current=await api('state?sessionId='+encodeURIComponent(session));return api('bind',{session,project,expectedProject:current.project,revision:current.binding.revision});}
   async function restoreFile(file){
     if(!file.name.endsWith('.jsonl')){if(file.size>2*1024*1024)throw Error('单份旧 JSON 备份超过 2 MiB，请使用分批导出的 JSONL 备份。');return api('restore',JSON.parse(await file.text()));}
@@ -64,7 +73,7 @@ window.qxInstallKnowledge=function(ctx,React){
     const switchProject=value=>{generation.current++;setProject(value);setOffset(0);setMemoryOffset(0);setMemory({items:[]});setSelected(null);setSource(null);};
     async function review(actionName,extra={}){const next=await api('review',{entryId:selected.id,project,revision:selected.revision,action:actionName,content:edit,...extra});setSelected(next);setNotice(actionName==='share'?'已确认该摘要可跨项目复用。':'已保存律师复核结果。');await load();}
     async function trace(ref,at=ref.offset||0,grant=false){setSource(await api('trace',{project,entryId:selected.id,seq:ref.seq,offset:at,...grant?{grantSession:active()}:{}}));if(grant)setNotice('当前任务已获得这条来源的限时追溯权限（15 分钟）。');}
-    async function legacy(path){const r=await fetch(path,{credentials:'same-origin'});const data=await r.json();if(!r.ok)throw Error(data.error||'原资料服务暂不可用');return data;}
+    async function legacy(path){const r=await fetch(path,{credentials:'same-origin',headers:{'x-qx-session':active()||''}});const data=await r.json();if(!r.ok)throw Error(data.error||'原资料服务暂不可用');return data;}
     async function openDocument(document,start=0){const result=await legacy('/api/qx-knowledge/read?'+new URLSearchParams({id:document,start:String(start)}));setSelected(null);setMemoryPreview(null);setDocPreview(result);}
     async function loadDocuments(at=0){const result=await legacy('/api/qx-knowledge/documents?offset='+at);setDocuments(result.documents||[]);setDocumentOffset(at);}
     async function loadCases(at=0){const result=await legacy('/api/qx-case-memory/list_cases?offset='+at+'&limit=20');setCases(result.cases||[]);setCaseOffset(at);}

@@ -82,6 +82,70 @@ def _check_package(data, settings):
             raise ServiceError('FILE_UNSUPPORTED', 400)
 
 
+def _word97_main_text(data, options):
+    """Bounded recovery for legacy-doc's CFB reader/whole-table CLX scan on Word 97."""
+    import struct
+    import olefile
+    from legacy_doc.exceptions import LegacyDocError
+    from legacy_doc.normalize import normalize_word_text
+    from legacy_doc.word import _extract_text_from_piece_table
+
+    def invalid():
+        raise LegacyDocError('WORD97_MAIN_STORY_UNAVAILABLE')
+
+    if len(data) > options.max_file_bytes:
+        invalid()
+    with olefile.OleFileIO(BytesIO(data)) as doc:
+        if doc.exists('EncryptedPackage') or doc.get_size('WordDocument') > len(data):
+            invalid()
+        word = doc.openstream('WordDocument').read()
+        # MS-DOC 2.4.1: only the FIB-indexed Table stream and CLX describe live pieces.
+        if len(word) < 0x1aa or struct.unpack_from('<HH',word) != (0xa5ec,0xc1):
+            invalid()
+        flags = struct.unpack_from('<H',word,10)[0]
+        if flags & 0x8100 or struct.unpack_from('<H',word,32)[0] != 14 or struct.unpack_from('<H',word,62)[0] != 22:
+            invalid()
+        if struct.unpack_from('<H',word,152)[0] < 34:
+            invalid()
+        table_name = '1Table' if flags & 0x200 else '0Table'
+        if doc.get_size(table_name) > len(data):
+            invalid()
+        table = doc.openstream(table_name).read()
+    start, length = struct.unpack_from('<II',word,0x1a2)
+    end = start + length
+    if length < 5 or end > len(table):
+        invalid()
+    while start + 3 <= end and table[start] == 1:  # optional Prc records, then one Pcdt
+        start += 3 + struct.unpack_from('<H',table,start+1)[0]
+    if start + 5 > end or table[start] != 2 or struct.unpack_from('<I',table,start+1)[0] != end-start-5:
+        invalid()
+    pieces = table[start+5:end]
+    if len(pieces)<16 or (len(pieces)-4) % 12:
+        invalid()
+    count = (len(pieces)-4)//12
+    cps = struct.unpack_from(f'<{count+1}I',pieces)
+    main_chars = struct.unpack_from('<I',word,76)[0]
+    if cps[0] or not 0 < main_chars <= cps[-1] <= options.max_text_bytes or any(a>b for a,b in zip(cps,cps[1:])):
+        invalid()
+    lo, hi = struct.unpack_from('<II',word,24)
+    if not lo < hi <= len(word):
+        invalid()
+    for index,(a,b) in enumerate(zip(cps,cps[1:])):
+        fc = struct.unpack_from('<I',pieces,4*(count+1)+8*index+2)[0]
+        compressed = bool(fc & 0x40000000)
+        position = (fc & 0x3fffffff) // (2 if compressed else 1)
+        if fc & 0x80000000 or position < lo or position+(b-a)*(1 if compressed else 2) > hi:
+            invalid()
+    decoded = _extract_text_from_piece_table(word,pieces,lo,hi)
+    utf16 = decoded.encode('utf-16le')
+    if len(utf16)!=2*cps[-1] or '\ufffd' in decoded:
+        invalid()
+    text = normalize_word_text(utf16[:2*main_chars].decode('utf-16le'))
+    if not text or len(text.encode('utf-8')) > options.max_text_bytes:
+        invalid()
+    return text
+
+
 def parse_material(data, name, version, settings):
     kind = PurePath(name).suffix.lower().lstrip('.')
     if kind == 'pdf':
@@ -98,15 +162,13 @@ def parse_material(data, name, version, settings):
             if part not in parts:
                 parts.append(part)
 
-    if kind in TEXT_KINDS:
+    if kind in {'html', 'htm'}:
+        from .html_paragraphs import html_paragraphs
+        for path, text in html_paragraphs(decode_text(data)):
+            add('html', text, path)
+    elif kind in TEXT_KINDS:
         value = decode_text(data)
-        if kind == 'html' or kind == 'htm':
-            from bs4 import BeautifulSoup
-            soup = BeautifulSoup(value, 'html.parser')
-            for node in soup(['script', 'style', 'template', 'noscript']):
-                node.decompose()
-            value = soup.get_text('\n')
-        elif kind == 'rtf':
+        if kind == 'rtf':
             from striprtf.striprtf import rtf_to_text
             value = rtf_to_text(value)
         for number, line in enumerate(value.splitlines(), 1):
@@ -120,7 +182,13 @@ def parse_material(data, name, version, settings):
                 for row_number, row in enumerate(sheet.iter_rows(), 1):
                     values = ['' if cell is None else str(cell) for cell in row]
                     if any(values):
-                        add(f'sheet:{index + 1}', '\t'.join(values), f'row[{row_number}]')
+                        locator = f'row[{row_number}]'
+                        if kind == 'xls':
+                            # Calamine iter_rows pads rows before the used range but drops its leading columns.
+                            first_column = sheet.start[1] + 1
+                            last_column = first_column + len(values) - 1
+                            locator += f':cells:R{row_number}C{first_column}-R{row_number}C{last_column}'
+                        add(f'sheet:{index + 1}', '\t'.join(values), locator)
         quality.append('SPREADSHEET_VALUES_ONLY_FORMULAS_NOT_EXECUTED')
     elif kind in {'ppt', 'pptx'}:
         if kind == 'ppt':
@@ -169,10 +237,16 @@ def parse_material(data, name, version, settings):
         walk(document.body)
         quality.append('OPENDOCUMENT_TEXT_ONLY')
     elif kind == 'doc':
-        from legacy_doc import extract_text, ExtractionOptions
-        result = extract_text(data, options=ExtractionOptions(
-            max_file_bytes=settings.upload_max_file_mib * 1024**2))
-        for index, line in enumerate(result.text.splitlines(), 1):
+        from legacy_doc import extract_text, ExtractionOptions, LegacyDocError
+        options = ExtractionOptions(max_file_bytes=settings.upload_max_file_mib * 1024**2)
+        try:
+            text = extract_text(data, options=options).text
+        except LegacyDocError as error:
+            if str(error) not in {'OLE sector index is outside the file','.doc extraction produced no text'}:
+                raise
+            text = _word97_main_text(data,options)
+            quality.append('WORD97_FIB_MAIN_STORY_ONLY')
+        for index, line in enumerate(text.splitlines(), 1):
             add('WordDocument', line, f'paragraph[{index}]')
         quality.append('LEGACY_WORD_TEXT_ONLY_REVISIONS_NOT_RESOLVED')
     else:

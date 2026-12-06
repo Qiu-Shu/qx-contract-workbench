@@ -17,3 +17,33 @@ test('压缩checkpoint不能当用户原话，压缩遮蔽的真实历史仍可�
 test('达到调用上限后保留批次进度，手动重试不超支',async()=>{let calls=0;const f=fixture(async()=>{calls++;return {items:[]}});f.store.setting('settings',{enabled:true,maxCalls:1,summaryMode:'model'});f.runner.source.messages=async function*(){yield {seq:1,role:'user',text:'甲'.repeat(60000),offset:0}};await f.runner.run();assert.equal(f.store.setting('report').state,'budget');await f.runner.run();assert.equal(calls,1);assert.ok(f.store.setting('source-progress:cold').offset>0);f.store.close();});
 
 test('默认本机摘录不调用模型，自动独立归属且保留原话',async()=>{let calls=0;const f=fixture(async()=>{calls++;throw Error('不应调用模型')});f.store.setting('settings',{});await f.runner.run();assert.equal(calls,0);assert.notEqual(f.store.binding('cold'),'inbox');assert.equal(f.store.list('inbox').length,0);assert.ok(f.store.list(f.store.binding('cold'))[0].content.includes('请核对付款条件'));f.store.close();});
+
+test('a derived paraphrase keeps private source grants on capture, migration, rebind, lookup and backup',async()=>{
+  const {mkdtempSync,mkdirSync,rmSync}=await import('node:fs'),{tmpdir}=await import('node:os');
+  const {join}=await import('node:path'),{DatabaseSync}=await import('node:sqlite');
+  const workspace=mkdtempSync(join(tmpdir(),'qx-note-acl-')),dir=join(workspace,'knowledge','.qx-materials');mkdirSync(dir,{recursive:true});
+  const library=new DatabaseSync(join(dir,'index.sqlite')),store=new KnowledgeStore(':memory:',workspace);
+  const doc='82797e8d-c8d8-499e-9ae4-c12feadcd194',phrase='甲方保密段落数值十五';
+  const project=store.ensureSession('chat'),other=store.project({title:'其他合成案件'}).id;
+  library.exec('CREATE TABLE kb_access(document_id TEXT,project TEXT)');
+  library.prepare('INSERT INTO kb_access VALUES(?,?)').run(doc,project);
+  const linked={kind:'summary',title:'数值摘要',content:phrase,sources:[{seq:5,quote:'十五'}]};
+  try{
+    store.source('chat','v1');
+    const [old]=store.upsertBatch('chat','v1','old',[linked]);
+    const source={current:async()=> 'v1',list:async()=>[{id:'chat'}],describe:async()=>({version:'v1',records:[{seq:5}]}),
+      libraryDocuments:async()=>new Map([[5,new Set([doc])]]),
+      messages:async function*(){yield {seq:5,role:'assistant',text:phrase,offset:0}}};
+    const runner=new KnowledgeRunner({source,store});
+    await runner.fresh('chat');assert.deepEqual(store.entry(old,project).sources[0].documents,[doc]);
+    store.review(old,{revision:1,action:'share',shared:true,project});
+    assert.equal(store.search(other,'十五',8,{history:true}).length,0);
+    await runner.run();assert.equal(store.search(project,'十五').length,2);
+    store.bind('chat',other);assert.equal(store.list(other).length,0);
+    assert.throws(()=>store.entry(old,other));assert.throws(()=>store.history(old,other));
+    assert.ok(!store.context(other,'十五').includes(phrase));assert.ok(!JSON.stringify(store.exportPage()).includes(phrase));
+    assert.equal(store.db.prepare('SELECT content FROM entries WHERE id=?').get(old).content,phrase);
+    library.prepare('INSERT INTO kb_access VALUES(?,?)').run(doc,other);
+    assert.equal(store.search(other,'十五').length,2);assert.equal(store.entry(old,other).content,phrase);
+  }finally{store.close();library.close();rmSync(workspace,{recursive:true,force:true});}
+});

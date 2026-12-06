@@ -2,6 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './helpers.mjs';
 
+test('the derived-history gate accepts a concurrent capture of the identical source version on lawyer follow-up',async()=>{
+  const f=fixture();
+  let release;
+  try {
+    f.add('a');
+    await f.call('knowledge_start',{query:'合同'},'a');
+    const project=f.store.binding('a'),entry=f.store.list(project)[0];
+    f.sessions.get('a').messages.push({seq:2,role:'user',text:'核对流水后，补充已收本金。'});
+    let entered;
+    const reading=new Promise(resolve=>{entered=resolve;});
+    const gate=new Promise(resolve=>{release=resolve;});
+    const librarySources=f.service.runner.librarySources.bind(f.service.runner);
+    let first=true;
+    f.service.runner.librarySources=async(...args)=>{
+      if(first){first=false;entered();await gate;}
+      return librarySources(...args);
+    };
+    const access=f.listeners.get('qx/knowledge/derived-history-access');
+    const pending=access({project,entries:[entry.id]});
+    await reading;
+    const report=await f.service.runner.run({incremental:true});
+    assert.equal(report.failed,0);
+    release();
+    assert.equal(await pending,true);
+    assert.equal(await access({project:'other',entries:[entry.id]}),false);
+    assert.equal(f.store.db.prepare('SELECT version FROM origins WHERE session=?').get('a').version,await f.source.current('a'));
+    f.sessions.get('a').messages[0].text='律师已经更正原交代。';
+    await f.service.runner.run({incremental:true});
+    assert.equal(await access({project,entries:[entry.id]}),false);
+  } finally {release?.();f.service.dispose();}
+});
+
 test('late source metadata cannot invalidate a newer accepted generation',async()=>{
   const f=fixture();let release;
   try{

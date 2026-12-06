@@ -22,3 +22,58 @@ index 00c292ffb96b65c10f1d4dc8cce194e5ee0b5654..29b8a923ead915458db87d02bdd72586
  			"hero.chooseWorkspace": "选择工作区",
  			"session.hierarchy": "会话层级",
  			"session.moreViews": "更多会话视图",
+@@ -22468,12 +22468,6 @@
+ 			if (conversation === void 0) throw new Error("ui-conversation: conversation service unavailable through the session scope");
+ 			return conversation;
+ 		}
+-		/** Resolve package-internal attachment operations from the public service. */
+-		function concreteConversation(ctx) {
+-			const conversation = ctx.get("conversation");
+-			if (conversation === void 0) throw new Error("ui-conversation: conversation service unavailable");
+-			return conversation;
+-		}
+ 		/**
+ 		* Mount the Conversation core and target-neutral presentation.
+ 		* @param ctx - Client root context.
+@@ -22690,6 +22684,12 @@
+ 			});
+ 			const inputHub = new InputHub(ctx, t);
+ 			const composerBlocks = new ComposerBlockRegistry();
++			// The input shell, its attachment service and its slot callbacks share one owner.
++			const conversation = new ConversationController(ctx, {
++				input: inputHub,
++				blocks: composerBlocks,
++				maxConcurrentFileUploads
++			});
+ 			ctx.inject(["commandUi"], (scope) => {
+ 				const commands = scope.get("commandUi");
+ 				scope.effect(() => commands.register({
+@@ -22784,7 +22784,7 @@
+ 								const binding = sessions.binding(nextId);
+ 								if (binding === void 0) throw new Error(`ui-conversation: session "${nextId}" resolved no binding`);
+ 								const ordinary = binding.session.getSnapshot().subagent === null;
+-								concreteConversation(ctx).rebindDraftFiles(nextId, attachmentIds, ordinary);
++								conversation.rebindDraftFiles(nextId, attachmentIds, ordinary);
+ 								if (draft.text !== "") {
+ 									next.setDraft(draft);
+ 									from.setDraft("");
+@@ -22947,7 +22947,6 @@
+ 							menuLauncher: ABSENT_MENU_LAUNCHER
+ 						}
+ 					};
+-					const conversation = concreteConversation(ctx);
+ 					const shell = inputHub.shell(sessionId);
+ 					const inputTriggers = inputHub.inputTriggers(sessionId);
+ 					const bridge = hostPathBridge();
+@@ -23048,11 +23047,6 @@
+ 				yield registerSessionHeader();
+ 				yield registerComposerBar();
+ 			});
+-			ctx.plugin(ConversationController, {
+-				input: inputHub,
+-				blocks: composerBlocks,
+-				maxConcurrentFileUploads
+-			});
+ 			ctx.plugin(todoDockEntry);
+ 			ctx.plugin(queueDockEntry);
+ 		}

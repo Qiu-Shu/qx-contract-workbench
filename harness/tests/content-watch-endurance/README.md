@@ -1,25 +1,23 @@
-# 拓客长期验证入口
+# 拓客按需整理与七天复用验收
 
-`run.mjs --run <独立证据目录>` 在真实系统时间上运行 73 小时，到期自动退出。它直接使用产品 `installContentWatch`、真实 JustOne 解析、30 秒启动计时器、60 秒检查与 72 小时业务周期，并保存真实磁盘状态。仅采集、摘要接收为本机 HTTP 合成替身；不等于完整 Harness Agent、真实账号、模型质量或生产验收。
-
-必须使用固定 Node；TEMP/TMP 指向 D 盘。独立证据目录不可复用。正常首轮之后一小时，入口销毁并重新安装服务，核对原报告和到期时间；第二期必须由自然到期触发，完成后才显式执行一次重复整理以验证去重。不会修改系统时间、电源设置、生产周期或日常安装。
+从项目根目录运行。耐久入口直接加载产品的拓客服务、采集解析和磁盘存储，外部搜索、详情和摘要发送到本机合成 HTTP 服务。每次运行使用一个尚未创建的独立证据目录。
 
 ```powershell
-$repo='C:/Users/Administrator/.codex/worktrees/audit-0216-fixes/律所项目'
-. "$repo/harness/.local/audit-0216/build/test-env.ps1"
-$env:TEMP='D:/CodexChecks/AI-Shixiong-resilience-20261113/content/temp'
-$env:TMP=$env:TEMP
-$env:NODE_PATH='D:/CodexBuilds/AI-Shixiong-content-merge-20261113/stage/win-unpacked/resources/workbench/node_modules'
-$node='D:/CodexBuilds/AI-Shixiong-content-merge-20261113/stage/win-unpacked/resources/workbench/runtime/node.exe'
-& $node "$repo/harness/tests/content-watch-endurance/run.mjs" --run 'D:/CodexChecks/AI-Shixiong-resilience-20261113/content/real-clock-73h'
+$evidence = Join-Path $env:TEMP ('qx-content-watch-' + [guid]::NewGuid())
+node harness/tests/content-watch-endurance/run.mjs --self-check $evidence
+node harness/tests/content-watch-endurance/run.mjs --inspect $evidence
 ```
 
-`--self-check` 使用原来的 30 秒启动计时器和 80 秒总时长，验证启动、持久化重开、未到期不重采、结束去重；永远记录 `threeDayVerificationComplete=false`，不得当作三天通过。
+`--self-check` 观察 80 秒。配置画像后，脚本显式请求一次整理，预期四次搜索、一次详情和一次摘要。随后重开服务并观察空闲期，最后再次请求同条件内容，核对复用同一报告、采集时间和原文件，三类调用均无增量。
 
-`--inspect <证据目录>` 只读 `summary.json` 并检查记录中的 PID 是否仍存在，明确返回身份尚未验证。使用 Windows CIM 另核程序路径、命令行和创建时间，避免 PID 复用误认；不能仅据旧的 `running` 状态宣称仍在运行或已经完成。输出还包含启动固定截止时间、计划/实际到期、每小时心跳数、进程内存峰值和证据年龄。
+`--run` 保留 73 小时实时时长，观察范围覆盖旧版的三天自动执行周期。首轮后一小时重开服务，空闲期间应始终保持原报告和调用次数。结束时的手动请求仍在七天有效期内，应直接复用。短验收单独记录为 `self-check-passed`。
 
-`manifest.json` 保存源文件摘要与 Node 摘要；`events.jsonl` 按事件追加启动、每小时心跳、实际执行、重开、去重和结束；`state/` 保存产品报告与状态，`summary-receipts.jsonl` 保存合成摘要接收凭据。73 小时循环和完成判断都使用单调时钟；启动时的墙上时钟截止只用于显示，系统改时不能凑满持续时间。检测到超过 45 秒的采样间隙时据实标记不能称连续运行，`passed-with-host-gaps` 与无间隙 `passed` 分开。墙上时钟与单调时钟差异超过 5 秒时另记 `clockDiscontinuities`，原因可能为改时或宿主时钟行为，最终 `inconclusive-clock-discontinuity`，不称自然三天完成。单调时长到期仍未观察到第二期则失败。
+`manifest.json` 记录源码和运行时文件摘要，`events.jsonl` 记录启动、重开、小时心跳和结束，`summary.json` 记录调用次数、耗时和内存峰值，`state/` 与 `summary-receipts.jsonl` 保存合成报告和摘要回执。单调时钟决定实际时长。采样间隙、墙上时钟跳变和进程中断分别标记；检查报告中的最终状态和时间，再判断观察是否完整。`--inspect` 只核对 PID 是否存在，进程身份须结合路径、命令行和启动时间确认。
 
-长跑同时核对前两轮各四次搜索、各一份新内容与摘要、第二轮的下次到期时间，以及结束前不存在第三次计划执行或额外采集；最后明确的手动去重请求单列，避免重复采集被“摘要没有重复”掩盖。
+专项测试覆盖到期边界、任务互斥、断连、进程中断和重启恢复。完整主机验收还使用锁定版本的 Harness、真实 HTTP 和持久会话，检查旧版逾期任务启动后保持空闲，同条件在七天内复用，模拟过期后仅由显式请求重新采集，并核对旧报告原文。
 
-加速专项 `node --test tests/content-watch-endurance.test.mjs` 覆盖真实持久化与重开、十周期休眠式跳跃、真实本机连接中断与明确恢复、子进程在提交前/后真实终止及保守去重。测试时钟仅通过 core 既有依赖注入，不改生产配置。完整 Harness 会话链已有另一个入口 `tests/content-watch-harness/run.mjs`，二者证据不得混称。
+```powershell
+node --test harness/tests/content-watch-endurance.test.mjs
+$env:QX_TEST_HARNESS_MODULES = (Resolve-Path 'harness/node_modules').Path
+node harness/tests/content-watch-harness/run.mjs
+```

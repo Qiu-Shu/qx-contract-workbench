@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -188,24 +189,127 @@ test('bound legal workflows and ordinary conversations share case and material v
   const insert=db.prepare('INSERT INTO legal_material_links VALUES(?,?,?,?,?)');
   insert.run(a,'terms.txt','old',1,old);db.prepare('INSERT INTO legal_hearings VALUES(?,?)').run('hearing-b',b);
   const hooks=new Map(),lookups=[],cases=new Map();let seq=0,bodyRuns=0;
-  const host={on:(name,handler)=>hooks.set(name,handler),serial:async(name,id)=>{
+  const host={on:(name,handler)=>hooks.set(name,handler),bail:(name,id)=>name==='qx/knowledge/current-binding'&&cases.get(id),serial:async(name,id)=>{
     lookups.push([name,id]);return cases.get(id)||{project:'inbox',revision:0};
   },effect:fn=>fn(),systemPrompt:{context(){}},connection:{fetch:{register(){}}}};
   installWorkflows(host,{directory:dir,materialWorkspace:workspace});
-  const enter=async(id,mode,turn=1)=>{
+  const enter=async(id,mode,turn=1,messages=[])=>{
     if(mode)store.update(id,{mode,revision:0});
-    const agent={session:{id}},signal=new AbortController().signal;
-    const admission=await hooks.get('agent/pre-step')({agent,turn,signal,messages:[]},()=>({kind:'enter'}));
+    const restrictions=[],controller=new AbortController(),signal=controller.signal;
+    const agent={session:{id},ctx:{tools:{get:()=>true,restrict:({allow})=>{restrictions.push(allow);return ()=>restrictions.splice(restrictions.indexOf(allow),1);}}}};
+    for(const message of messages)hooks.get('agent/inbox/claimed')({agent,turn,message});
+    const assembled=restrictions.flat();
+    const admission=await hooks.get('agent/pre-step')({agent,turn,signal,messages},()=>({kind:'enter',messages}));
     assert.equal(admission.kind,'enter');
     const run=(name,args,body=async()=>{bodyRuns++;return {value:{}};})=>{
       const callId='id-'+(++seq),exec={name,callId,agent,signal,arguments:args};
       hooks.get('session/event')(agent.session,{type:'assistant/message',data:{turn,message:{content:[{type:'tool-call',id:callId,name}]}}});
-      return hooks.get('tools/execute')(exec,()=>body(exec.arguments));
+      return hooks.get('tools/execute')(exec,()=>body(exec.arguments,exec));
     };
-    return {run};
+    const event=(type,data)=>hooks.get('session/event')(agent.session,{type,data:{turn,...data}});
+    return {run,event,admission,restrictions,controller,assembled};
   };
   await enter('plain',null);assert.equal(store.get('plain'),null);
   assert.deepEqual(lookups.filter(row=>row[1]==='plain').map(row=>row[0]),['qx/knowledge/current-binding']);
+  const autoText={role:'user',source:{kind:'user'},content:[{type:'text',text:'请根据当前案件准备现在这一步要交出去的 Word。'}]};
+  const listHost=async()=>({value:'unbound or different task'});
+  const unbound=await enter('plain-doc',null,1,[autoText]);
+  assert.equal((await unbound.run('glob',{},listHost)).value,'unbound or different task');
+  cases.set('bound-doc',{project:a,revision:1});
+  const auto=await enter('bound-doc',null,1,[autoText]);
+  for(const name of ['glob','grep','mcp__windows__FileSystem','mcp__windows__PowerShell'])
+    await assert.rejects(auto.run(name,{mode:'list'}),/read_case_material/);
+  await assert.rejects(auto.run('mcp__qx_materials__generate_document_from_template',{defer_formalities:true}),/本轮当前案件的原件/);
+  const readNote=text=>auto.run('mcp__qx_legal__read_case_material',{case_id:a,path:'terms.txt'},async()=>{
+    const content=[{type:'text',text:JSON.stringify({case_id:a,path:'terms.txt',sha256:old,material_version:1,chunks:[{text}]})}];
+    return {isError:false,value:{content},content};
+  });
+  const selected=()=>auto.run('mcp__qx_materials__list_document_templates',{template_id:'proc-arbitration-claim'},async()=>{
+    const content=[{type:'text',text:JSON.stringify({templates:[{id:'proc-arbitration-claim'}]})}];
+    return {isError:false,value:{content},content};
+  });
+  await selected();
+  const afterRead=JSON.parse((await readNote('仲裁程序进度待确认。')).value.content[0].text);
+  assert.equal(afterRead.sha256,old);assert.deepEqual(afterRead.chunks,[{text:'仲裁程序进度待确认。'}]);
+  assert.deepEqual(afterRead.draft_clarification,{template_id:'proc-arbitration-claim',question:'目前仅咨询、已正式受理，还是已经作出裁决？',binding_revision:1});
+  const detail=await selected();
+  assert.equal(JSON.parse(detail.content[0].text).status,'needs_clarification');
+  assert.deepEqual(JSON.parse(detail.content[0].text).draft_clarification,afterRead.draft_clarification);
+  await assert.rejects(auto.run('mcp__qx_materials__generate_document_from_template',{template_id:'proc-arbitration-claim',defer_formalities:true}),/请先问律师/);
+  await assert.rejects(auto.run('mcp__qx_materials__write_word_draft',{filename:'仲裁申请书.docx'}),/请先问律师/);
+  await auto.run('mcp__qx_materials__write_word_draft',{filename:'授权委托书.docx'},listHost);
+  await readNote('另经核实，目前仅咨询，尚未申请仲裁。');
+  await auto.run('mcp__qx_materials__write_word_draft',{filename:'仲裁申请书.docx'},listHost);
+  for(const name of ['progress','answer'])insert.run(b,name+'.txt',name,1,old);
+  cases.set('two-docs',{project:b,revision:2});
+  const dual=await enter('two-docs',null,1,[autoText]);
+  await dual.run('mcp__qx_materials__list_document_templates',{template_id:'proc-arbitration-claim'},async()=>({value:{templates:[{id:'proc-arbitration-claim'}]}}));
+  const linked=(name,text)=>dual.run('mcp__qx_legal__read_case_material',{case_id:b,path:name+'.txt'},async()=>({value:{
+    case_id:b,path:name+'.txt',sha256:old,material_version:1,total_chunks:1,chunks:[{ordinal:0,text}]}}));
+  const first=await linked('progress','仲裁程序进度待确认。');
+  const decoded=r=>r.value.content?JSON.parse(r.value.content[0].text):r.value;
+  assert.equal(decoded(first).draft_clarification,undefined);
+  await assert.rejects(dual.run('mcp__qx_materials__generate_document_from_template',{template_id:'proc-arbitration-claim',defer_formalities:true}),/其余关联原件/);
+  const second=await linked('answer','本人确认，只是咨询，从未向仲裁委员会正式提出仲裁。');
+  assert.equal(decoded(second).draft_clarification,undefined);
+  const reply=text=>({role:'user',source:{kind:'user'},content:[{type:'text',text}]});
+  const fieldText='下周到园区看出租车间的屋面能不能做发电项目。请结合案卷把已查清和待核实的事项整理好，让法务和总工带去现场逐项核对、补记并签字。';
+  for(const [id,question,bound,want] of [
+    ['field',fieldText,true,true],['field-else',fieldText+'并评估工程是否合法。',true,false],
+    ['site-note','在异地仓库踏勘，做一份供现场查验、填写和会签的表。',true,true],['field-free',fieldText,false,false]]){
+    if(bound)cases.set(id,{project:a,revision:1});
+    const admission=await enter(id,null,1,[reply(question)]);
+    assert.equal(admission.assembled.length,want?5:0);
+    const hint=admission.admission.messages.find(m=>m.source.kind==='qx-field-checklist');
+    assert.equal(!!hint,want);
+    if(hint){
+      assert.match(hint.content[0].text,/完整内置目录/);assert.doesNotMatch(hint.content[0].text,/dd-solar/);
+      const details=()=>admission.run('mcp__qx_materials__list_document_templates',{template_id:'dd-solar'},async()=>({value:{
+        templates:[{id:'dd-solar',kind:'practice',name:'现场资料与屋顶使用核查表'}]}}));
+      const read=()=>admission.run('mcp__qx_legal__read_case_material',{case_id:a,path:'terms.txt'},async()=>({value:{
+        case_id:a,path:'terms.txt',sha256:old,material_version:1,total_chunks:1,chunks:[{ordinal:0,text:'现场查验资料。'}]}}));
+      const [firstResult,lastAction]=id==='field'?[await read(),details]:[await details(),read];
+      assert.equal(decoded(firstResult).field_record,undefined);
+      const ready=decoded(await lastAction());
+      assert.deepEqual(ready.field_record,{template_id:'dd-solar',binding_revision:1});
+      await admission.run('mcp__qx_materials__generate_document_from_template',{template_id:'dd-solar',data:{},defer_formalities:true},
+        async(args,exec)=>{assert.equal(exec.qxFieldRecord,id==='field'?'legal_engineering':'review');return {isError:true,content:[{type:'text',text:'合成调用仅检查可信工作流元数据'}]};});
+    }
+    admission.event('turn/end',{reason:{kind:'completed'}});
+    assert.equal(admission.restrictions.length,0);
+  }
+  const replyText='确认了，以前只是打电话咨询过，没有立案，也没有裁决。现在要第一次正式提出请求，就按材料里的金额和约定的机构办。';
+  for(const [id,ending,next,extra] of [['resume','completed',2,''],['changed','completed',2,'同时分析时效。'],['gap','completed',3,''],['rebound','completed',2,''],['cancel','aborted',2,''],['unasked','completed',2,'']]){
+    cases.set(id,{project:a,revision:1});
+    const firstTurn=await enter(id,null,1,[autoText]);
+    await firstTurn.run('mcp__qx_materials__list_document_templates',{template_id:'proc-arbitration-claim'},async()=>({value:{templates:[{id:'proc-arbitration-claim'}]}}));
+    const read=await firstTurn.run('mcp__qx_legal__read_case_material',{case_id:a,path:'terms.txt'},async()=>({value:{
+      case_id:a,path:'terms.txt',sha256:old,material_version:1,total_chunks:1,chunks:[{ordinal:0,text:'仲裁程序进度待确认。'}]}}));
+    const marker=decoded(read).draft_clarification;
+    assert.equal(marker.template_id,'proc-arbitration-claim');
+    if(id!=='unasked')firstTurn.event('assistant/message',{message:{content:[{type:'text',text:marker.question}]}});
+    firstTurn.event('turn/end',{reason:{kind:ending}});
+    assert.equal(!!store.get(id).runScope.draftFollowup,ending==='completed'&&id!=='unasked');
+    if(id==='rebound')cases.set(id,{project:b,revision:2});
+    const secondTurn=await enter(id,null,next,[reply(replyText+extra)]);
+    assert.equal(secondTurn.restrictions.length,id==='resume'?1:0);
+    assert.equal(secondTurn.assembled.length,id==='resume'?5:0);
+    assert.equal(secondTurn.admission.messages.some(m=>m.source.kind==='qx-draft-continuation'),id==='resume');
+    if(id==='resume'){
+      assert.ok(secondTurn.restrictions[0].includes('mcp__qx_legal__read_case_material'));
+      assert.ok(!secondTurn.restrictions[0].includes('mcp__qx_knowledge__search_law'));
+      await assert.rejects(secondTurn.run('mcp__qx_materials__generate_document_from_template',{template_id:marker.template_id,defer_formalities:true}),/本轮当前案件的原件/);
+      await secondTurn.run('mcp__qx_legal__read_case_material',{case_id:a,path:'terms.txt'},async()=>({value:{
+        case_id:a,path:'terms.txt',sha256:old,material_version:1,total_chunks:1,chunks:[{ordinal:0,text:'经办登记记载仲裁程序进度待确认。'}]}}));
+      for(const name of ['generate_document_from_template','write_word_draft']){
+        await assert.rejects(secondTurn.run('mcp__qx_materials__'+name,{defer_formalities:true,template_id:marker.template_id,
+          data:{'事实与理由':'依据《中华人民共和国民法典》第五百七十七条应承担违约责任。'}}),/法条原文读取收据/);
+      }
+      secondTurn.controller.abort();assert.equal(secondTurn.restrictions.length,0);
+    }
+    secondTurn.event('turn/end',{reason:{kind:'completed'}});
+    assert.equal(store.get(id).runScope.draftFollowup,undefined);
+  }
   const active=[];
   for(const mode of ['contract','case','hearing','reception',null]){
     const id='session-'+(mode||'free');
@@ -218,6 +322,18 @@ test('bound legal workflows and ordinary conversations share case and material v
   }
   assert.equal(store.list().some(row=>row.sessionId==='session-free'),false);
   assert.equal(instructionsFor(store.get('session-free')),'');
+  const draftRel='drafts/'+a+'/test.docx',target=join(workspace,draftRel);
+  mkdirSync(join(workspace,'drafts',a),{recursive:true});writeFileSync(target,'synthetic');
+  const sha256=createHash('sha256').update('synthetic').digest('hex');
+  const output={path:target,sha256,delivery:{case_id:a,documents:[{path:target,sha256}]}};
+  const draftRun=active[1].run,inspect='mcp__qx_materials__inspect_word_document';
+  await assert.rejects(draftRun(inspect,{path:draftRel}),/材料版本/);
+  await draftRun('mcp__qx_materials__generate_document_from_template',{},async()=>({value:output}));
+  await draftRun(inspect,{path:draftRel},async()=>({value:{source_sha256:sha256}}));
+  await assert.rejects(draftRun('mcp__qx_materials__parse_material',{path:draftRel}),/材料版本/);
+  await assert.rejects(active[0].run(inspect,{path:draftRel}),/材料版本/);
+  writeFileSync(target,'changed after generation');
+  await assert.rejects(draftRun(inspect,{path:draftRel}),/材料版本/);
   insert.run(a,'terms.txt','new',2,replacement);
   const [{run}]=active;
   const read='mcp__qx_legal__read_case_material';

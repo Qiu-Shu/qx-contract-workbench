@@ -1,0 +1,3025 @@
+{
+  "templates": [
+    {
+      "id": "app-absence",
+      "name": "宣告失踪申请书",
+      "purpose": "利害关系人请求法院依法宣告自然人失踪。",
+      "notice": "核实利害关系、下落不明起算点、住所管辖与公告要求。",
+      "kind": "practice",
+      "asset": "app-absence.docx",
+      "format": "docx",
+      "input_fields": [
+        "失联经过与期间",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "签署人",
+        "被申请人及关系",
+        "随附材料"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "473a7a7608973cc07aa61cde02a3e89745599b7f28655ee62ed92b2d8b622389"
+      }
+    },
+    {
+      "id": "app-add-claim",
+      "name": "增加诉讼请求申请书",
+      "purpose": "就已受理案件明确原请求、新增内容和费用计算。",
+      "notice": "核对增加请求的时间、关联性、送达与补费事项。",
+      "kind": "practice",
+      "asset": "app-add-claim.docx",
+      "format": "docx",
+      "input_fields": [
+        "变动原因",
+        "收件方",
+        "新增请求及金额",
+        "材料与副本",
+        "案件与相对方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "dd3b692d03e2c67d8a88e07fc474fbb1663880c2b590e1e54e5bc08ed6d53840"
+      }
+    },
+    {
+      "id": "app-admin-compensation",
+      "name": "行政赔偿申请书",
+      "purpose": "向赔偿义务机关提出行政行为造成的具体损失及救济请求。",
+      "notice": "核对赔偿义务机关、受理程序、先前处理及损害证明。",
+      "kind": "practice",
+      "asset": "app-admin-compensation.docx",
+      "format": "docx",
+      "input_fields": [
+        "前序处理与附件",
+        "损害过程和关联证据",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "相关行政行为与文号",
+        "签署人",
+        "赔偿请求及计算"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "b2d32cdca23ea504f48af17c099eee404d6db633f895ad0a13d5cb3bc82b32b4"
+      }
+    },
+    {
+      "id": "app-admin-enforcement",
+      "name": "行政机关申请法院强制执行书",
+      "purpose": "无直接强制执行权等依法应申请法院执行的机关，提交行政决定和催告材料。",
+      "notice": "核对申请执法主体、法定救济和履行期间、催告送达及管辖。",
+      "kind": "practice",
+      "asset": "app-admin-enforcement.docx",
+      "format": "docx",
+      "input_fields": [
+        "决定及义务人",
+        "履行及救济核查",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "签署人",
+        "附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "69b6b912a3566caaeb03c5646746492300e556cf8c60efb7e4b3159808d05b58"
+      }
+    },
+    {
+      "id": "app-admin-review",
+      "name": "行政复议申请书",
+      "purpose": "向有管辖权的行政复议机关明确被申请行政行为、复议请求和证据。",
+      "notice": "核对被申请机关、复议管辖、申请期限及是否有前置程序。",
+      "kind": "practice",
+      "asset": "app-admin-review.docx",
+      "format": "docx",
+      "input_fields": [
+        "事实及争议理由",
+        "办理时间及证明",
+        "复议请求",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "被申请机关和行政行为"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7cd2398f0caa2dbd8dca2a93017d5412490c2d52bd07877095da8176d73fbf8b"
+      }
+    },
+    {
+      "id": "app-arbitration-preservation",
+      "name": "仲裁财产保全申请书",
+      "purpose": "在仲裁争议中申请对对方特定财产采取保全，注明实际转交或申请路径。",
+      "notice": "按仲裁阶段、机构规则和有权法院核对收件路径、担保及申请额度。",
+      "kind": "practice",
+      "asset": "app-arbitration-preservation.docx",
+      "format": "docx",
+      "input_fields": [
+        "仲裁协议及案件双方",
+        "保全请求及办理路径",
+        "担保与附件",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "风险及财产识别"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "1b8caa65a164340fc0fb45da8987bb85c68f787d32e012b24ad13c63fbc8fa96"
+      }
+    },
+    {
+      "id": "app-asset-preservation",
+      "name": "民事财产保全申请书",
+      "purpose": "就给付争议在相应程序阶段请求保全明确的财产。",
+      "notice": "核对受理阶段、管辖、紧迫性、财产与额度、担保和后续程序。",
+      "kind": "practice",
+      "asset": "app-asset-preservation.docx",
+      "format": "docx",
+      "input_fields": [
+        "争议及程序阶段",
+        "保全请求及限额",
+        "担保与附件",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "财产线索与风险"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7877c9dbd20e9ed495899fbc96d6be704a1e89b4c380286de684ee0a58b1257c"
+      }
+    },
+    {
+      "id": "app-bail",
+      "name": "取保候审申请书",
+      "purpose": "向当前办案机关申请变更强制措施并说明保证方式。",
+      "notice": "核对程序阶段、申请人资格及被申请人到案与社会危险性材料。",
+      "kind": "practice",
+      "asset": "app-bail.docx",
+      "format": "docx",
+      "input_fields": [
+        "事实及到案条件",
+        "保证安排与附件",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "签署人",
+        "被申请人及案情"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "00044f1dc26345fc2e61b713d17ea83d195a76835b84432ada568ce65f191710"
+      }
+    },
+    {
+      "id": "app-bill-notice",
+      "name": "票据公示催告申请书",
+      "purpose": "最后持票人就遗失的票据请求依法公示催告。",
+      "notice": "核对申请人持票资格、票据可适用性、付款地及受理法院。",
+      "kind": "practice",
+      "asset": "app-bill-notice.docx",
+      "format": "docx",
+      "input_fields": [
+        "取得及丧失经过",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "票据要素与付款地",
+        "签署人",
+        "附件及已作通知"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "09f812ce3bae86faa812cd76c2fd9721d42d2f2f16396f7fc1e19558c43be416"
+      }
+    },
+    {
+      "id": "app-capacity",
+      "name": "认定自然人无民事行为能力申请书",
+      "purpose": "利害关系人或有关组织依据本人实际辨认能力提出特别程序申请。",
+      "notice": "保护本人陈述权和隐私，核实申请资格、管辖和证据，不将医疗诊断等同司法认定。",
+      "kind": "practice",
+      "asset": "app-capacity.docx",
+      "format": "docx",
+      "input_fields": [
+        "收件方",
+        "核验材料及程序意见",
+        "现实表现和时间",
+        "申请主体及联系",
+        "申请日期",
+        "相关人员与申请资格",
+        "签署人",
+        "请求事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "e8973c0aba3a21964a4ce466db35ba8054d193f57fd842a2af80c2d364476245"
+      }
+    },
+    {
+      "id": "app-company-setup",
+      "name": "股份有限公司设立方案说明书",
+      "purpose": "发起人就设立目的、股本、治理和实施安排形成决策底稿。",
+      "notice": "按实际设立方式核对发起人、认购缴付、章程和行业审批，正式登记另循当期流程。",
+      "kind": "practice",
+      "asset": "app-company-setup.docx",
+      "format": "docx",
+      "input_fields": [
+        "发起人及股份安排",
+        "可行性及治理方案",
+        "实施步骤与附件",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "设立目的和业务范围"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "c443dcc01e24301804581cdea0e28bfb8ef8798f6ecef1b04d8e38e6ed276be0"
+      }
+    },
+    {
+      "id": "app-court-evidence-investigation",
+      "name": "申请法院调查收集证据书",
+      "purpose": "当事人因客观原因无法自行取得特定材料时申请法院调查。",
+      "notice": "列明证据现持有人、明确的检索条件及不能自行取得的原因。",
+      "kind": "practice",
+      "asset": "app-court-evidence-investigation.docx",
+      "format": "docx",
+      "input_fields": [
+        "利害关系及附件",
+        "收件方",
+        "案件与证明目的",
+        "申请主体及联系",
+        "申请日期",
+        "申请调查的证据",
+        "签署人",
+        "自行取得的客观障碍"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "0e29e3bd5a23f1b594eff19fd7d35f2fe55f42300f33fbd52e44fd841e5c4f7d"
+      }
+    },
+    {
+      "id": "app-court-review",
+      "name": "法院程序决定复议申请书",
+      "purpose": "对依法可以申请复议的具体法院程序决定提出异议。",
+      "notice": "按所涉决定核验复议条件、收件法院及期限，保全裁定另有专用稿。",
+      "kind": "practice",
+      "asset": "app-court-review.docx",
+      "format": "docx",
+      "input_fields": [
+        "决定送达及附件",
+        "复议请求",
+        "异议事实与证据",
+        "收件方",
+        "案号及所涉决定",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "3f49c5687d915d987ee7b46dd96110fc33519d3b20bc1f0b4f11f8ff1339c8da"
+      }
+    },
+    {
+      "id": "app-criminal-compensation",
+      "name": "刑事赔偿申请书",
+      "purpose": "向赔偿义务机关陈述刑事职权行为、损害及请求。",
+      "notice": "先确定国家赔偿范围、赔偿义务主体、请求资格及可证明损失。",
+      "kind": "practice",
+      "asset": "app-criminal-compensation.docx",
+      "format": "docx",
+      "input_fields": [
+        "损害与关联",
+        "收件方",
+        "涉案行为及文书",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "赔偿请求及计算",
+        "随附证明"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "dde441f89067d42fef47813b19d7fa2a2a1150e5cbeab228dac4d21bcef5cd9e"
+      }
+    },
+    {
+      "id": "app-criminal-compensation-panel",
+      "name": "刑事赔偿决定申请书",
+      "purpose": "在有权请求赔偿委员会决定的阶段，逐项提出赔偿请求。",
+      "notice": "查明赔偿义务机关及前置办理情况、申请时间和具体受理委员会。",
+      "kind": "practice",
+      "asset": "app-criminal-compensation-panel.docx",
+      "format": "docx",
+      "input_fields": [
+        "前序处理与异议",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "相关机关与案件",
+        "签署人",
+        "证据及送达材料",
+        "请求决定事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "601c21ab614c48e849378a126b335585730b2e0bf1ab85b8a26e8f43e3476dc2"
+      }
+    },
+    {
+      "id": "app-criminal-compensation-review",
+      "name": "刑事赔偿复议申请书",
+      "purpose": "就赔偿义务机关的处理向有权复议机关申请复议。",
+      "notice": "核对可复议性、收到决定的日期及对方机关层级。",
+      "kind": "practice",
+      "asset": "app-criminal-compensation-review.docx",
+      "format": "docx",
+      "input_fields": [
+        "义务机关及原处理",
+        "异议理由",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "请求事项",
+        "附件与办理时间"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "bf5629ae800633c264940189c42a22e49ac98cd44a299710e4009748043e97c6"
+      }
+    },
+    {
+      "id": "app-enforcement-objection",
+      "name": "案外人执行标的异议申请书",
+      "purpose": "案外人对特定执行财产主张实体权利，请求审查相关执行措施。",
+      "notice": "确认异议主体和类型，区分标的权利、执行行为与对生效裁判的救济。",
+      "kind": "practice",
+      "asset": "app-enforcement-objection.docx",
+      "format": "docx",
+      "input_fields": [
+        "收件方",
+        "权利来源及取得时间",
+        "案件及执行标的",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "签署人",
+        "证据与识别线索"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d8310437dd95f938b8d3ec458838d9c05fa5aa71ba743e2159a76a9cb40dc64e"
+      }
+    },
+    {
+      "id": "app-evidence-preservation",
+      "name": "证据保全申请书",
+      "purpose": "就可能灭失或难以取得的特定证据请求法院采取保全措施。",
+      "notice": "区分证据与责任财产，明确原始载体、范围、保存方式及对他人影响。",
+      "kind": "practice",
+      "asset": "app-evidence-preservation.docx",
+      "format": "docx",
+      "input_fields": [
+        "收件方",
+        "案件与待证事实",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "紧迫原因与保全请求",
+        "范围及附件",
+        "证据持有人和位置"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "307893c90d78c64eb992d5776570794def99efc50d46f7b213ed7706a6b143ca"
+      }
+    },
+    {
+      "id": "app-foreign-judgment",
+      "name": "申请承认外国法院民商事判决书",
+      "purpose": "依法在境内请求承认指定境外法院裁判的效力。",
+      "notice": "核实裁判已生效、审判及送达程序、条约或互惠与译证手续。",
+      "kind": "practice",
+      "asset": "app-foreign-judgment.docx",
+      "format": "docx",
+      "input_fields": [
+        "境内连接点与证明",
+        "境外裁判及双方",
+        "收件方",
+        "生效与程序情况",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "请求范围"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "fdcb775fe2bdec93d27b24d378599f1f348ffe5021b135d20ac9dd325ae2535d"
+      }
+    },
+    {
+      "id": "app-insolvency-creditor",
+      "name": "债权人破产清算申请书",
+      "purpose": "债权人依据到期债权与债务人情形请求受理破产清算。",
+      "notice": "核对债权主体、到期状态、担保和破产受理管辖。",
+      "kind": "practice",
+      "asset": "app-insolvency-creditor.docx",
+      "format": "docx",
+      "input_fields": [
+        "不能清偿的事实",
+        "债务人及住所",
+        "债权基础及到期金额",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "证据目录",
+        "请求事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "f1ed3346b86f7dd44f5d14ad5d285f3f60385eb74f876e179cbe9ff22c0e731d"
+      }
+    },
+    {
+      "id": "app-insolvency-debtor",
+      "name": "债务人破产清算申请书",
+      "purpose": "企业自行申请破产清算，列明财务状况和不能清偿的依据。",
+      "notice": "核实代表权、职工安置、职工债权及财务资料。",
+      "kind": "practice",
+      "asset": "app-insolvency-debtor.docx",
+      "format": "docx",
+      "input_fields": [
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "经营与到期债务",
+        "职工及税费情况",
+        "请求事项",
+        "资产及偿债能力",
+        "随附材料"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "dc8a565caaf7ce6b6163daadc90837ebd3c050550f5d2b7220bd99fff2c94a0f"
+      }
+    },
+    {
+      "id": "app-insolvency-liquidator",
+      "name": "清算责任人破产清算申请书",
+      "purpose": "清算中发现财产不足清偿债务，由有权清算主体提出申请。",
+      "notice": "核实清算主体任职依据、资产和债务表、相关通知及交接。",
+      "kind": "practice",
+      "asset": "app-insolvency-liquidator.docx",
+      "format": "docx",
+      "input_fields": [
+        "收件方",
+        "清算主体及履职经过",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "请求事项",
+        "财产与债务缺口",
+        "附件及接管安排"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "b54b56918a7c88f8da330bb16ad459b9c49d49da61eb7023b1b47f076b7b32fd"
+      }
+    },
+    {
+      "id": "app-invention",
+      "name": "发明专利请求信息准备表",
+      "purpose": "供申请人与代理人员核对发明专利请求事项及提交材料。",
+      "notice": "向国家知识产权局提交时使用届时正式表式，另行准备权利要求、说明书及摘要。",
+      "kind": "practice",
+      "asset": "app-invention.docx",
+      "format": "docx",
+      "input_fields": [
+        "优先权及联系安排",
+        "发明名称及发明人",
+        "收件方",
+        "文件及签署安排",
+        "申请主体与权利来源",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a467860acf8b0db722c6e882aa3b2257f280818b20bf0b2ea961261a766fe303"
+      }
+    },
+    {
+      "id": "app-judgment-enforcement",
+      "name": "生效法律文书强制执行申请书",
+      "purpose": "权利人按已生效的法律文书和实际履行情况申请执行。",
+      "notice": "核对执行依据、生效证明、履行期限、执行管辖及申请期限。",
+      "kind": "practice",
+      "asset": "app-judgment-enforcement.docx",
+      "format": "docx",
+      "input_fields": [
+        "义务人与执行依据",
+        "执行请求与财产线索",
+        "收件方",
+        "未履行义务与计算",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d5f229cde3a09bed58aa5470e5a553005d71d14ea856b71ce7ce2c4c4b7d45e6"
+      }
+    },
+    {
+      "id": "app-jurisdiction",
+      "name": "民事诉讼管辖权异议申请书",
+      "purpose": "对已受理民事案件提出具体地域或协议管辖异议。",
+      "notice": "核对受诉法院、提出异议的时点、专属管辖和协议效力。",
+      "kind": "practice",
+      "asset": "app-jurisdiction.docx",
+      "format": "docx",
+      "input_fields": [
+        "受理法院及案件",
+        "异议请求",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "管辖连接点与理由",
+        "附件与提出时间"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a5496b61c5778882fb2fa88d4f31096d3cb7c224fc3a7ca3e931e37123e97f83"
+      }
+    },
+    {
+      "id": "app-maritime-jurisdiction",
+      "name": "海事诉讼管辖权异议申请书",
+      "purpose": "就在审海事案件陈述管辖异议及与海事活动有关的连接点。",
+      "notice": "核对海事专门管辖、协议范围、事发水域、港口和提出时间。",
+      "kind": "practice",
+      "asset": "app-maritime-jurisdiction.docx",
+      "format": "docx",
+      "input_fields": [
+        "协议与证明",
+        "异议请求和拟移送法院",
+        "收件方",
+        "案件及提起时间",
+        "海事连接事实",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "28ee0ba32a91fa5e9f0600f65ea32033b2c741c6c6ab8639082a4ac20543327f"
+      }
+    },
+    {
+      "id": "app-maritime-limitation",
+      "name": "海事赔偿责任限制主张书",
+      "purpose": "涉海损当事人就特定事故、债权与限额提出责任限制主张。",
+      "notice": "核对适用法律版本、吨位证明、债权性质、主体资格及可能排除情形；设立基金另行申请。",
+      "kind": "practice",
+      "asset": "app-maritime-limitation.docx",
+      "format": "docx",
+      "input_fields": [
+        "争议事项与证据",
+        "事故经过及船舶识别",
+        "收件方",
+        "申请主体及联系",
+        "申请人资格及权利关系",
+        "申请日期",
+        "签署人",
+        "请求范围及计算"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "ceb50e16ab07f32e0f3b552cdd5996f3c19a0b41f99aebad570b64de6a490931"
+      }
+    },
+    {
+      "id": "app-maritime-preservation",
+      "name": "海事请求保全申请书",
+      "purpose": "就具体海事请求及可核实的财产申请海事保全。",
+      "notice": "核对船舶识别和权属、可保全范围、海事法院连接点及担保。",
+      "kind": "practice",
+      "asset": "app-maritime-preservation.docx",
+      "format": "docx",
+      "input_fields": [
+        "保全对象及位置",
+        "保全请求和必要性",
+        "收件方",
+        "权属核查与担保",
+        "海事债权及被申请人",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "05d3fc39df8a9bb6ecd5d949c09650b73a1f2b6e4d0ad60c6da976fbfe8047a1"
+      }
+    },
+    {
+      "id": "app-ownerless",
+      "name": "认定财产无主申请书",
+      "purpose": "申请法院依法查明特定财产权属并在法定条件具备时认定无主。",
+      "notice": "核实特别程序适用和现有权利线索；结果由法院依法处理，不向申请人预配权属。",
+      "kind": "practice",
+      "asset": "app-ownerless.docx",
+      "format": "docx",
+      "input_fields": [
+        "保管状态与材料",
+        "形成经过及寻主记录",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "签署人",
+        "财产描述及所在地"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d0517e69980db7524c8147cfe54f8b38356cfaaf0ba859e2dc074a9ad66695f0"
+      }
+    },
+    {
+      "id": "app-payment-order",
+      "name": "支付令申请书",
+      "purpose": "债权人就明确、到期的金钱或有价证券给付请求申请支付令。",
+      "notice": "核对债权债务关系、可送达性、管辖及有无对待给付争议。",
+      "kind": "practice",
+      "asset": "app-payment-order.docx",
+      "format": "docx",
+      "input_fields": [
+        "义务履行及证据",
+        "债务人及送达地点",
+        "债权事实与到期情况",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "请求事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "2a2ed53c4e84ef7eb1d2f076ae3a9aa46716696cb1c452aa294de5602c9071fd"
+      }
+    },
+    {
+      "id": "app-postpone-enforcement",
+      "name": "延期执行申请书",
+      "purpose": "就已经进入执行的义务提出明确期间和履行安排。",
+      "notice": "说明有无申请执行人同意及担保，不承诺法院准许或当然停止执行。",
+      "kind": "practice",
+      "asset": "app-postpone-enforcement.docx",
+      "format": "docx",
+      "input_fields": [
+        "具体原因及方案",
+        "对方意见与附件",
+        "延期请求",
+        "执行案件和义务",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "32fc527dbffa84bda48be9165044ab5f56eb908efa2c5cebf81eb71b3ca5935e"
+      }
+    },
+    {
+      "id": "app-preservation-review",
+      "name": "财产保全裁定复议申请书",
+      "purpose": "对已经作出的保全裁定申请具体变更或解除。",
+      "notice": "核对原裁定、执行范围、申请时间及替代担保；附带赔偿须另审请求基础。",
+      "kind": "practice",
+      "asset": "app-preservation-review.docx",
+      "format": "docx",
+      "input_fields": [
+        "原裁定及实施情况",
+        "原裁定需调整的事实",
+        "复议请求及范围",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "附件与送达"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "62325d1d6e0e7674ee4fbfab67d231b5a767ab5781c5a8623ca994da8b80a623"
+      }
+    },
+    {
+      "id": "app-presumed-death",
+      "name": "宣告死亡申请书",
+      "purpose": "利害关系人就长期失联或法定例外情形申请宣告死亡。",
+      "notice": "区分长期失联与意外事件，逐项核对申请资格、起算点及证明。",
+      "kind": "practice",
+      "asset": "app-presumed-death.docx",
+      "format": "docx",
+      "input_fields": [
+        "收件方",
+        "最后消息及事件",
+        "申请主体及联系",
+        "申请日期",
+        "相关人员及利害关系",
+        "签署人",
+        "证明清单",
+        "请求事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "f79bf71e4dde84a6e166927ffd52d9456d30d675ff4419472217fb164845a59a"
+      }
+    },
+    {
+      "id": "app-provisional-execution",
+      "name": "先予执行申请书",
+      "purpose": "当事人在案件审理中请求就急需履行的特定给付先予执行。",
+      "notice": "核对法定适用范围、是否急需、双方权利义务、对方履行能力及担保。",
+      "kind": "practice",
+      "asset": "app-provisional-execution.docx",
+      "format": "docx",
+      "input_fields": [
+        "先行给付请求",
+        "履行能力与证明",
+        "收件方",
+        "明确关系及紧迫原因",
+        "案件与对方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "bcc63913eef03f358ba728dafcb7a977675f01052e8d2eb48a211cf2ea9a7b8b"
+      }
+    },
+    {
+      "id": "app-recusal",
+      "name": "诉讼人员回避申请书",
+      "purpose": "向法院就特定人员及可能影响公正审理的事实申请回避。",
+      "notice": "核实申请时点、人员身份、关系证据及有权决定机关。",
+      "kind": "practice",
+      "asset": "app-recusal.docx",
+      "format": "docx",
+      "input_fields": [
+        "在审案件与被申请回避人",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "知悉时间与理由",
+        "签署人",
+        "证据及核验请求"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "3e9368f18dc693cd5411e4dfbffe7710ddb51521283554f0c3408475c1cf82ea"
+      }
+    },
+    {
+      "id": "app-reduce-notary-fee",
+      "name": "减收公证服务费申请书",
+      "purpose": "办理特定公证业务时申请部分减收，向承办公证机构说明困难。",
+      "notice": "核对当地收费、援助和减免条件，金额依机构核定。",
+      "kind": "practice",
+      "asset": "app-reduce-notary-fee.docx",
+      "format": "docx",
+      "input_fields": [
+        "减收请求",
+        "办理事项与费用",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "经济情况与材料"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "2c38448e762c54966515c0ddbcf7ee5b9bb6f602b5e976417b158a0eca546add"
+      }
+    },
+    {
+      "id": "app-third-party",
+      "name": "第三人参加民事诉讼申请书",
+      "purpose": "第三人说明与在审争议的法律上利害关系及参加方式。",
+      "notice": "区分是否提出独立请求，核对诉讼地位及当事人。",
+      "kind": "practice",
+      "asset": "app-third-party.docx",
+      "format": "docx",
+      "input_fields": [
+        "利害关系与事实",
+        "在审案件及当事人",
+        "收件方",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "证据及附件",
+        "诉讼地位与参加请求"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "e7530eec42379b932fc7578158f90dd57249976d792698b66010592a3d50e146"
+      }
+    },
+    {
+      "id": "app-trademark-name",
+      "name": "商标注册人名义变更申报准备表",
+      "purpose": "归集同一主体更名前后信息，供填写现行商标变更表单。",
+      "notice": "核实主体同一性、名下商标清单和现行机关表式；权利人更换使用转让程序。",
+      "kind": "practice",
+      "asset": "app-trademark-name.docx",
+      "format": "docx",
+      "input_fields": [
+        "原注册人和变更后名义",
+        "变更依据和办理请求",
+        "收件方",
+        "注册号及商标清单",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "递交资料与授权"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "c11d85910be010a268f43a30893e3b4df9a6253d9ee58fe9866381d5d47f11fc"
+      }
+    },
+    {
+      "id": "app-trademark-renew",
+      "name": "注册商标续展申报准备表",
+      "purpose": "供权利人归集注册号、核定项目、期限和授权后填报续展。",
+      "notice": "逐号核验注册状态、有效期和现行申报方式，官方收费栏由机关处理。",
+      "kind": "practice",
+      "asset": "app-trademark-renew.docx",
+      "format": "docx",
+      "input_fields": [
+        "拟办理事项",
+        "收件方",
+        "权利人及商标",
+        "核定类别与有效期",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "递交材料与核对"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "78d4be73749b46dde49af902e342cdf39519e930875dd752b4f3333a7fadb353"
+      }
+    },
+    {
+      "id": "app-trademark-transfer",
+      "name": "注册商标转让申报准备表",
+      "purpose": "转让人与受让人共同核对权利、商标清单和授权后办理转让申请。",
+      "notice": "核查权利状态、近似商标的一并处理及双方真实意思，使用现行正式表式。",
+      "kind": "practice",
+      "asset": "app-trademark-transfer.docx",
+      "format": "docx",
+      "input_fields": [
+        "双方签署与附件",
+        "拟办理事项及意思表示",
+        "收件方",
+        "权利状态及待核事项",
+        "申请主体及联系",
+        "申请日期",
+        "签署人",
+        "转让双方与转让标的"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "fbc83d1e7a1111c4b098111e6518e4abe40a5b12178794abec679795af05f1fd"
+      }
+    },
+    {
+      "id": "app-undo-maritime-preservation",
+      "name": "撤回海事诉前财产保全申请书",
+      "purpose": "就先前已获准的海事诉前保全申请撤回、请求解除具体措施。",
+      "notice": "对照原裁定、财产标识、担保及解除的实际范围。",
+      "kind": "practice",
+      "asset": "app-undo-maritime-preservation.docx",
+      "format": "docx",
+      "input_fields": [
+        "原保全及被申请人",
+        "撤回原因与待处理事项",
+        "收件方",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "签署人",
+        "附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "96fc383223b9c75354c2ed496b858d0efa4f86fd0a709fb40040fc7b4e42fa38"
+      }
+    },
+    {
+      "id": "app-waive-notary-fee",
+      "name": "免收公证服务费申请书",
+      "purpose": "就明确的公证事项申请免收应付公证服务费用。",
+      "notice": "核对本地免收依据及所需材料，免收结果以公证机构决定为准。",
+      "kind": "practice",
+      "asset": "app-waive-notary-fee.docx",
+      "format": "docx",
+      "input_fields": [
+        "免收请求与金额",
+        "公证事项及受理情况",
+        "收件方",
+        "无法承担费用的事实",
+        "申请主体及联系",
+        "申请日期",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "6f435995250403de1e0e55e29e3fc79802ad43d7afbc99ff5ee6008045bf125c"
+      }
+    },
+    {
+      "id": "app-withdraw",
+      "name": "民事撤诉申请书",
+      "purpose": "原告或依法有权的代理人在案件审理中申请撤回起诉。",
+      "notice": "核实撤诉范围、真实意思及特别授权，由法院决定是否准许。",
+      "kind": "practice",
+      "asset": "app-withdraw.docx",
+      "format": "docx",
+      "input_fields": [
+        "撤回原因及意思表示",
+        "收件方",
+        "案件与对方当事人",
+        "申请主体及联系",
+        "申请事项",
+        "申请日期",
+        "相关安排及附件",
+        "签署人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "195ae458206a22d3294d8b0463bdfaf3b027c1049ddd9e5f6b1e4c094b8ba8e5"
+      }
+    },
+    {
+      "id": "dd-acquisition-legal-report",
+      "name": "交易项目法律尽职调查报告",
+      "purpose": "向约定接收人说明交易中的已核法律事实、风险及交割前措施。",
+      "notice": "实际出具前由承办律师按项目范围、版本和授权复核。",
+      "kind": "practice",
+      "asset": "dd-acquisition-legal-report.docx",
+      "format": "docx",
+      "input_fields": [
+        "主要发现",
+        "委托方及用途",
+        "意见限制与收件方",
+        "条件与负责方",
+        "目标与时点",
+        "证据编号及反证",
+        "调查项目",
+        "资料与限制"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "2de7f0761306bf5648105d2237b5e1c285ab2afe63359628d8fa43eb21c37146"
+      }
+    },
+    {
+      "id": "dd-asset-register",
+      "name": "土地房产与经营设备权属核对表",
+      "purpose": "记录调查对象实际使用的主要资产、权属来源、负担与交付限制。",
+      "notice": "评估价值及设备技术状况由专业人员另行核定。",
+      "kind": "practice",
+      "asset": "dd-asset-register.docx",
+      "format": "docx",
+      "input_fields": [
+        "差异及限制",
+        "权利来源",
+        "核心资产",
+        "移交条件",
+        "补充文件",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "f7582688af9ed10c8c5beef87dd88f63b6f9940ddc43f9bb8c12cf9e81eca0c1"
+      }
+    },
+    {
+      "id": "dd-bank-business",
+      "name": "金融机构业务与控制访谈提纲",
+      "purpose": "收集目标金融机构资产结构、表外业务、风控授权与运营风险事实。",
+      "notice": "限事实访谈，授信审查、估值及监管结论另由有权人员作出。",
+      "kind": "practice",
+      "asset": "dd-bank-business.docx",
+      "format": "docx",
+      "input_fields": [
+        "业务结构与集中度",
+        "用途与收件人",
+        "编制人及日期",
+        "表外及关联业务",
+        "访问范围与岗位",
+        "资产质量和核销",
+        "资料与复访",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "ebfb35524d6b0348fe45a2fce93518a61245321687859b008a90c7e2c352a64d"
+      }
+    },
+    {
+      "id": "dd-bilingual-request",
+      "name": "并购尽职调查资料清单（中英双语）",
+      "purpose": "向中英文工作团队提出统一编号的并购文件请求。",
+      "notice": "核对双语范围、翻译口径和授权；条款效力及原文语言另行确认。",
+      "kind": "practice",
+      "asset": "dd-bilingual-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "业务与重大合同",
+        "交接与答复",
+        "公司与股权",
+        "用途与收件人",
+        "编制人及日期",
+        "范围与截止日",
+        "资产及争议",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "627bf8a8d8f463529c4587ef4bd41937c11b5ee8906db32f26b03346bfda2d2d"
+      }
+    },
+    {
+      "id": "dd-business-input",
+      "name": "经营、库存与交易对手尽调事实采集表",
+      "purpose": "逐笔登记产销、供应、客户及存货对照，识别待查的集中与履约风险。",
+      "notice": "企业填报数值需由适格人员复核，注明计量口径。",
+      "kind": "practice",
+      "asset": "dd-business-input.docx",
+      "format": "docx",
+      "input_fields": [
+        "主要客户",
+        "关键供应商",
+        "未决及核对",
+        "来源及版本",
+        "比对事项",
+        "流量与库存",
+        "范围",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "8fd4c896255334fc0b1ba07715d1f835e92cc4d27360dfdf9fb237591f23797f"
+      }
+    },
+    {
+      "id": "dd-commercial-report",
+      "name": "交易项目经营尽调报告",
+      "purpose": "就客户、供应、产品和商业模式形成事实调查报告及后续核实计划。",
+      "notice": "商业调查不预判投资回报，也不代替法律或财务专业结论。",
+      "kind": "practice",
+      "asset": "dd-commercial-report.docx",
+      "format": "docx",
+      "input_fields": [
+        "业务和市场范围",
+        "主要经营发现",
+        "仍待决策事项",
+        "反向验证安排",
+        "报告用途",
+        "样本与方法",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "e642486f782ade1f8a582dae30ff224768d37fbfa58515e0534af7c56de0bae9"
+      }
+    },
+    {
+      "id": "dd-confirmation",
+      "name": "尽调资料提供方确认与例外说明函",
+      "purpose": "由有权提供信息的主体确认资料范围、已知缺项和补充义务。",
+      "notice": "核实签署权限；须让提供方列出例外，不把其确认写作独立核验。",
+      "kind": "practice",
+      "asset": "dd-confirmation.docx",
+      "format": "docx",
+      "input_fields": [
+        "例外与补供",
+        "声明人与授权",
+        "已提供材料",
+        "提供方授权签署",
+        "核对与确认范围",
+        "用途与收件人",
+        "签署与送达",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "401911bced6a0c5024a3512d3c61e87c884f9ce5262c1bcf92d53db4d4d7f4b5"
+      }
+    },
+    {
+      "id": "dd-credit-facts",
+      "name": "融资或租赁项目信用事实核查报告",
+      "purpose": "为委托方整理借款人或承租人履约、权属、现金流来源和保障事实。",
+      "notice": "不代贷款机构审批授信，不作评级或偿债保证。",
+      "kind": "practice",
+      "asset": "dd-credit-facts.docx",
+      "format": "docx",
+      "input_fields": [
+        "担保与限制",
+        "用途与收件人",
+        "编制人及日期",
+        "融资结构与核查范围",
+        "资产或用途验证",
+        "资金来源与偿付假设",
+        "项目名称",
+        "风险与跟进"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7f11d717a97248b25188460538ce5eeac7a31a8357e26a06069aca6c514a9dda"
+      }
+    },
+    {
+      "id": "dd-debt-register",
+      "name": "融资、债务及担保核查明细表",
+      "purpose": "逐项对照借款合同、余额、到期和担保负担。",
+      "notice": "核对主债权与担保范围，确认币种及截止日。",
+      "kind": "practice",
+      "asset": "dd-debt-register.docx",
+      "format": "docx",
+      "input_fields": [
+        "借款及偿还",
+        "借贷双方",
+        "对照依据",
+        "担保条件",
+        "未决及核对",
+        "来源及版本",
+        "范围",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "1a997ff34ee690366fa14e23c5f7b35f69325648409649617b29bb20c0036075"
+      }
+    },
+    {
+      "id": "dd-disputes",
+      "name": "诉讼、仲裁及行政事项核查台账",
+      "purpose": "登记程序阶段、主张、裁判或决定及履行情况，追踪未决事项。",
+      "notice": "核对公开检索范围和当事人确认函；仅列实际取得材料。",
+      "kind": "practice",
+      "asset": "dd-disputes.docx",
+      "format": "docx",
+      "input_fields": [
+        "争议事项",
+        "已核材料",
+        "未决及核对",
+        "未决影响",
+        "来源及版本",
+        "范围",
+        "行政事项",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "9aa65bdc8d91bf3dafc8805ce263988da44f0e919f5f3e67f2f38a2fab7643e0"
+      }
+    },
+    {
+      "id": "dd-employee-register",
+      "name": "人员、岗位与用工情况去标识核查表",
+      "purpose": "对核心岗位及一般员工的用工结构、变动和证据进行最小化记录。",
+      "notice": "使用岗位编号或汇总人数，仅有书面必要性和权限时处理个体资料。",
+      "kind": "practice",
+      "asset": "dd-employee-register.docx",
+      "format": "docx",
+      "input_fields": [
+        "关键岗位与限制",
+        "异常与办理",
+        "未决及核对",
+        "来源及版本",
+        "核验材料",
+        "用工范围",
+        "范围",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "21b7977b0c40c7ce6c9cb53d7dbbb9c04992e0dc006387f73bbd91a9dd0ceee0"
+      }
+    },
+    {
+      "id": "dd-environment-review",
+      "name": "环保许可与整改资料核查表",
+      "purpose": "就建设、排放、验收和处罚建立环境合规证据链。",
+      "notice": "现场排放指标、技术达标鉴定及环境评估由专业机构负责。",
+      "kind": "practice",
+      "asset": "dd-environment-review.docx",
+      "format": "docx",
+      "input_fields": [
+        "取证和授权",
+        "异动或缺件",
+        "整改负责人及期限",
+        "许可对象与状态",
+        "调查项目",
+        "项目及场址"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "8e930605a48db9dcde31d03814689b406639207ee7f5788d4a24277d1038100d"
+      }
+    },
+    {
+      "id": "dd-equity-incentive",
+      "name": "企业股权激励尽调专项工作表",
+      "purpose": "筹备激励计划时核对主体、激励对象、授权、持续任职及实施限制。",
+      "notice": "核对主体制度、用工地点和实施路径；不以示例税务口径或期权授予替代有效决策。",
+      "kind": "practice",
+      "asset": "dd-equity-incentive.docx",
+      "format": "docx",
+      "input_fields": [
+        "依据缺口及负责人",
+        "实施主体及目标",
+        "对象选择及任职",
+        "归属退出与争议",
+        "授权与权益来源",
+        "用途与收件人",
+        "编制人及日期",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "2f9fd94064c60a6b029911b387ba98253d3ff3df34ec85d5a2e6e448a5735b5f"
+      }
+    },
+    {
+      "id": "dd-equity-request",
+      "name": "股权收购法律尽调资料交接清单",
+      "purpose": "向目标企业发出收购前法律资料请求并追踪缺件。",
+      "notice": "核对收购结构、收件授权与可调取范围。",
+      "kind": "practice",
+      "asset": "dd-equity-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "优先问题",
+        "回复安排",
+        "授权接收方",
+        "目标及交易边界",
+        "调查项目",
+        "资料时点",
+        "首批缺件及补交人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "6e2ac99a9f1cf88c9a6b429fd0d96f01ab002277596b03c1a3331c08c4f2a088"
+      }
+    },
+    {
+      "id": "dd-finance-interview",
+      "name": "财务负责人访谈与账表复核记录",
+      "purpose": "用口头说明解释经营变动、会计政策及资金差异，并确定后续凭证。",
+      "notice": "访谈记录不能替代独立查证或审计报告。",
+      "kind": "practice",
+      "asset": "dd-finance-interview.docx",
+      "format": "docx",
+      "input_fields": [
+        "会后抽样",
+        "反馈责任人",
+        "受访岗位",
+        "异常变动",
+        "访谈期间",
+        "调查项目",
+        "追问科目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "3bb3b379b8a8600a637eb20208bc44c60cc837e88135ce2a71b9d3269a877612"
+      }
+    },
+    {
+      "id": "dd-finance-source",
+      "name": "财务尽调资料索取与差异交接表",
+      "purpose": "向财务团队索取账表、凭证与税务材料，记录勾稽差异。",
+      "notice": "用于调查协作，审计鉴证结论由具备资格的专业机构单独出具。",
+      "kind": "practice",
+      "asset": "dd-finance-source.docx",
+      "format": "docx",
+      "input_fields": [
+        "会计期间及口径",
+        "提供部门",
+        "纳入主体",
+        "补件期限",
+        "调查项目",
+        "账表差异",
+        "重点科目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a5100545912a59c12835985080ea7e4b5f1c949e081575806440ac3c1e62898b"
+      }
+    },
+    {
+      "id": "dd-financial-schedules",
+      "name": "营收、成本与预测口径对照工作表",
+      "purpose": "按不同期间对照业务收入、成本、预测依据及未核差异。",
+      "notice": "限于从业主处收集和复核事实，不出具审计或预测保证。",
+      "kind": "practice",
+      "asset": "dd-financial-schedules.docx",
+      "format": "docx",
+      "input_fields": [
+        "历史收入",
+        "成本构成",
+        "未决及核对",
+        "来源及差异",
+        "来源及版本",
+        "范围",
+        "项目与日期",
+        "预测假设"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a720b51f21384bb19e36600a9cacaa63feae70d19fb59e6d35d4cbb37c1cf6ad"
+      }
+    },
+    {
+      "id": "dd-financing-request",
+      "name": "融资项目借款与担保资料核验清单",
+      "purpose": "供融资交易项目律师核对借款授权、担保顺位、资金用途与解除条件。",
+      "notice": "授信额度、信用评级和银行审批由相应机构决定。",
+      "kind": "practice",
+      "asset": "dd-financing-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "借款人与用途",
+        "增信措施",
+        "拟借款及期限",
+        "调查项目",
+        "跟进责任及期限",
+        "重点缺件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "bbcb90cc65f2cff0642a4223e47a3f0f13b0f7d2feb784a2ffbfe69d454a3688"
+      }
+    },
+    {
+      "id": "dd-fund-manager",
+      "name": "基金管理人投资与风控情况调查表",
+      "purpose": "向管理人收集团队授权、投资流程、策略和风险控制的事实与证据。",
+      "notice": "不对产品评级，不照录管理人的历史收益或作任何收益保证。",
+      "kind": "practice",
+      "asset": "dd-fund-manager.docx",
+      "format": "docx",
+      "input_fields": [
+        "利益冲突与执行证据",
+        "团队与授权分工",
+        "投资流程及适用产品",
+        "报告限制及跟进",
+        "用途与收件人",
+        "编制人及日期",
+        "项目名称",
+        "风控阈值和复核"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a739fc618dfb9e4245c1221072a9be079a336f1839926c28df3d46babaa11cb2"
+      }
+    },
+    {
+      "id": "dd-governance-register",
+      "name": "主体、股权及公司治理核查工作表",
+      "purpose": "沿设立及变更时间线记录股东权利、决议及授权链。",
+      "notice": "核对不同资料版本，公司的单方面说明需有证据支撑。",
+      "kind": "practice",
+      "asset": "dd-governance-register.docx",
+      "format": "docx",
+      "input_fields": [
+        "主体与历史",
+        "未决及核对",
+        "来源及版本",
+        "核验结论",
+        "治理与权限",
+        "股东和权利",
+        "范围",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "9ef85a9d62a9f18ffdd593dc0ad656db568956ba69c57b5c72dc62e5da189c97"
+      }
+    },
+    {
+      "id": "dd-hr-interview",
+      "name": "人力资源负责人访谈记录",
+      "purpose": "记录人员构成、招聘离职、薪酬及争议的口头说明与补证。",
+      "notice": "确认访谈授权，转录和对外使用前复核隐私范围。",
+      "kind": "practice",
+      "asset": "dd-hr-interview.docx",
+      "format": "docx",
+      "input_fields": [
+        "待提供记录",
+        "核心追问",
+        "确认方式",
+        "被访部门",
+        "访谈岗位",
+        "访谈渠道和时间",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7ae33a78978e15064ab17762c6c9b0e2bf14b0fc53587a6b2333f8ae504846f0"
+      }
+    },
+    {
+      "id": "dd-industry-interview",
+      "name": "行业与竞争情况管理层问询提纲",
+      "purpose": "收集行业规模口径、竞争格局、客户替代与政策依赖的管理层说明。",
+      "notice": "行业预测与已核事实应分列并注明数据时点。",
+      "kind": "practice",
+      "asset": "dd-industry-interview.docx",
+      "format": "docx",
+      "input_fields": [
+        "待查分歧",
+        "数据来源及可比口径",
+        "用途与收件人",
+        "监管与进入障碍",
+        "竞争与依赖",
+        "编制人及日期",
+        "行业界定与期间",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "c1dd87d2ab875c7814b930e1be4a1f8159b8493c6d71c495784241ed4055ce97"
+      }
+    },
+    {
+      "id": "dd-investment-dossier",
+      "name": "投资项目综合尽调填报表",
+      "purpose": "以一套结构化项目填报记录贯通主体、财务、治理、技术、生产、市场、预测、风险及融资安排。",
+      "notice": "分别核对历史事实、管理层估计和未来安排，金额附币种、单位和期间。",
+      "kind": "practice",
+      "asset": "dd-investment-dossier.docx",
+      "format": "docx",
+      "input_fields": [
+        "主体及控制结构",
+        "公司组织和关键岗位",
+        "关键风险及对策",
+        "历史财务与报表说明",
+        "技术和生产设施",
+        "投资融资及退出",
+        "用途与收件人",
+        "编制人及日期",
+        "行业市场与竞争",
+        "项目名称",
+        "预测与假设"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "66776504539f1dc6365e6cc813118d7ece9454232a077be782a968eea4d36934"
+      }
+    },
+    {
+      "id": "dd-investment-schedule",
+      "name": "对外投资与项目融资安排登记表",
+      "purpose": "列示既有对外投资、已承诺出资与项目的拟融资和用途。",
+      "notice": "区分实际认缴、实缴、承诺和仅有意向的投入。",
+      "kind": "practice",
+      "asset": "dd-investment-schedule.docx",
+      "format": "docx",
+      "input_fields": [
+        "履行与限制",
+        "投资权利",
+        "拟融资用途",
+        "未决及核对",
+        "来源及版本",
+        "范围",
+        "证据及未决",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "f499ef31af013f1fc41e608d541a8f0cb6ad82f721e77c0b2a26a52f4e497d3a"
+      }
+    },
+    {
+      "id": "dd-ip-register",
+      "name": "知识产权权属与许可核验表",
+      "purpose": "追踪交易涉及的技术、商标及软件权利的归属和许可负担。",
+      "notice": "官方登记、合同实际履行与开发过程应分别核对。",
+      "kind": "practice",
+      "asset": "dd-ip-register.docx",
+      "format": "docx",
+      "input_fields": [
+        "必取证明",
+        "核查组合",
+        "登记人及使用人",
+        "调查项目",
+        "跟进安排",
+        "重大限制"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "4e859f10f2811a1339d9b8782ca1be379a71193a7050ff0fe57449e8456b7687"
+      }
+    },
+    {
+      "id": "dd-ipo-legal-report",
+      "name": "发行项目法律尽职调查报告",
+      "purpose": "为受托证券法律核查整理主体、股权、独立性及重大事项的核验结论。",
+      "notice": "核对实际发行路径、报告日规则、委托及律所业务资格，定稿须履行签发程序。",
+      "kind": "practice",
+      "asset": "dd-ipo-legal-report.docx",
+      "format": "docx",
+      "input_fields": [
+        "主体与股权核查",
+        "委托及基准时点",
+        "核查方法及局限",
+        "独立性与关联事项",
+        "用途与收件人",
+        "结论与补正条件",
+        "编制人及日期",
+        "重要资产及合规记录",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7996537fcd05de3db491b6cde7bad829d299fa04254ea9d0e1aa048f6f803703"
+      }
+    },
+    {
+      "id": "dd-labor-bilingual",
+      "name": "用工尽调资料请求清单（中英双语）",
+      "purpose": "面向使用英语或双语的目标企业收集劳动用工、福利、争议及外包事实。",
+      "notice": "约定最小化收集范围和跨境访问权限，原件语言及翻译另行标注。",
+      "kind": "practice",
+      "asset": "dd-labor-bilingual.docx",
+      "format": "docx",
+      "input_fields": [
+        "变更与争议",
+        "员工及合同",
+        "回复与限制",
+        "报酬和福利",
+        "用途与收件人",
+        "编制人及日期",
+        "适用主体和期间",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "c50f28feb9a3575e2738db1abfb5bd6369fd0fcf4d2d3a8141cfd38e8e37cc18"
+      }
+    },
+    {
+      "id": "dd-labor-report",
+      "name": "交易项目劳动用工专项尽调报告",
+      "purpose": "向交易方汇报用工结构、薪酬制度和争议暴露，并形成整改单。",
+      "notice": "重点关注脱敏、数据时效和劳动事项的地域差异。",
+      "kind": "practice",
+      "asset": "dd-labor-report.docx",
+      "format": "docx",
+      "input_fields": [
+        "交易影响",
+        "关键发现",
+        "机构及人员范围",
+        "补正及负责人",
+        "证据与抽样",
+        "调查时点",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "22048a58d6d8b4ecd5cbb84f8a2556f2b517225fe8f6e2259eab1aa8c9c63667"
+      }
+    },
+    {
+      "id": "dd-labor-request",
+      "name": "劳动用工尽调资料清单",
+      "purpose": "交易前调查人员结构、用工关系、福利和劳动争议。",
+      "notice": "限制收集身份证件、医疗等不必要的个人信息。",
+      "kind": "practice",
+      "asset": "dd-labor-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "受限资料接收",
+        "样本范围",
+        "纳入人员范围",
+        "补充说明人",
+        "观察期间",
+        "调查项目",
+        "项目重点"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "b1501733f981f99b59bbbfdb551bd0d219daa3e498132357679d1d35a065135a"
+      }
+    },
+    {
+      "id": "dd-major-contracts",
+      "name": "重大合同及关联交易核查台账",
+      "purpose": "对采购、销售、借款和关联安排交叉核对签署、履行、定价和变更限制。",
+      "notice": "以本项目确认的重要性口径抽样；未审阅合同单独登记。",
+      "kind": "practice",
+      "asset": "dd-major-contracts.docx",
+      "format": "docx",
+      "input_fields": [
+        "变更及同意",
+        "合同范围及门槛",
+        "复核责任及期限",
+        "对手方及关系",
+        "履行差异",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7280da005b49150586da800a579a6747ce5657fa1ff070cddf97e59b60c3b967"
+      }
+    },
+    {
+      "id": "dd-management-questionnaire",
+      "name": "股权投资管理层书面问卷",
+      "purpose": "向管理层询问经营、交易、控制及资金安排并核实回复。",
+      "notice": "确认答复人的职务、知情范围与取证授权。",
+      "kind": "practice",
+      "asset": "dd-management-questionnaire.docx",
+      "format": "docx",
+      "input_fields": [
+        "核查期间",
+        "特别关注事项",
+        "答复截止安排",
+        "补充证据要求",
+        "被调查业务",
+        "访谈对象",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "e7ebf07a7ce89236033d0dc2605940941b7c9d205bb1450879291fbba1a83886"
+      }
+    },
+    {
+      "id": "dd-mining-equity-transfer",
+      "name": "矿业企业股权转让协议",
+      "purpose": "转让矿业企业中的约定股权，分别处理股权和采矿、用地等权利的核查。",
+      "notice": "核对股东权利、章程限制、矿业权主体、审批及交易地现行要求；项目另有交易规则时核实。",
+      "kind": "practice",
+      "asset": "dd-mining-equity-transfer.docx",
+      "format": "docx",
+      "input_fields": [
+        "乙方签章日期",
+        "争议安排及生效",
+        "交割与过渡期",
+        "交易定价及付款",
+        "公司和股权标的",
+        "受让方",
+        "披露清单与责任",
+        "条件及负责方",
+        "甲方签章日期",
+        "补正期限与结算",
+        "转让方"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "804fd445394319862a2c0bcf59e0833eaef0606d5f1deea470d7663f42c65b05"
+      }
+    },
+    {
+      "id": "dd-mining-request",
+      "name": "矿业企业权益交易尽调资料清单",
+      "purpose": "在矿业股权或资产交易前核对矿权、合规经营和复垦负担。",
+      "notice": "矿产资源储量、工程安全技术及价值评估另请适格机构验证。",
+      "kind": "practice",
+      "asset": "dd-mining-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "拟定交易条件",
+        "授权及补证",
+        "矿区及标的",
+        "许可范围与期间",
+        "调查项目",
+        "重点经营事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "95c0c1a14b278790059ed0f3aa062c4c2bf3dd1c57230ee498ca4366c1bc548e"
+      }
+    },
+    {
+      "id": "dd-pharma-request",
+      "name": "医疗机构尽职调查资料清单",
+      "purpose": "向医院核对执业范围、人员和护理、医保结算、药品采购、资产及争议材料。",
+      "notice": "临床判断与诊疗质量由有资质的专业人员核查；工作资料使用脱敏或汇总信息。",
+      "kind": "practice",
+      "asset": "dd-pharma-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "人员及护理",
+        "医院及院区范围",
+        "药材设备及结算",
+        "调查项目",
+        "资料接收安排",
+        "资质与诊疗重点"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "62862dfae2f09abf4ad17102bdba065ad0a690d98664585b36951a2941a46a37"
+      }
+    },
+    {
+      "id": "dd-plan",
+      "name": "交易尽职调查工作计划及分工",
+      "purpose": "在现场工作前确认调查范围、人员、取证步骤和报告节点。",
+      "notice": "确认授权、访问限制、专业分工和利益冲突。",
+      "kind": "practice",
+      "asset": "dd-plan.docx",
+      "format": "docx",
+      "input_fields": [
+        "保密与交接",
+        "委托目标及范围",
+        "工作流与负责人",
+        "用途与收件人",
+        "编制人及日期",
+        "资料与现场安排",
+        "问题升级与交付",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "8d71d6f40addaa17e46163be03d72ffe1e3196348da482784aab06547b1ba978"
+      }
+    },
+    {
+      "id": "dd-premises-intake",
+      "name": "建筑及物业项目情况调查表",
+      "purpose": "项目初查时收集物业位置、业主关系、建筑面积、设计与融资情况。",
+      "notice": "适用于事实收集，不替代权属核验、工程测量或资产评估。",
+      "kind": "practice",
+      "asset": "dd-premises-intake.docx",
+      "format": "docx",
+      "input_fields": [
+        "业主及管理关系",
+        "对接和补证",
+        "物业位置及性质",
+        "融资和抵押线索",
+        "调查项目",
+        "面积及建筑状态"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "5e37b43e17f2b867189646723e50cb25bc80856c443220d14b0f16d3a7048bdd"
+      }
+    },
+    {
+      "id": "dd-project-cover",
+      "name": "尽职调查报告封面及版本页",
+      "purpose": "在报告交付时识别项目、委托人、版本、信息时点与可阅范围。",
+      "notice": "封面只作版本识别，应与已经完成的报告正文配套。",
+      "kind": "practice",
+      "asset": "dd-project-cover.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具单位及编号",
+        "报告名称及对象",
+        "报告基准及版本",
+        "授权收件与保密",
+        "用途与收件人",
+        "编制人及日期",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a88a9f7c73d510cf1b804c02a8e87301c377c6d4c6c0ff3307000b146c913830"
+      }
+    },
+    {
+      "id": "dd-property-findings",
+      "name": "不动产投资项目权属与开发条件调查报告",
+      "purpose": "将项目用地、开发批准、抵押租赁及退出条件整理成分层风险意见。",
+      "notice": "工程进度、地质和估值意见由相应专业机构确认。",
+      "kind": "practice",
+      "asset": "dd-property-findings.docx",
+      "format": "docx",
+      "input_fields": [
+        "交易条件与材料",
+        "取得权利及负担",
+        "建设运营与审批",
+        "收支及限制",
+        "标的与交易结构",
+        "用途与收件人",
+        "编制人及日期",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "28ac92bec0bde1c8d99dbcae9fee4e79196f75c003ee42609a4e0f62cb02640f"
+      }
+    },
+    {
+      "id": "dd-property-request",
+      "name": "房地产项目法律尽调资料清单",
+      "purpose": "核对拟收购项目土地、建设审批、销售与抵押的连续性。",
+      "notice": "按项目所在地及项目形态核查资料，清单不预先确认权利有效。",
+      "kind": "practice",
+      "asset": "dd-property-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "受限或缺失材料",
+        "宗地和调查时点",
+        "补件和复核安排",
+        "调查项目",
+        "重点待核权利",
+        "项目和交易阶段"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "98c5146c47262384fd8de2942f6e356e7729cf9c709bd2f4872050af6b84f2a9"
+      }
+    },
+    {
+      "id": "dd-property-transfer",
+      "name": "企业产权转让与交割合同",
+      "purpose": "在交易规则和产权边界已经查明时描述权利转让、对价和交割责任。",
+      "notice": "核准交易资格、公开交易或批准要求、员工及债权人安排；需用指定版本时向受理机构核对。",
+      "kind": "practice",
+      "asset": "dd-property-transfer.docx",
+      "format": "docx",
+      "input_fields": [
+        "乙方签章日期",
+        "争议及生效安排",
+        "交割清单和期限",
+        "价款和付款路径",
+        "债务及人员处置",
+        "决策和交易程序",
+        "受让方",
+        "标的范围与排除",
+        "甲方签章日期",
+        "补正期与责任",
+        "费用与损益",
+        "转让方"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "78d51b63041317625ea337d9189c1c4da6ddfc6a324247a8a749850e2c7fb4a1"
+      }
+    },
+    {
+      "id": "dd-related-register",
+      "name": "关联人及关联交易核对表",
+      "purpose": "登记关系、交易条件、审议程序和独立第三方对照。",
+      "notice": "关系及报告口径按目标业务和适用规则确认。",
+      "kind": "practice",
+      "asset": "dd-related-register.docx",
+      "format": "docx",
+      "input_fields": [
+        "交易事项",
+        "关联关系",
+        "审批定价",
+        "待核结论",
+        "未决及核对",
+        "来源及版本",
+        "范围",
+        "项目与日期"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d02f1da4ef296de38f315b33937ff479cf3aa27f194096171a95f292e603a981"
+      }
+    },
+    {
+      "id": "dd-request-letter",
+      "name": "法律尽职调查资料请求函",
+      "purpose": "向资料控制方发函介绍委托、审阅要求和附件清单的回传办法。",
+      "notice": "核对对外联系授权、保密通道及受限材料替代安排。",
+      "kind": "practice",
+      "asset": "dd-request-letter.docx",
+      "format": "docx",
+      "input_fields": [
+        "交接及受限件处理",
+        "交易事项和时点",
+        "发函人与收件单位",
+        "承办律师及日期",
+        "用途与收件人",
+        "补件联系及期限",
+        "请求事项及编号",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "c6afb8fde0e3ef006c3ef764776e2dfe75a1b3ed2c2cc8f1851a4995f3733b8c"
+      }
+    },
+    {
+      "id": "dd-securities-request",
+      "name": "拟挂牌或发行企业法律核查资料清单",
+      "purpose": "由项目律师整理主体、股权、关联关系与合规资料，供证券项目法律核查。",
+      "notice": "按项目类型和实际申报阶段更新要求；清单不作为券商保荐、推荐或内核结论。",
+      "kind": "practice",
+      "asset": "dd-securities-request.docx",
+      "format": "docx",
+      "input_fields": [
+        "回复及移交",
+        "申报阶段及期间",
+        "调查项目",
+        "重点交易事项",
+        "重点股权事项",
+        "项目性质与主体"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "6c0e4732a47a4cd9feddd71fd5bf7202949f12529f9030d450b89cdb6cc8c8cb"
+      }
+    },
+    {
+      "id": "dd-solar",
+      "name": "分布式光伏现场资料与屋顶使用核查表",
+      "purpose": "收集屋顶权利、现场状况、接入及施工授权材料，供律师与工程专业人员会签。",
+      "notice": "荷载、电气和并网条件需专业人员确认，资料记录不作结构安全结论。",
+      "kind": "practice",
+      "asset": "dd-solar.docx",
+      "format": "docx",
+      "input_fields": [
+        "园区及屋顶产权",
+        "现场状况与工程接口",
+        "现场记录及补件",
+        "用电与接入",
+        "用途与收件人",
+        "租赁及授权",
+        "编制人及日期",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d8185e534859637a6259e7575eaf1c57aa4864470001971704be665d4766a3e1"
+      }
+    },
+    {
+      "id": "dd-supplement",
+      "name": "法律尽职调查补充报告",
+      "purpose": "对初次报告后取得的补件、事实变化及尚存限制逐项更新。",
+      "notice": "标明原报告编号、日期和被修订的结论；勿将补充报告视为全量重新调查。",
+      "kind": "practice",
+      "asset": "dd-supplement.docx",
+      "format": "docx",
+      "input_fields": [
+        "使用范围与更新责任",
+        "原报告及事项编号",
+        "新增材料及取得时间",
+        "新旧事实比对",
+        "用途与收件人",
+        "结论变化与保留事项",
+        "编制人及日期",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d4d6f09a0ff48eae112e3e3640e05e899041423455f36cf1bec322b05cd302a2"
+      }
+    },
+    {
+      "id": "dd-supplier-questionnaire",
+      "name": "供应商履约能力调查及确认表",
+      "purpose": "在准入或并购前核对供应商生产、质量、交付及授权情况。",
+      "notice": "答复需区分主体自身与分包商，业务资信及技术认证另行验证。",
+      "kind": "practice",
+      "asset": "dd-supplier-questionnaire.docx",
+      "format": "docx",
+      "input_fields": [
+        "待补文件",
+        "拟供应品类",
+        "核查维度",
+        "现场样本",
+        "答复确认岗位",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "d0b0b688252c70091fdac776ebab8d6d6f890fe0eb322077c93a18b9e464f536"
+      }
+    },
+    {
+      "id": "dd-tax-review",
+      "name": "交易税务资料核查与补证清单",
+      "purpose": "检查交易主体申报、优惠、关联定价及历史税务风险材料。",
+      "notice": "仅整理税务事实及待核问题；具体税额、适用口径应由适格专业人员复核。",
+      "kind": "practice",
+      "asset": "dd-tax-review.docx",
+      "format": "docx",
+      "input_fields": [
+        "交易税务重点",
+        "异常与待补",
+        "替代核验程序",
+        "纳税主体和期间",
+        "调查项目",
+        "责任人及期限"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "11127f1365b2aed07393f2b2740e786b0a751dbfaea032a9ec032b553cf2c865"
+      }
+    },
+    {
+      "id": "dd-third-party",
+      "name": "第三方尽调访谈记录与交叉核验表",
+      "purpose": "记录对经授权客户、供应商及其他独立来源的询问和复核。",
+      "notice": "确认联系授权及记录同意，事实和对方主观判断分列。",
+      "kind": "practice",
+      "asset": "dd-third-party.docx",
+      "format": "docx",
+      "input_fields": [
+        "交叉核验及差异",
+        "保密与后续",
+        "拟核事实及来源",
+        "授权及受访角色",
+        "用途与收件人",
+        "答复及知情边界",
+        "编制人及日期",
+        "项目名称"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "3e036abd1fb0f8de5fc1c72319b215197b78a7105837454696a1e1dbd2ce7717"
+      }
+    },
+    {
+      "id": "dd-workpaper",
+      "name": "法律尽调工作底稿与复核记录",
+      "purpose": "记录律师开展每项核查的证据、程序、发现及复核处理。",
+      "notice": "每份底稿仅支持所列范围，引用法规或登记状态时记录核验时点。",
+      "kind": "practice",
+      "asset": "dd-workpaper.docx",
+      "format": "docx",
+      "input_fields": [
+        "初审及复核安排",
+        "发现及不同说明",
+        "执行程序及样本",
+        "核查事项与主体",
+        "证据索引",
+        "调查项目"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "bed332cd233eef173f2bf98c1e94496e8472c9d6be81fc6ebd712fb89b1f234a"
+      }
+    },
+    {
+      "id": "practice-accusation",
+      "name": "刑事控告书",
+      "purpose": "由具体受损主体提出刑事线索并请求依法办理。",
+      "notice": "区别民事纠纷、事实陈述及犯罪判断，核对收件机关。",
+      "kind": "practice",
+      "asset": "practice-accusation.docx",
+      "format": "docx",
+      "input_fields": [
+        "事实过程与损失",
+        "出具人及身份",
+        "出具日期",
+        "所附证据与原件去向",
+        "接收对象",
+        "签署与用印",
+        "被控告人及线索",
+        "请求和待查事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "ae51415b17be8ec33eb5b23b9622f80e15fc2374b7848ddbfa5a9ff1c5def870"
+      }
+    },
+    {
+      "id": "practice-admin-appeal",
+      "name": "行政上诉状",
+      "purpose": "针对一审行政裁判列明不服部分及上诉请求。",
+      "notice": "核对送达日、上诉期间、受理机关和各方身份。",
+      "kind": "practice",
+      "asset": "practice-admin-appeal.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "原审裁判及被上诉人",
+        "接收对象",
+        "程序信息及附件",
+        "签署与用印",
+        "请求与原审争点",
+        "错误与对应证据"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "52162465a7219aff642e5117263a5347f10aa3ccd754f8dd79c3ac85e2d0659d"
+      }
+    },
+    {
+      "id": "practice-admin-claim",
+      "name": "行政起诉状",
+      "purpose": "当事人就行政行为或不履行法定职责向法院主张权利。",
+      "notice": "核对适格被告、复议情形、起诉期间及管辖。",
+      "kind": "practice",
+      "asset": "practice-admin-claim.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "利害关系与经过",
+        "前序程序及证据",
+        "接收对象",
+        "签署与用印",
+        "被告及具体行为",
+        "诉讼请求"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "fd615e89edfee06bdf92913716b64b08bffeeb00fa0650a165d7bbbb7bfc9132"
+      }
+    },
+    {
+      "id": "practice-admin-response",
+      "name": "行政答辩状",
+      "purpose": "由被诉行政机关就被诉行政行为或履职情况逐项答辩。",
+      "notice": "核实作出行为时已有的证据、权限依据和程序材料。",
+      "kind": "practice",
+      "asset": "practice-admin-response.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "原告与被诉事项",
+        "接收对象",
+        "答辩请求和事实",
+        "签署与用印",
+        "职权依据和程序",
+        "证据目录"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "1afd5417140a20f40cedee5ba5ec92f09c3307b30b1cdec13178d84229401616"
+      }
+    },
+    {
+      "id": "practice-admin-retrial",
+      "name": "行政再审申请书",
+      "purpose": "就已生效的行政裁判提出再审申请及具体事由。",
+      "notice": "核实适格申请人、受理机关、期间及法定事由。",
+      "kind": "practice",
+      "asset": "practice-admin-retrial.docx",
+      "format": "docx",
+      "input_fields": [
+        "事由和实际影响",
+        "出具人及身份",
+        "出具日期",
+        "原审裁判与当事人",
+        "接收对象",
+        "申请再审请求",
+        "签署与用印",
+        "证据取得情况及附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "494a7ada1521c06a0ebf2f9e604563941d897830ee3d0f2fb5630c703c79ad8b"
+      }
+    },
+    {
+      "id": "practice-advice",
+      "name": "法律咨询意见书",
+      "purpose": "就委托人列明的问题给出有依据、有限定的答复。",
+      "notice": "区分已核事实、未核前提及意见时点。",
+      "kind": "practice",
+      "asset": "practice-advice.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "分析与意见",
+        "咨询问题",
+        "已核材料与假设",
+        "建议与使用条件",
+        "接收对象",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a7e2204ee0849acd537cb8f9e5c28558a01c6af087adac360f3d4a715011203e"
+      }
+    },
+    {
+      "id": "practice-adviser",
+      "name": "交易顾问利益关系声明",
+      "purpose": "顾问向委托方披露报酬、关联及利益冲突事实。",
+      "notice": "声明人应自行核对关系和报酬，独立性判断须结合适用规则。",
+      "kind": "practice",
+      "asset": "practice-adviser.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "受托交易与角色",
+        "影响及更新安排",
+        "报酬及来源",
+        "持有权益和关联",
+        "接收对象",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "7d46d259c50f4a928e9aac68b644c54d76fff7dcd910522861353816f9fff3c8"
+      }
+    },
+    {
+      "id": "practice-ancillary",
+      "name": "刑事附带民事起诉状",
+      "purpose": "在刑事程序中对有关物质损失提出附带赔偿请求。",
+      "notice": "核对刑事案件进度、受损主体、因果关系和可主张损失。",
+      "kind": "practice",
+      "asset": "practice-ancillary.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "刑案及民事被告",
+        "损害经过及关联",
+        "接收对象",
+        "签署与用印",
+        "证据与已受偿情况",
+        "请求项目与金额"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "f8b813fa9d5c75b54ebc9710c9be2b93c2165844b90f1b6202d274024fe9c1cb"
+      }
+    },
+    {
+      "id": "practice-authority",
+      "name": "民事诉讼代理授权委托书",
+      "purpose": "当事人就指定案件授权诉讼代理人，并逐项确认特别授权。",
+      "notice": "核实签章资格，处分性行为须明确记载权限。",
+      "kind": "practice",
+      "asset": "practice-authority.docx",
+      "format": "docx",
+      "input_fields": [
+        "一般代理权限",
+        "出具人及身份",
+        "出具日期",
+        "受托人及联系方式",
+        "委托案件与阶段",
+        "接收对象",
+        "特别授权和期限",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "5796b455dc7f315590f005d841cbdb83560a7be9c5b580dcdbe50882bfb07481"
+      }
+    },
+    {
+      "id": "practice-b-share",
+      "name": "境内上市外资股配股专项法律核查意见工作稿",
+      "purpose": "为特定配股委托整理发行安排、核验路径和条件。",
+      "notice": "核对基准日监管要求、上市地及执业资格后定稿。",
+      "kind": "practice",
+      "asset": "practice-b-share.docx",
+      "format": "docx",
+      "input_fields": [
+        "决议与授权核验",
+        "出具人及身份",
+        "出具日期",
+        "发行人与发行安排",
+        "境内外规则与核查凭据",
+        "接收对象",
+        "签署与用印",
+        "限定意见与补件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "1563201c0a87a6907de3bbf1fd561d6be28b0ae2fc04d711a313e37f19986325"
+      }
+    },
+    {
+      "id": "practice-civil-claim",
+      "name": "民事起诉状（通用）",
+      "purpose": "由原告向法院提交具体民事请求、事实及证据。",
+      "notice": "核实当事人和管辖，优先核对案由对应官方示范文本。",
+      "kind": "practice",
+      "asset": "practice-civil-claim.docx",
+      "format": "docx",
+      "input_fields": [
+        "事实与理由",
+        "出具人及身份",
+        "出具日期",
+        "接收对象",
+        "签署与用印",
+        "被告与送达信息",
+        "证据和附件",
+        "诉讼请求与计算"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "07406efeb49047a9ae14c4bafdb3cbecd5801c1c12842c40e64f9b60d78f22c8"
+      }
+    },
+    {
+      "id": "practice-civil-response",
+      "name": "民事答辩状",
+      "purpose": "针对每项民事诉讼请求作承认、否认或部分认可的答辩。",
+      "notice": "核对案号、原告诉请、金额及提交期限。",
+      "kind": "practice",
+      "asset": "practice-civil-response.docx",
+      "format": "docx",
+      "input_fields": [
+        "事实理由",
+        "出具人及身份",
+        "出具日期",
+        "对诉请的答辩",
+        "接收对象",
+        "案件及对方当事人",
+        "签署与用印",
+        "证据与处理意见"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "2d3502102b5434841f2857020b5118ea9723df8b48d2b3a89bf1f0e11ba68f81"
+      }
+    },
+    {
+      "id": "practice-civil-retrial",
+      "name": "民事再审申请书",
+      "purpose": "针对已生效民事裁判提出具体再审事由及请求。",
+      "notice": "先核准程序入口、管辖、期间及法定事由。",
+      "kind": "practice",
+      "asset": "practice-civil-retrial.docx",
+      "format": "docx",
+      "input_fields": [
+        "事由与裁判影响",
+        "具体请求与不服部分",
+        "出具人及身份",
+        "出具日期",
+        "原审双方及裁判",
+        "取得时间及附件",
+        "接收对象",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "88303748fd8b643fa31a02d5a41f98928e433c630349825ce2604bfe28f98f14"
+      }
+    },
+    {
+      "id": "practice-civil-submission",
+      "name": "民事诉讼代理意见",
+      "purpose": "受托律师围绕争点、证据评价及法律适用向审理法院陈述。",
+      "notice": "核对授权边界和庭审记录，按案确认引用依据。",
+      "kind": "practice",
+      "asset": "practice-civil-submission.docx",
+      "format": "docx",
+      "input_fields": [
+        "争议焦点",
+        "出具人及身份",
+        "出具日期",
+        "受托身份和诉讼立场",
+        "接收对象",
+        "签署与用印",
+        "结论与请求",
+        "证据分析与规范适用"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "b9539e42b9cfbc9e104df2ad085b2be7f342656e027c0b9ffa544e21230d7c02"
+      }
+    },
+    {
+      "id": "practice-combined-private",
+      "name": "刑事自诉附带民事起诉状",
+      "purpose": "自诉人一并提出刑事自诉和有证据支持的民事赔偿请求。",
+      "notice": "分别核对自诉及附带民事的条件、赔偿范围和主体。",
+      "kind": "practice",
+      "asset": "practice-combined-private.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "刑事请求及事实依据",
+        "因果关系和证据",
+        "接收对象",
+        "民事请求及损失计算",
+        "签署与用印",
+        "被诉方及案情"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "0b595d12299dea0503bc63df294f62548a40ec20ab86d4aabdfe59e2916b6711"
+      }
+    },
+    {
+      "id": "practice-counterclaim",
+      "name": "民事反诉状",
+      "purpose": "本诉被告针对本诉原告提出具有关联的独立请求。",
+      "notice": "核实反诉主体、关联性、受理时间及金额计算。",
+      "kind": "practice",
+      "asset": "practice-counterclaim.docx",
+      "format": "docx",
+      "input_fields": [
+        "与本诉关系及经过",
+        "出具人及身份",
+        "出具日期",
+        "反诉请求",
+        "接收对象",
+        "本诉案件及被反诉人",
+        "签署与用印",
+        "证据及计算附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "91d143d474d66c01a4cfed07c7266317c86e8df2f05ba1ce8eab541e52771c05"
+      }
+    },
+    {
+      "id": "practice-criminal-response",
+      "name": "刑事自诉答辩状",
+      "purpose": "被自诉人逐项回应指控并提出审理请求。",
+      "notice": "核对自诉范围、受理状态、在案材料与答辩人身份。",
+      "kind": "practice",
+      "asset": "practice-criminal-response.docx",
+      "format": "docx",
+      "input_fields": [
+        "争议事实与理由",
+        "出具人及身份",
+        "出具日期",
+        "接收对象",
+        "案件与自诉人",
+        "答辩请求",
+        "签署与用印",
+        "证据及附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "5ec918e109bf3facf44ebd8a8beffd9396c06918ff212ad18739559c3f7855ae"
+      }
+    },
+    {
+      "id": "practice-cross",
+      "name": "刑事质证意见",
+      "purpose": "围绕具体证据逐项记载真实性、取得过程及关联性异议。",
+      "notice": "以庭审实际出示材料为准，区分程序异议与证明力意见。",
+      "kind": "practice",
+      "asset": "practice-cross.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "反证与证明限度",
+        "处理请求",
+        "接收对象",
+        "核对情况及异议",
+        "签署与用印",
+        "证据与证明主张"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "38a337070ba380b658850d499d968ffc40ab803f50666c816a26a0941c646c97"
+      }
+    },
+    {
+      "id": "practice-defense",
+      "name": "刑事辩护意见",
+      "purpose": "辩护人就指控事实、证据链、程序及备选意见分项陈述。",
+      "notice": "以阅卷和会见记录为据，经委托人确认辩护立场。",
+      "kind": "practice",
+      "asset": "practice-defense.docx",
+      "format": "docx",
+      "input_fields": [
+        "争点及辩护立场",
+        "出具人及身份",
+        "出具日期",
+        "接收对象",
+        "签署与用印",
+        "证据分析与程序意见",
+        "辩护对象与程序阶段",
+        "辩护请求及附件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "13b75f36b7078a5fc756423aa377a2784a19db8a72a68ff5ab20d6f652315507"
+      }
+    },
+    {
+      "id": "practice-evidence",
+      "name": "诉讼证据清单（提交用）",
+      "purpose": "随案件提交编号、证据名称、来源、页码及证明目的。",
+      "notice": "内置出稿可按 repeat_table 的 document_fields 提交文书信息，用明细列表逐项传列名和值，每项生成一行。自定义 Word 副本可手工增删行。",
+      "kind": "practice",
+      "asset": "practice-evidence.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "接收对象",
+        "案件及举证方",
+        "次项形式及份数",
+        "次项编号与页码",
+        "次项证据名称及来源",
+        "次项证明目的",
+        "签署与用印",
+        "首项形式及份数",
+        "首项编号与页码",
+        "首项证据名称及来源",
+        "首项证明目的"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "719a0e2f11e95f8c4629ff772cbaa6db597701d37868523dc247b524a2039fd7"
+      },
+      "repeat_table": {
+        "input_key": "明细",
+        "columns": [
+          "证据名称及来源",
+          "编号与页码",
+          "形式及份数",
+          "证明目的"
+        ],
+        "document_fields": [
+          "出具人及身份",
+          "出具日期",
+          "接收对象",
+          "案件及举证方",
+          "签署与用印"
+        ]
+      }
+    },
+    {
+      "id": "practice-evidence-map",
+      "name": "双方举证与证据链分析工作表",
+      "purpose": "律师内部对照双方材料、争点和补证路径。",
+      "notice": "内置出稿可按 repeat_table 的 document_fields 提交文书信息，用明细列表逐项传列名和值，每项生成一行。自定义 Word 副本可手工增删行。",
+      "kind": "practice",
+      "asset": "practice-evidence-map.docx",
+      "format": "docx",
+      "input_fields": [
+        "争点与待证事实",
+        "出具人及身份",
+        "出具日期",
+        "接收对象",
+        "次项位置与原件",
+        "次项拟证明或反驳事项",
+        "次项来源及材料",
+        "次项缺口和核查动作",
+        "签署与用印",
+        "首项位置与原件",
+        "首项拟证明或反驳事项",
+        "首项来源及材料",
+        "首项缺口和核查动作"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "98768cf19fd3b58a66f9de6df5258e57be4bbbb6f0484561d0e4bd4fbfe0525e"
+      },
+      "repeat_table": {
+        "input_key": "明细",
+        "columns": [
+          "来源及材料",
+          "位置与原件",
+          "拟证明或反驳事项",
+          "缺口和核查动作"
+        ],
+        "document_fields": [
+          "争点与待证事实",
+          "出具人及身份",
+          "出具日期",
+          "接收对象",
+          "签署与用印"
+        ]
+      }
+    },
+    {
+      "id": "practice-investor",
+      "name": "投资人权益和信息取得事实声明",
+      "purpose": "记录投资人的实际持有、获知渠道和尽职调查，不预置境外法豁免结论。",
+      "notice": "核实适用地及授权，任何资格或豁免意见另行核验。",
+      "kind": "practice",
+      "asset": "practice-investor.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "声明范围",
+        "已核实及待核事项",
+        "投资标的及持有方式",
+        "接收对象",
+        "推介和信息来源",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "2d953aca849b1e2c867395dcbba7197600ddd058634d57fb4832bd46fe026708"
+      }
+    },
+    {
+      "id": "practice-issuance",
+      "name": "证券发行专项法律核查意见工作稿",
+      "purpose": "对发行人的设立、授权、申报文件和中介证据逐项核查。",
+      "notice": "先确定发行品种、监管路径及律师执业范围。",
+      "kind": "practice",
+      "asset": "practice-issuance.docx",
+      "format": "docx",
+      "input_fields": [
+        "主要发现及处理",
+        "出具人及身份",
+        "出具日期",
+        "发行对象与范围",
+        "意见范围及保留",
+        "接收对象",
+        "核验方法与材料",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "26f7aee59a2dc68ac64d79d3f83a2ec5d5e2b6b459bd914bec7c638a8e71e4fb"
+      }
+    },
+    {
+      "id": "practice-legal-rep",
+      "name": "法定代表人身份证明书",
+      "purpose": "由单位确认法定代表人的任职和身份，供办案提交。",
+      "notice": "核实登记、任免时点及单位印章，避免与授权委托混用。",
+      "kind": "practice",
+      "asset": "practice-legal-rep.docx",
+      "format": "docx",
+      "input_fields": [
+        "代表人姓名及职务",
+        "出具人及身份",
+        "出具日期",
+        "单位登记及住所",
+        "接收对象",
+        "用途与附件",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "538324d39283f30a9481f4fc9dea8ea38abf28ce89a5197cf9016865a5709f0e"
+      }
+    },
+    {
+      "id": "practice-private-prosecution",
+      "name": "刑事自诉状",
+      "purpose": "由自诉人就具体指控、追诉请求和证据向有管辖权的法院起诉。",
+      "notice": "先核自诉案件范围、主体、管辖及证明材料，罪名按案确认。",
+      "kind": "practice",
+      "asset": "practice-private-prosecution.docx",
+      "format": "docx",
+      "input_fields": [
+        "事实经过与影响",
+        "出具人及身份",
+        "出具日期",
+        "指控事项与请求",
+        "接收对象",
+        "签署与用印",
+        "管辖及既有处理情况",
+        "被告人及送达线索",
+        "证据来源和证人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "359dc1f687aeb5b76da28609342c754097023c2327ab6eb1f5d5a3f03a4a70c3"
+      }
+    },
+    {
+      "id": "practice-questioning",
+      "name": "刑事庭审发问提纲",
+      "purpose": "按对象、待证事实和答复分支安排庭审发问。",
+      "notice": "遵守发问范围及法庭指挥，避免诱导和泄露受保护身份。",
+      "kind": "practice",
+      "asset": "practice-questioning.docx",
+      "format": "docx",
+      "input_fields": [
+        "主问题及追问",
+        "出具人及身份",
+        "出具日期",
+        "发问对象与待证事项",
+        "对应卷页与展示材料",
+        "接收对象",
+        "签署与用印",
+        "记录与后续申请"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "a2359c74fea5e686630ddcb9a237da4fbea2989c72ed8702dd51d27413c4a95c"
+      }
+    },
+    {
+      "id": "practice-reading",
+      "name": "阅览场所资料使用规则",
+      "purpose": "由管理方规定资料调阅、复制、归还与异常登记。",
+      "notice": "核实资料权属、开放对象及隐私要求。",
+      "kind": "practice",
+      "asset": "practice-reading.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "开放资料与申请",
+        "归还和异常处理",
+        "接收对象",
+        "施行与责任岗位",
+        "签署与用印",
+        "阅览与复制"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "4ab14dcbd7b189bcf9f4eb20d15ddcc1c9a7a5998a76e737479175620e7f227b"
+      }
+    },
+    {
+      "id": "practice-records",
+      "name": "单位档案管理制度",
+      "purpose": "为委托单位起草资料归档、调阅、移交和处置规则。",
+      "notice": "核对行业留存要求、诉争保留和保密等级。",
+      "kind": "practice",
+      "asset": "practice-records.docx",
+      "format": "docx",
+      "input_fields": [
+        "借阅与权限",
+        "出具人及身份",
+        "出具日期",
+        "归档范围及责任",
+        "接收对象",
+        "留存处置及检查",
+        "移交与版本",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "af6a3038d6c48a4bf9d3f8639187ab3ce9817825527a0543e7115c5dbcbbfeaa"
+      }
+    },
+    {
+      "id": "practice-report",
+      "name": "举报信",
+      "purpose": "向有管辖权的受理单位提交有具体来源的待查线索。",
+      "notice": "区分亲历事实、转述和推测，核实受理权限。",
+      "kind": "practice",
+      "asset": "practice-report.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "办理请求与联系",
+        "接收对象",
+        "材料来源与待核点",
+        "签署与用印",
+        "线索经过",
+        "被反映对象"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "29b91c7da85ee92d3cdf9c790cacc2e9255aecf2933f93a4e4d1341033df9fef"
+      }
+    },
+    {
+      "id": "practice-representative",
+      "name": "共同诉讼代表人推选证明",
+      "purpose": "共同诉讼当事人推选代表人参与一件具体诉讼。",
+      "notice": "确认全体推选人真实意思、代表事项及另需同意的处分事项。",
+      "kind": "practice",
+      "asset": "practice-representative.docx",
+      "format": "docx",
+      "input_fields": [
+        "代表权限及期限",
+        "出具人及身份",
+        "出具日期",
+        "接收对象",
+        "推选确认与附件",
+        "案件及共同利益",
+        "签署与用印",
+        "被推选代表人及联系"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "6b4f5f0e3c22dd87223f70ba4936b3996bd395526d77fa31165394d2ad73c574"
+      }
+    },
+    {
+      "id": "practice-seal",
+      "name": "单位印章使用管理制度",
+      "purpose": "单位法律顾问拟定印章保管、授权和异常处理制度。",
+      "notice": "依单位章程和审批权限确认发布与施行方式。",
+      "kind": "practice",
+      "asset": "practice-seal.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "外带与异常处置",
+        "授权及审查",
+        "接收对象",
+        "施行与复核",
+        "用印登记与归档",
+        "签署与用印",
+        "适用印章与保管人"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "492d740f89772fc9842a4fb6801d75143a99a77da29cbd7aff0e8fc35ae7ef1c"
+      }
+    },
+    {
+      "id": "practice-security",
+      "name": "财产保全担保书",
+      "purpose": "第三人就特定保全申请向受理法院说明担保物、额度和责任。",
+      "notice": "核实权属、处分权限、担保金额及法院接受条件。",
+      "kind": "practice",
+      "asset": "practice-security.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "批准文件及附件",
+        "担保标的及权属",
+        "接收对象",
+        "签署与用印",
+        "范围与责任",
+        "被担保人与案件"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "130821ef0b52f0fd5e006d36b2f6d3ec6463d418f99ba2cc5afd1dacca553ed2"
+      }
+    },
+    {
+      "id": "practice-witness",
+      "name": "律师见证书",
+      "purpose": "受托律师就亲历行为和已核验材料出具限定范围的见证。",
+      "notice": "区分亲历事实与转述，核实冲突、主体和签发权限。",
+      "kind": "practice",
+      "asset": "practice-witness.docx",
+      "format": "docx",
+      "input_fields": [
+        "亲历事实与意见范围",
+        "出具人及身份",
+        "出具日期",
+        "委托事项与到场人员",
+        "接收对象",
+        "时间地点及附件",
+        "核验过程与材料",
+        "签署与用印"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "8ea16a2dc9488b70a6794e459e4dde8d1abc06c4c524a15001550dfb9805ab66"
+      }
+    },
+    {
+      "id": "practice-witness-attendance",
+      "name": "证人出庭作证申请书",
+      "purpose": "申请法院通知能直接说明争点的证人到庭。",
+      "notice": "核实证人知情来源、送达信息和举证时间。",
+      "kind": "practice",
+      "asset": "practice-witness-attendance.docx",
+      "format": "docx",
+      "input_fields": [
+        "出具人及身份",
+        "出具日期",
+        "出庭必要性及附件",
+        "待证事实与知情来源",
+        "接收对象",
+        "案件及申请请求",
+        "签署与用印",
+        "证人身份和联系方式"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "1c2158359ac66a775f1eb1624fa12fb7e65d86805b721b4628f549fd1d64bc83"
+      }
+    },
+    {
+      "id": "proc-arbitral-award-enforcement",
+      "name": "仲裁裁决强制执行申请书",
+      "purpose": "向拟受理执行的法院提交国内仲裁裁决、履行情况与尚待执行的具体项目。",
+      "notice": "核实裁决的生效及可执行状态、履行期限、管辖连接点、已收款和财产线索。涉外、境外裁决应另外核对承认与执行程序。",
+      "kind": "practice",
+      "asset": "proc-arbitral-award-enforcement.docx",
+      "format": "docx",
+      "input_fields": [
+        "主文及履行期",
+        "仲裁机构",
+        "具体执行事项",
+        "受理法院",
+        "对方身份及送达信息",
+        "我方身份及送达信息",
+        "执行余额与计算",
+        "提交日期",
+        "申请附件",
+        "管辖连接事实",
+        "线索与来源",
+        "裁决编号及日期",
+        "送达及程序情况"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "242ba3803bea67e79c77b4c21f3fa5c750935fc82d4855081b561540850c4441"
+      }
+    },
+    {
+      "id": "proc-arbitration-claim",
+      "name": "商事仲裁申请书",
+      "purpose": "由申请人就合同争议向约定的仲裁机构提出请求，并说明请求数额、事实及证据。",
+      "notice": "按本案协议核实仲裁机构全称、争议范围、请求金额和该机构收件要求。请附协议和逐项证据。",
+      "kind": "practice",
+      "asset": "proc-arbitration-claim.docx",
+      "format": "docx",
+      "input_fields": [
+        "仲裁机构",
+        "仲裁条款及位置",
+        "具体请求",
+        "对方身份及送达信息",
+        "履行与争议经过",
+        "我方身份及送达信息",
+        "提交日期",
+        "证据及证明事项",
+        "请求依据及理由",
+        "金额计算"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "79334aa85c32d8a101f85a67aa267469c4e145ca2403cfafc128d87219c31077"
+      }
+    },
+    {
+      "id": "proc-arbitration-counterclaim",
+      "name": "仲裁反请求申请书",
+      "purpose": "由仲裁案件的被申请人另行提出与本案有关的独立请求，陈明与原请求的关系。",
+      "notice": "核对反请求是否落入仲裁协议、提交期限与机构收费要求，区分独立给付请求和单纯抗辩。",
+      "kind": "practice",
+      "asset": "proc-arbitration-counterclaim.docx",
+      "format": "docx",
+      "input_fields": [
+        "与原请求的关联",
+        "仲裁机构",
+        "原案案号",
+        "原请求摘要",
+        "反请求及金额",
+        "对方身份及送达信息",
+        "我方身份及送达信息",
+        "提交日期",
+        "理由及计算",
+        "证据及证明事项"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "27e7169a6858c835f71360380840f197661f44d141e9087d22afb50dddefce60"
+      }
+    },
+    {
+      "id": "proc-arbitration-defence",
+      "name": "仲裁答辩书",
+      "purpose": "由仲裁被申请人逐项回应对方的仲裁请求、事实、计算与证据，并提出答辩意见。",
+      "notice": "逐项区分认可和争议内容；如有独立给付请求，另核反请求的受理要求。",
+      "kind": "practice",
+      "asset": "proc-arbitration-defence.docx",
+      "format": "docx",
+      "input_fields": [
+        "仲裁机构",
+        "分歧及依据",
+        "原案案号",
+        "原请求摘要",
+        "处理请求",
+        "对方身份及送达信息",
+        "我方身份及送达信息",
+        "提交日期",
+        "无争议事实",
+        "答辩证据",
+        "逐项答复"
+      ],
+      "source": {
+        "kind": "product_authored_docx",
+        "sha256": "5dad1edf523514eff8254fe797d33dc41319a794c2ba931953b06df05ec0420f"
+      }
+    }
+  ]
+}

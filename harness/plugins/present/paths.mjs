@@ -24,7 +24,27 @@ function inside(root, file) {
   const relative = path.relative(root, file);
   return relative && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
 }
-function unpack(value) {
+
+// The native tool returns the resolved absolute files before its success event publishes them.
+export async function presentWithCaseScope(workspace, binding, execute) {
+  const before = await binding();
+  const result = await execute();
+  const root = await fs.realpath(workspace);
+  const owner = file => path.relative(root, file).split(path.sep).join('/').match(/^drafts\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(?:\/|$)/i)?.[1].toLowerCase();
+  const owners = new Set();
+  for (const file of result.files) {
+    const declared = owner(file.path), actual = owner(await fs.realpath(file.path));
+    if (declared && declared !== actual) throw Error('案件草稿的文件位置已变化，请回到原案件核对。');
+    if (actual) owners.add(actual);
+  }
+  if (owners.size) {
+    const after = await binding();
+    if (owners.size !== 1 || !owners.has(before?.project) || after?.project !== before.project || after.revision !== before.revision)
+      throw Error('只能展示当前案件的草稿，请回到原案件核对。');
+  }
+  return result;
+}
+export function unpack(value) {
   for (let depth = 0; depth < 5; depth++) {
     if (!value || typeof value !== 'object' || value.isError || value.error) return;
     if (value.structuredContent) { value = value.structuredContent; continue; }

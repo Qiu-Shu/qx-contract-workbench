@@ -36,7 +36,9 @@ try:
   assert actual['settings']['csrf'] and any(row['id']==session for row in actual['settings']['sessions'])
   context.route('**/qx-feishu/*',api)
   sessions.extend([{'id':session,'title':'当前虚构对话'},{'id':'synthetic-other','title':'另一虚构对话'}])
-  page.get_by_role('button',name='飞书连接',exact=True).click(timeout=10000)
+  more=page.get_by_role('button',name='其他功能',exact=True)
+  more.click(timeout=10000)
+  page.get_by_role('group',name='其他功能',exact=True).get_by_role('button',name='飞书连接',exact=True).click()
   dialog=page.get_by_role('dialog',name='飞书连接');expect(dialog).to_be_visible()
   expect(page.get_by_label('飞书使用的会话',exact=True)).to_have_value(session)
   page.get_by_label('App ID',exact=True).fill('cli_synthetic')
@@ -58,7 +60,7 @@ try:
    assert dialog.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
    page.screenshot(path=str(folder/f'feishu-{width}.png'))
   page.keyboard.press('Escape');expect(dialog).to_have_count(0)
-  expect(page.get_by_role('button',name='飞书连接',exact=True)).to_be_focused()
+  expect(more).to_be_focused()
   assert not errors,errors
   report={'passed':True,'uiTransport':'synthetic Feishu API responses; real resident Harness and Chrome','actions':[a['action'] for a in actions],'pageErrors':errors,'realHostUnconfiguredApi':True,'realModels':0,'realFeishuAccounts':0,'viewports':[1440,768,390]}
   (folder/'feishu-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps({'evidence':str(folder),**report},ensure_ascii=False));browser.close()

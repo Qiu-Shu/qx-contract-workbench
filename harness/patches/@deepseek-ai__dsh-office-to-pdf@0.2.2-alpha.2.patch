@@ -1,0 +1,19 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -529,6 +529,7 @@
+ 					length: 1
+ 				} }, signal);
+ 				const source = await files.stat(scope, path, signal);
++				const checkDraft = await files.caseDraftGuard(scope, source.absolutePath);
+ 				const assertUnchanged = (current) => {
+ 					if (current.absolutePath !== source.absolutePath || current.version !== source.version) throw new OfficeToPdfError("source-changed", "The source changed.");
+ 				};
+@@ -570,6 +571,7 @@
+ 					}
+ 				}, signal);
+ 				signal.throwIfAborted();
++				await checkDraft?.();
+ 				return {
+ 					absolutePath: source.absolutePath,
+ 					version: source.version,

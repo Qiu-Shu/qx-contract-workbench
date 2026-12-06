@@ -26,13 +26,15 @@ async function verifyRuntimeManifest(manifest, target, directory) {
   return manifest.components;
 }
 
-function verifyPatchInputs(patches, modules) {
+function verifyPatchInputs(patches, modules, installedOverrides) {
   for (const patch of patches) {
     const directory = inside(modules,patch.package);
     const pkg = JSON.parse(fs.readFileSync(path.join(directory,'package.json'),'utf8'));
     const file = inside(directory,patch.path);
     const inputSha256 = fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
-    if (pkg.name !== patch.package || pkg.version !== patch.version || inputSha256 !== patch.inputSha256)
+    const output=installedOverrides&&inside(installedOverrides,patch.package+'/'+patch.path);
+    const matchesInstalledOutput=output&&inputSha256!==null&&inputSha256===createHash('sha256').update(fs.readFileSync(output)).digest('hex');
+    if (pkg.name !== patch.package || pkg.version !== patch.version || (inputSha256 !== patch.inputSha256 && !matchesInstalledOutput))
       throw Error('Unexpected runtime patch input: '+patch.package+'/'+patch.path);
   }
 }

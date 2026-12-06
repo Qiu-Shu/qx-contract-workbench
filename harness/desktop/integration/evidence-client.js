@@ -23,13 +23,22 @@ window.qxEvidenceExactQuote=function(text,source){
 
 window.qxReadEvidenceDocument=async function(source,{fetch,current,signal}){
   const match=/^KB:([0-9a-f-]{36}):(\d+):([0-9a-f]{12}):([0-9a-f]{16})$/.exec(source.reference||'');
-  if(source.recorded!==true||source.type!=='document'||!match||source.documentId!==match[1]||source.sha256?.slice(0,12)!==match[3])throw Error('引用信息不完整，请重新检索资料。');
+  if(source.recorded!==true||!(source.lawReceipt&&/^LAW:[0-9a-f]{64}$/.test(source.reference)||
+     source.type==='document'&&match&&source.documentId===match[1]&&source.sha256?.slice(0,12)===match[3]))throw Error('引用信息不完整，请重新检索资料。');
   if(current()!==source.sessionId)throw Error('对话已切换，请回原对话核对。');
-  const response=await fetch('/api/qx-knowledge/citation?reference='+encodeURIComponent(source.reference),{credentials:'same-origin',headers:{'x-qx-knowledge':'1'},signal});
+  const historical=Number.isSafeInteger(source.answerSeq)&&source.status==='read-text';
+  if(source.lawReceipt&&!historical)throw Error('请选择已保存回答中的法规引用。');
+  const path=historical?'answer-evidence?sessionId='+encodeURIComponent(source.sessionId)+'&messageSeq='+source.answerSeq+'&':'citation?';
+  const response=await fetch('/api/qx-knowledge/'+path+(source.lawReceipt?'':'preview=row&')+'reference='+encodeURIComponent(source.reference),{credentials:'same-origin',headers:{'x-qx-knowledge':'1','x-qx-session':source.sessionId},signal});
   if(!response.headers.get('content-type')?.includes('application/json'))throw Error('资料服务暂不可用，请稍后重试。');
   const data=await response.json();
   if(!response.ok)throw Error(data.error||'原文核对未完成，请重新检索资料。');
   if(current()!==source.sessionId||signal?.aborted)throw Error('对话已切换，请回原对话核对。');
+  if(source.lawReceipt){
+    if(data.state!=='historical_read'||data.text!==source.text)throw Error('历史法规内容与读取收据不一致。');
+    return data;
+  }
+  if(historical&&(data.historical!==true||data.text!==source.text))throw Error('历史资料内容与读取收据不一致。');
   if(data.citation!==source.reference||data.document_id!==source.documentId||data.sha256!==source.sha256||data.ordinal!==Number(match[2])||typeof data.text!=='string')throw Error('资料版本与引用不一致，请重新检索。');
   return data;
 };
@@ -56,7 +65,7 @@ window.qxEvidenceRows=function(model,messages,scope,citations){
   const rows=[],latestCitation=new Map();
   for(const message of messages){
     for(const source of citations(model,message)){
-      rows.push({key:JSON.stringify([source.id,message.seq]),source:{...source,asOfSeq:message.seq},message});
+      rows.push({key:JSON.stringify([source.id,message.seq]),source:{...source,asOfSeq:message.seq,answerSeq:message.seq},message});
       const id=source.baseId||source.id;
       latestCitation.set(id,Math.max(latestCitation.get(id)??-1,source.latestSeq??-1));
     }
@@ -106,11 +115,11 @@ window.qxRevealEvidenceAnswer=async function(message,{findNode,loadThrough,activ
 };
 
 window.qxCreateEvidenceHub=function(ctx,model,onUpdate=()=>{}){
-  const stores=new Map();let closed=false,active=ctx.sidebarRight.mounted.getSnapshot();
+  const stores=new Map();let closed=false,suspended=false,active=ctx.sidebarRight.mounted.getSnapshot();
   function store(id){
     if(stores.has(id))return stores.get(id);
     const listeners=new Set();
-    const record={id,source:null,stop:null,entries:null,hasMore:null,
+    const record={id,source:null,stop:null,entries:null,hasMore:null,raw:null,checks:new Map(),
       snapshot:{model:model.build({sessionId:id,entries:[],hasMore:false}),phase:'loading'},
       getSnapshot:()=>record.snapshot,
       subscribe(fn){listeners.add(fn);bind(record);return()=>{listeners.delete(fn);releaseUnused(record)}},
@@ -122,30 +131,89 @@ window.qxCreateEvidenceHub=function(ctx,model,onUpdate=()=>{}){
     for(const fn of [...record.listeners])fn();
     onUpdate(record.id,data);
   }
+  function project(record){
+    const raw=record.raw;if(!raw)return;
+    const sources=raw.sources.filter(s=>!s.lawReceipt||record.checks.get(s.turn)?.allowed===true);
+    const hiddenLawTurns=new Set(raw.sources.filter(s=>s.lawReceipt&&record.checks.get(s.turn)?.allowed!==true).map(s=>s.turn));
+    publish(record,'ready',hiddenLawTurns.size?{...raw,sources,hiddenLawTurns}:raw);
+  }
+  function forget(record){
+    for(const item of record.checks.values())item.controller.abort();
+    record.checks.clear();
+  }
+  function verify(record){
+    if(!record.raw||suspended||record.id!==active)return;
+    for(const [turn,stamp] of record.lawStamps){
+      if(!Number.isSafeInteger(turn)||record.checks.has(turn))continue;
+      const item={controller:new AbortController(),allowed:false,stamp};record.checks.set(turn,item);
+      (async()=>{
+        try{
+          const url='/api/qx-knowledge/law-turn-access?sessionId='+encodeURIComponent(record.id)+'&turn='+turn;
+          const response=await window.fetch(url,{credentials:'same-origin',cache:'no-store',signal:item.controller.signal});
+          const body=response.ok&&await response.json();
+          if(record.checks.get(turn)!==item||!body||body.turn!==turn||body.allowed!==true)return;
+          item.allowed=true;project(record);
+        }catch{/* Keep this turn hidden until a fresh host check succeeds. */}
+      })();
+    }
+  }
+  function lawStamps(raw,entries){
+    // A scope pin or saved answer can become available after the first read. Retry on durable milestones.
+    const stamps=new Map();
+    for(const s of raw.sources)if(s.lawReceipt)stamps.set(s.turn,(stamps.get(s.turn)||'')+'r'+s.latestSeq);
+    let currentTurn;
+    if(stamps.size)for(const {event:e} of entries){
+      if(!e?.data)continue;
+      if(e.type==='turn/start')currentTurn=e.data.turn;
+      const turn=e.data.turn??currentTurn;
+      if(!stamps.has(turn))continue;
+      const m=e.data.message;
+      const answered=e.type==='assistant/message'&&m?.content?.some(b=>b.type==='text')&&!m.content.some(b=>b.type==='tool-call');
+      const notice=e.type==='user/message'&&e.data.source?.kind==='qx-knowledge-budget'&&e.data.source.form==='notice';
+      if(answered||notice||e.type==='turn/end')stamps.set(turn,stamps.get(turn)+'e'+e.seq);
+    }
+    return stamps;
+  }
+  function reset(){
+    for(const record of stores.values()){forget(record);if(record.raw){project(record);verify(record);}}
+  }
+  function recheck(id){
+    const record=stores.get(id);
+    if(record?.checks.size){forget(record);project(record);verify(record);}
+  }
+  const onBlur=()=>{suspended=true;reset();},onFocus=()=>{suspended=false;reset();};
+  window.addEventListener?.('qx-knowledge-binding-changed',reset);
+  window.addEventListener?.('blur',onBlur);window.addEventListener?.('focus',onFocus);
   function refresh(record){
     if(closed||!record.source)return;
     const raw=record.source.getSnapshot(),entries=(raw?.entries||[]).filter(item=>item.type==='event');
     if(record.entries&&record.hasMore===Boolean(raw?.hasMore)&&entries.length===record.entries.length&&entries.every((entry,i)=>entry===record.entries[i]))return;
     record.entries=entries;record.hasMore=Boolean(raw?.hasMore);
-    publish(record,'ready',model.build({sessionId:record.id,entries,hasMore:record.hasMore}));
+    record.raw=model.build({sessionId:record.id,entries,hasMore:record.hasMore});
+    record.lawStamps=lawStamps(record.raw,entries);
+    for(const [turn,item] of record.checks)if(record.lawStamps.get(turn)!==item.stamp){
+      item.controller.abort();record.checks.delete(turn);
+    }
+    project(record);verify(record);
   }
   function releaseUnused(record){
     if(record.id===active||record.listeners.size)return;
     record.stop?.();record.stop=null;record.source=null;
-    record.entries=null;
+    record.entries=null;record.raw=null;forget(record);
     record.snapshot={model:model.build({sessionId:record.id,entries:[],hasMore:false}),phase:'loading'};
   }
   function bind(record){
     if(closed)return;
     const source=ctx.sessions.binding(record.id)?.eventSource;
     if(source===record.source)return;
-    record.stop?.();record.source=source;record.entries=null;record.stop=null;
+    record.stop?.();record.source=source;record.entries=null;record.stop=null;record.raw=null;forget(record);
     if(source){record.stop=source.subscribe(()=>refresh(record));refresh(record)}
     else publish(record,'loading',model.build({sessionId:record.id,entries:[],hasMore:false}));
   }
   function synchronize(){
     if(closed)return;
-    active=ctx.sidebarRight.mounted.getSnapshot();
+    const next=ctx.sidebarRight.mounted.getSnapshot();
+    if(active!==next){active=next;reset();}
     if(active)bind(store(active));
     for(const record of stores.values()){
       if(record.id===active||record.listeners.size)bind(record);else releaseUnused(record);
@@ -153,7 +221,10 @@ window.qxCreateEvidenceHub=function(ctx,model,onUpdate=()=>{}){
   }
   const stopMounted=ctx.sidebarRight.mounted.subscribe(synchronize),stopList=ctx.sessions.list.subscribe(synchronize);
   synchronize();
-  return {store,dispose(){closed=true;stopMounted();stopList();for(const record of stores.values()){record.stop?.();record.listeners.clear()}stores.clear()}};
+  return {store,recheck,dispose(){closed=true;stopMounted();stopList();
+    window.removeEventListener?.('qx-knowledge-binding-changed',reset);
+    window.removeEventListener?.('blur',onBlur);window.removeEventListener?.('focus',onFocus);
+    for(const record of stores.values()){forget(record);record.stop?.();record.listeners.clear()}stores.clear()}};
 };
 
 window.qxInstallEvidence=function(ctx,React){
@@ -166,6 +237,7 @@ window.qxInstallEvidence=function(ctx,React){
   let auto,disposed=false;
   const citationCache=new WeakMap();
   function citations(data,message){
+    if(data.hiddenLawTurns?.has(message.turn))return [];
     if(!citationCache.has(data))citationCache.set(data,new Map());
     const cache=citationCache.get(data);
     if(!cache.has(message))cache.set(message,modelApi.citationsForMessage(data,message));
@@ -289,20 +361,22 @@ window.qxInstallEvidence=function(ctx,React){
     open:id=>open(id),preserveFocus});
 
   function linkedBlocks(blocks,sessionId,messageId){
-    if(!messageId||!Array.isArray(blocks)||!blocks.some(block=>block.kind==='text'&&block.text.includes('KB:')))return blocks;
+    if(!messageId||!Array.isArray(blocks)||!blocks.some(block=>block.kind==='text'&&/(?:KB|LAW|CASE):/.test(block.text)))return blocks;
     const data=hub.store(sessionId).getSnapshot().model,message=data.messages.find(item=>item.id===messageId);
     if(!message)return blocks;
-    const references=new Set(citations(data,message).filter(item=>item.recorded&&item.documentId).map(item=>item.reference));
+    const references=new Set(citations(data,message).filter(item=>item.recorded&&(item.documentId||item.lawReceipt||item.caseReceipt&&item.url)).map(item=>item.reference));
     if(!references.size)return blocks;
     return blocks.map(block=>{
       if(block.kind!=='text')return block;
       let text=block.text;
-      for(const {reference,at,inLink} of modelApi.explicitReferences(block.text).reverse()){
+      for(const {reference,at,inLink,markupStart,markupEnd} of modelApi.explicitReferences(block.text).reverse()){
         if(reference&&!inLink&&references.has(reference)){
           // The native Markdown renderer only links supported destinations. Use the actual
           // owner-only citation endpoint so modified clicks also have a meaningful target.
-          const href=window.location.origin+'/api/qx-knowledge/citation?reference='+encodeURIComponent(reference);
-          text=text.slice(0,at)+'['+reference+']('+href+')'+text.slice(at+reference.length);
+          const item=citations(data,message).find(s=>s.reference===reference);
+          const path=item?.fixedReceipt?'answer-evidence?sessionId='+encodeURIComponent(sessionId)+'&messageSeq='+message.seq+'&':'citation?';
+          const href=item.caseReceipt?item.url:window.location.origin+'/api/qx-knowledge/'+path+'reference='+encodeURIComponent(reference);
+          text=text.slice(0,markupStart??at)+'['+reference+']('+href+')'+text.slice(markupEnd??at+reference.length);
         }
       }
       return text===block.text?block:{...block,text};
@@ -340,6 +414,7 @@ window.qxInstallEvidence=function(ctx,React){
   }
   function SessionPanel({sessionId,info,sessionState,sessionError}){
     const {model,phase}=useEvidence(sessionId);
+    React.useLayoutEffect(()=>{if(info.tab.visible)hub.recheck(sessionId);},[sessionId,info.tab.visible]);
     const [scope,setScope]=React.useState('latest'),[filter,setFilter]=React.useState('all'),[selected,setSelected]=React.useState('');
     const [citation,setCitation]=React.useState({});
     const [textLimits,setTextLimits]=React.useState({});
@@ -348,8 +423,11 @@ window.qxInstallEvidence=function(ctx,React){
     React.useEffect(()=>{
       alive.current=true;
       const cancel=()=>{for(const request of requests.current)request.abort();requests.current.clear()};
-      const stop=ctx.sidebarRight.mounted.subscribe(()=>{if(current()!==sessionId)cancel()});
-      return()=>{alive.current=false;stop();cancel()};
+      const clear=()=>{cancel();setDocumentReads({});setSelected('');setCitation({})};
+      const stop=ctx.sidebarRight.mounted.subscribe(()=>{if(current()!==sessionId)clear()});
+      window.addEventListener?.('qx-knowledge-binding-changed',clear);
+      window.addEventListener?.('blur',clear);
+      return()=>{alive.current=false;stop();cancel();window.removeEventListener?.('qx-knowledge-binding-changed',clear);window.removeEventListener?.('blur',clear)};
     },[sessionId]);
     React.useEffect(()=>{
       const visit=browserVisit;
@@ -433,6 +511,8 @@ window.qxInstallEvidence=function(ctx,React){
     }
     function sourceRow({key,source,message}){
       const expanded=selected===key,checked=documentReads[key];
+      const lookup=source;
+      if(source.documentId&&!checked)source={...source,title:'当前工作资料',excerpt:'',text:'',citedQuotes:[],locators:[],sourceQuality:null};
       const law=expanded?modelApi.lawProvision(source,citation):null;
       const checkedLaw=expanded&&checked&&source.documentId?
         modelApi.lawProvision({...source,status:'read-text',text:checked.text,partial:true},citation):null;
@@ -465,14 +545,53 @@ window.qxInstallEvidence=function(ctx,React){
           (!law||lawFile)&&source.locators?.length>0&&h('div',{className:'qx-evidence-locators'},source.locators.map((locator,i)=>h('span',{key:i},locator.label||[locator.article,locator.page&&`第 ${locator.page} 页`,locator.paragraph&&`第 ${locator.paragraph} 段`,locator.line&&`第 ${locator.line} 行`,locator.caseNo].filter(Boolean).join(' · ')))),
           !law&&quote&&(body.indexOf(quote)<0||body.indexOf(quote)!==body.lastIndexOf(quote))&&h('p',{className:'qx-evidence-hint'},'引文在这份原文中未能唯一定位。'),
           passage(displayText,quote,key,canHighlight?(law?.article?'条款原文':'已保存原文'):'来源摘要'),
+          checked?.row_preview?.mime==='image/png'&&Number.isSafeInteger(checked.row_preview.page)&&Number.isSafeInteger(checked.row_preview.row)&&
+            h('figure',{className:'qx-evidence-provenance'},h('figcaption',null,'原件第 '+checked.row_preview.page+' 页 · 表格第 '+checked.row_preview.row+' 行'),
+              h('img',{src:'data:image/png;base64,'+checked.row_preview.data,style:{maxWidth:'100%',height:'auto'},alt:'本次固定版本原件的表格行图像'})),
           checked&&lawFile&&h('p',{className:'qx-evidence-hint',role:'status'},laterRead?'本次打开后核对了资料版本和分段，以下为本次取得的原文。':'本次已核对资料版本和分段，与回答时的原文一致。'),
           laterRead&&checkedLaw?.title&&h('p',{className:'qx-evidence-location'},'《'+checkedLaw.title+'》',checkedLaw.article,checkedLaw.paragraph),
           laterRead&&checkedLaw?.note&&h('p',{className:'qx-evidence-hint'},checkedLaw.note),
           laterRead&&passage(checked.text,checkedLaw?.quote||'',key+'-checked','本次核对的资料原文'),
+          source.sourceQuality&&(!source.restricted||checked)&&h('div',{className:'qx-evidence-hint'},
+            h('p',null,source.sourceQuality.type_candidates?.map(t=>({draft_rule:'草案',historical_form:'历史模板',template:'模板',example_report:'项目报告',practice_guide:'实务参考',due_diligence_checklist:'尽调清单'}[t]||t)).join(' · '),
+              source.sourceQuality.allowed_use==='private_review'&&' · 仅限私下复核'),
+            h('p',null,source.sourceQuality.use_notice),
+            source.sourceQuality.page_coverage&&h('p',null,'PDF 入库覆盖（页） · 共 ',source.sourceQuality.page_coverage.total??'未知',
+              ' · 提取到文字 ',source.sourceQuality.page_coverage.pages_with_text??'未知',' · 处理后无文字 ',
+              source.sourceQuality.page_coverage.pages_seen_without_text??'未知',' · 尚未处理 ',source.sourceQuality.page_coverage.unparsed_pages??'未知'),
+            source.sourceQuality.spreadsheet&&h('p',null,'索引中的公式单元格 ',source.sourceQuality.spreadsheet.indexed_formula_cells??'未知',
+              ' · 有缓存值 ',source.sourceQuality.spreadsheet.indexed_formula_cells_with_cached_value??'未知',
+              source.sourceQuality.spreadsheet.formulas_executed===false?' · 入库时未执行公式，缓存值需核对。':' · 计算状态待核。'),
+            source.sourceQuality.article_reference_count>0&&h('p',null,'材料自引条文待核（'+source.sourceQuality.article_reference_count+'处）· ',
+              source.sourceQuality.article_references.map(r=>[r.law,r.article].filter(Boolean).join(' ')).join('、')),
+            source.sourceQuality.title_conflict_candidate&&h('p',null,'文件名与正文标题存在差异，需核对。'),
+            source.sourceQuality.warning_count>0&&h('p',null,'解析记录含 '+source.sourceQuality.warning_count+' 项提示。')),
+          source.lawReceipt&&h('div',{className:'qx-evidence-hint'},
+            h('p',null,source.provenanceDetails?.filename||source.title,' · 已保存版本 ',source.editionId?.slice(0,12),
+              source.provenanceDetails?.json_pointer&&' · JSON '+source.provenanceDetails.json_pointer),
+            h('p',null,source.coverage?.next?'该条仍有未读部分。':'已到本次定位片段末尾。',
+              source.quality?.official_comparison?.comparison==='exact'?'指定范围与公布文本逐字一致。':
+              source.quality?.official_comparison?.comparison==='different'?'指定范围与公布文本存在差异。':'此段与公布文本的对应关系待核验。','法律效力与结论支持度待核验。'),
+            modelApi.safeUrl(source.quality?.official_comparison?.official_url)&&h('p',null,h('a',{
+              href:modelApi.safeUrl(source.quality.official_comparison.official_url),target:'_blank',rel:'noopener noreferrer'},'查看公布文本'),
+              ' · ',source.quality.official_comparison.official_position,' · ',source.quality.official_comparison.official_fetch_utc),
+            source.quality?.missing_attachment_count>0&&h('p',null,'此文缺少 '+source.quality.missing_attachment_count+' 处引用附件，附件内容待补。'),
+            source.quality?.context&&h('p',null,'行为日期 ',source.quality.context.conduct_date||'待补',
+              ' · 查询日期 ',source.quality.context.query_date||'待补',' · 地域 ',source.quality.context.region||'待补',
+              ' · 程序阶段 ',source.quality.context.procedure_stage||'待补'),
+            source.quality?.region_check&&h('p',null,source.quality.region_check==='different_candidate'?'资料标注的地域与问题不同，须核对。':'地域适用范围待核。'),
+            source.quality?.time_check&&h('p',null,({conduct_date_required:'尚缺行为日期，需先核对修正前后文本。',
+              conduct_before_amendment:'行为日期早于修正生效日，需核对旧文和过渡规则。',
+              conduct_on_or_after_amendment:'行为日期在修正生效日当日或之后，需核对修正条款。'}[source.quality.time_check]||'行为时点待核。')),
+            source.quality?.flags?.some(f=>['draft_review_material','mixed_normative_and_draft'].includes(f))&&h('p',null,'读取范围涉及草案或审议材料。'),
+            source.quality?.relations?.map((row,i)=>h('p',{key:i},
+              ({amends:'修正',repeals:'废止',interprets:'司法解释',transitional:'过渡适用'}[row.relation]||'版本关联'),' · ',
+              modelApi.safeUrl(row.official_url)?h('a',{href:modelApi.safeUrl(row.official_url),target:'_blank',rel:'noopener noreferrer'},row.source_title):row.source_title,
+              ' · ',row.source_position,'。',row.verified_scope))),
           source.type==='regulation'&&h('p',{className:'qx-evidence-hint'},'法规效力、版本与适用时间请结合原文核对。'),
           source.legacyReference&&h('p',{className:'qx-evidence-hint'},'旧引用未包含解析版本校验，请对照原件。'),
           h('div',{className:'qx-evidence-source-actions'},modelApi.safeUrl(source.url)&&h('a',{href:source.url,target:'_blank',rel:'noopener noreferrer',onClick:event=>original(event,source,key,message)},ctx.sidebarRightTabs.get('browser')?'打开原网页':'在系统浏览器打开原网页'),
-            (source.documentId&&source.reference&&!source.legacyReference||source.material?.citationContext)&&h('button',{type:'button',disabled:Boolean(reading),onClick:()=>void readDocument(source,key)},reading===key?'正在核对…':'核对资料原文'),
+            (source.documentId&&source.reference&&!source.legacyReference||source.lawReceipt&&message||source.material?.citationContext)&&h('button',{type:'button',disabled:Boolean(reading),onClick:()=>void readDocument(lookup,key)},reading===key?'正在核对…':'核对资料原文'),
             message&&h('button',{type:'button','data-evidence-return':'',onClick:()=>void goBack(message)},'返回引用')),
           showSavedText&&h('details',{className:'qx-evidence-provenance'},h('summary',null,lawFile?'查看已保存的资料片段':'查看已保存的网页正文'),passage(body,'',key+'-full','已保存原文')),
           source.provenance?.length>0&&h('details',{className:'qx-evidence-provenance'},h('summary',null,'查看来源记录'),h('ul',null,
@@ -492,6 +611,34 @@ window.qxInstallEvidence=function(ctx,React){
         phase==='loading'||sessionState==='loading'?h('p',{className:'qx-evidence-empty',role:'status'},'正在读取本对话来源…'):visible.length?visible.map(sourceRow):h('div',{className:'qx-evidence-empty'},h('p',null,filter==='all'?'这一范围尚无可展示的来源。':'这一分类暂时没有来源。'),h('p',null,'真实检索结果和回答里的明确链接会显示在这里。')),
       model.hasMore&&h('div',{className:'qx-evidence-history'},h('p',null,'当前仅包含已加载的对话记录。'),h('button',{type:'button',disabled:loading,onClick:()=>void older()},loading?'正在加载…':'加载较早来源')),
       notice&&h('p',{className:'qx-evidence-notice',role:'status'},notice));
+  }
+  function CheckedAnswer({sessionId,seq,lawHidden,children}){
+    const [check,setCheck]=React.useState(null);
+    React.useEffect(()=>{
+      let controller;
+      const verify=async()=>{
+        controller?.abort();controller=new AbortController();const {signal}=controller;
+        setCheck(null);
+        try{
+          const u='/api/qx-knowledge/answer-check?'+new URLSearchParams({sessionId,messageSeq:String(seq)});
+          const response=await window.fetch(u,{credentials:'same-origin',cache:'no-store',signal});
+          if(!response.ok)throw Error('当前回答的资料范围或读取记录无法核对。');
+          const result=await response.json();
+          if(result.messageSeq!==seq||!Array.isArray(result.missing)||!Array.isArray(result.matched)||(!result.matched.length&&!result.missing.length))throw Error('缺少本回答的有效引用收据。');
+          if(!signal.aborted)setCheck(result);
+        }catch(error){if(!signal.aborted)setCheck({missing:[{reason:error.message}]})}
+      };
+      void verify();
+      window.addEventListener('qx-knowledge-binding-changed',verify);
+      window.addEventListener('focus',verify);
+      return()=>{controller?.abort();window.removeEventListener('qx-knowledge-binding-changed',verify);window.removeEventListener('focus',verify)};
+    },[sessionId,seq]);
+    if(!check)return h('p',{role:'status'},'正在核对本回答的本地引用…');
+    const missing=lawHidden?[{reason:'当前回答的资料范围或读取记录无法核对。'}]:check.missing;
+    if(missing.length)return h('section',{'aria-label':'缺失或损坏的依据'},h('strong',null,'本回答有引用未通过原文核验'),
+      h('p',null,'回答原稿已保存在当前会话，其余判断待复核。'),
+      h('ul',null,missing.map((r,i)=>h('li',{key:i},r.reference&&r.reference+' · ',r.reason))));
+    return h(React.Fragment,null,children,h('p',{className:'qx-evidence-hint'},'已核对固定版本原文。结论支持度与法律适用仍需复核。'));
   }
   function ReplyBoundary({sessionId,messageId,messageSeq,turn,children}){
     const {model}=useEvidence(sessionId),root=React.useRef(null);
@@ -525,7 +672,9 @@ window.qxInstallEvidence=function(ctx,React){
       if(anchor.tagName==='CODE'){
         const matches=links.filter(item=>item.material?.location===text&&block?.textContent.includes(item.material.quote));
         if(matches.length===1)source=matches[0];
-      }else if(href===window.location.origin+'/api/qx-knowledge/citation?reference='+encodeURIComponent(text)||!url){
+      }else if(/^CASE:[a-f0-9]{64}$/.test(text)){
+        source=links.find(item=>item.caseReceipt&&item.reference===text&&item.url===url);
+      }else if(href.startsWith(window.location.origin+'/api/qx-knowledge/answer-evidence?')||href===window.location.origin+'/api/qx-knowledge/citation?reference='+encodeURIComponent(text)||!url){
         source=links.find(item=>item.reference===text);
       }else{
         const matches=links.filter(item=>item.url===url);
@@ -543,7 +692,11 @@ window.qxInstallEvidence=function(ctx,React){
       else if(!quote&&source.status==='read-text'&&modelApi.hasSentence(source.text,citation.sentence))quote=citation.sentence;
       if(open(sessionId,source,{messageId,asOfSeq:message.seq,turn:message.turn,quote,context:citation.context},event,anchor)){event.preventDefault();event.stopPropagation()}
     }
-    return h('div',{ref:root,className:'qx-evidence-answer',tabIndex:-1,'data-qx-evidence-message':messageId,onClickCapture:clicked},typeof children==='function'?children():children);
+    const body=typeof children==='function'?children():children;
+    const local=message?.text&&(modelApi.explicitReferences?.(message.text,true).some(ref=>ref.reference)||
+      model.localReads?.some(read=>read.turn===message.turn&&read.seq<message.seq));
+    return h('div',{ref:root,className:'qx-evidence-answer',tabIndex:-1,'data-qx-evidence-message':messageId,onClickCapture:clicked},
+      local?h(CheckedAnswer,{key:sessionId+':'+message.seq,sessionId,seq:message.seq,lawHidden:model.hiddenLawTurns?.has(message.turn)},body):body);
   }
   function TurnSources(props){
     const sessionId=props.useSession(session=>session.sessionId||session.id),{model}=useEvidence(sessionId);
@@ -553,9 +706,20 @@ window.qxInstallEvidence=function(ctx,React){
     const inspected=model.sources.filter(source=>source.turn===turn);
     if(!linked.size&&!inspected.length)return null;
     return h('div',{className:'qx-evidence-turn','data-qx-ui':true},h('button',{type:'button',onClick:event=>open(sessionId,undefined,{turn},event)},linked.size?`引用依据 ${linked.size}`:`本轮查阅 ${inspected.length}`),
-      [...linked.values()].slice(0,2).map(source=>h('button',{type:'button',className:'qx-evidence-chip',key:source.id,title:source.title,onClick:event=>open(sessionId,source,{},event)},source.title||source.siteName||'来源')),
+      [...linked.values()].slice(0,2).map(source=>h('button',{type:'button',className:'qx-evidence-chip',key:source.id,title:source.documentId?'当前工作资料':source.title,onClick:event=>open(sessionId,source,{},event)},(source.documentId?'当前工作资料':source.title)||source.siteName||'来源')),
       [...linked.values()].some(source=>source.status==='unresolved')&&h('span',{className:'qx-evidence-pending'},'含待核对链接'));
   }
+  // The default tool viewer prints raw persisted JSON, including old private titles and paragraphs.
+  function KnowledgeToolCard({sessionId,callId,phase,block,law}){
+    const {model}=useEvidence(sessionId);
+    const source=model.sources.find(s=>s.provenance?.some(p=>p.callId===callId));
+    const label=law?'法规':'律所资料';
+    return h('div',{className:'qx-evidence-turn'},h('span',null,phase==='result'?(block?.isError?'资料查阅未完成':label+'查阅记录'):'正在查阅'+label),
+      source&&h('button',{type:'button',onClick:event=>open(sessionId,undefined,{turn:source.turn},event)},'核对本轮资料'));
+  }
+  for(const tool of ['list_knowledge','search_knowledge','read_knowledge','read_knowledge_citation','search_law','read_law'])
+    disposers.push(ctx.slots.inject('tool.call.toolview',()=>ctx.slots.register({
+      name:'tool.call.toolview',key:'mcp__qx_knowledge__'+tool,inject:sessionId=>({sessionId,law:tool.endsWith('_law')})},KnowledgeToolCard)));
   for(const [name,Component] of [['sidebar.right.pane.tab',Panel],['sidebar.right.pane.tab.title',SourceTitle]])
     disposers.push(ctx.slots.inject(name,()=>ctx.slots.register({name,key:provider},Component)));
   disposers.push(ctx.slots.inject('conversation.chat.turnTail',()=>ctx.slots.register({name:'conversation.chat.turnTail',id:'qx-evidence-sources',order:20},TurnSources)));

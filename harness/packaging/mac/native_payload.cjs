@@ -74,7 +74,8 @@ async function assemble({scratch, cache, wheels, signed}) {
     'sherpa-onnx-darwin-arm64/libsherpa-onnx-c-api.dylib','sherpa-onnx-darwin-arm64/libsherpa-onnx-cxx-api.dylib',
   ]) fs.accessSync(path.join(modules,binary));
   const patches = require('../runtime-manifest.json').patches;
-  require('../verify-runtime-manifest.cjs').verifyPatchInputs(patches, modules);
+  // The frozen pnpm lock can already apply the same first-party patch during installation.
+  require('../verify-runtime-manifest.cjs').verifyPatchInputs(patches, modules, path.join(packaging,'runtime-overrides'));
   for (const patch of patches) {
     const rel = path.join(patch.package,patch.path);
     copy(path.join(packaging,'runtime-overrides',rel),path.join(modules,rel));
@@ -111,8 +112,9 @@ async function assemble({scratch, cache, wheels, signed}) {
   fs.accessSync(chromium,fs.constants.X_OK);
   const relativeBrowser = path.relative(payload,chromium).split(path.sep).join('/');
   for (const name of ['bridge','legacy','plugins','workspace-seed']) overlay(path.join(root,name),path.join(payload,name));
-  for (const rel of ['desktop/integration','node_modules/@qunxing/desktop-session']) overlay(path.join(root,'desktop/integration'),path.join(payload,rel));
+  stage.copyDesktopIntegration(root,payload,records,path.relative(scratch,payload));
   overlay(path.join(packaging,'payload-config'),path.join(payload,'config'));
+  stage.copyContractTemplates(root,payload,records);
   write(path.join(payload,'config/portable.json'),portableConfig(read(path.join(packaging,'payload-config/portable.json')), '@APP@/'+relativeBrowser));
   // The Windows bootstrap records pruned Windows-only byte counts here.
   fs.unlinkSync(path.join(payload,'config/runtime-layout.json'));

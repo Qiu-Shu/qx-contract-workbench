@@ -11,7 +11,7 @@ export async function apply(ctx,config){
   await installContentWatch(ctx,{workspace:config.workspace,stateDir:config.stateDir},{
     fetchImpl(input,options){
       const original=new URL(input);assert.equal(original.origin,'https://api.justoneapi.com');
-      assert.ok(['/api/xiaohongshu/search-note/v4','/api/xiaohongshu/get-note-detail/v1'].includes(original.pathname));
+      assert.ok(['/api/xiaohongshu/search-note/v2','/api/xiaohongshu/get-note-detail/v1','/api/douyin/search-video/v4'].includes(original.pathname));
       return fetch(new URL(original.pathname+original.search,fixture),options);
     },
   });

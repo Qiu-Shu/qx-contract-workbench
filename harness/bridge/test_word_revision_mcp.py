@@ -43,6 +43,11 @@ class WordRevisionToolTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(material['chunks'][0]['text'], clause)
                     read = await call(legal, 'read_case_material', case_id=case, path=filename, revision_mode=mode)
                     self.assertEqual(read['chunks'][0]['text'], clause)
+                    by_page = await call(legal, 'read_case_material', case_id=case, path=filename, revision_mode=mode, page=1)
+                    self.assertFalse(by_page['page_filter_applied'])
+                    self.assertEqual(by_page['chunks'], read['chunks'])
+                    saved = await call(legal, 'read_case_material', case_id=case, path=filename, revision_mode=mode, version=1, page=1)
+                    self.assertEqual((saved['chunks'][0]['text'], saved['chunks'][0]['page']), (clause, None))
                     ledger.append({'judgment': '核对付款原句', 'kind': 'material',
                                    'read_id': read['chunks'][0]['read_id'], 'quote': clause})
                 self.assertNotEqual(ledger[0]['read_id'], ledger[1]['read_id'])

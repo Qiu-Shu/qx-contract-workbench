@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {templateCards} from './template-card.mjs';
+
+test('automatic verified template Word is committed once in its original open turn',async t=>{
+  const workspace=await fs.mkdtemp(path.join(os.tmpdir(),'qx-auto-present-'));t.after(()=>fs.rm(workspace,{recursive:true,force:true}));
+  const a='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const relative='drafts/'+a+'/样本.docx',file=path.join(workspace,relative);
+  await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'sample');
+  const sha=createHash('sha256').update('sample').digest('hex'),events=[],hooks={};
+  const scope={project:a,revision:1},window={lastTurn:1,openTurnStartSeq:11},controller=new AbortController();
+  const session={id:'ordinary',append:(event,data)=>events.push({event,data})};
+  const exec={name:'mcp__qx_materials__generate_document_from_template',arguments:{defer_formalities:true},agent:{session},signal:controller.signal,callId:'auto',token:{}};
+  const ctx={on:(event,fn)=>{hooks[event]=fn;},bail:()=>scope,agents:{turnBoundaryOf:()=>({...window})}};
+  const explicit=templateCards(ctx,workspace);
+  const receipt={case_id:a,status:'draft',relative_path:relative,path:file,sha256:sha,delivery:{version:1,case_id:a,documents:[{path:file,sha256:sha}]}};
+  const result=()=>({isError:false,value:{content:[{type:'text',text:JSON.stringify(receipt)}]}});
+  const prep=()=>hooks['tools/execute'](exec,async()=>result()),commit=(r=result())=>hooks['tools/result'](exec,r);
+  await prep();commit();assert.deepEqual(events,[{event:'deliverables/presented',data:{turn:1,callId:'auto',files:[{path:file}]}}]);
+  const listener=(_,res)=>{if(!res.isError)assert.fail('unexpected duplicate');};
+  explicit(listener,{...exec,name:'present'},{value:{turn:1,files:[{path:file}]}});
+  explicit(listener,{...exec,name:'present'},{value:{turn:1,files:[{path:file},{path:'another'}]}});
+  assert.deepEqual(events[1].data.files,[{path:'another'}]);
+  window.lastTurn=2;window.openTurnStartSeq=22;
+  await prep();scope.revision++;commit();
+  scope.project=b;await prep();commit();scope.project=a;
+  await prep();window.openTurnStartSeq=null;commit();window.openTurnStartSeq=22;
+  await prep();commit({isError:true});
+  exec.arguments.defer_formalities=false;await prep();commit();exec.arguments.defer_formalities=true;
+  await fs.writeFile(file,'changed');await prep();commit();
+  await fs.writeFile(file,'sample');await prep();controller.abort();commit();
+  assert.equal(events.length,2);
+});

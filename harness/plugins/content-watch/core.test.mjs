@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,writeFile,rm,utimes,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createContentWatch,INTERVAL_MS} from './core.mjs';
+import {createContentWatch,CACHE_TTL_MS} from './core.mjs';
+import {createJustOneClient} from './justone.mjs';
 
 const item={id:'note-1',title:'企业用工常见问题',author:'合成作者',publishedAt:'2026-11-05T00:00:00Z',likes:100,comments:null,collected:20,shares:null,url:'https://www.xiaohongshu.com/explore/note-1',text:'合成正文：企业调整劳动岗位，应先了解合同约定和证据。',textCoverage:'正文',keywords:['企业用工']};
 async function fixture(t,overrides={}){
@@ -19,7 +21,7 @@ const profile={practice:'劳动用工',targetClients:'中小企业负责人',ena
 test('API credential and budget errors halt scheduled calls without asking for a QR scan',async t=>{
   for(const [code,status] of [['TOKEN_REQUIRED','token_required'],['TOKEN_INVALID','token_invalid'],['BUDGET_EXCEEDED','budget_exceeded'],['RATE_LIMIT','rate_limited'],['QUOTA_EXCEEDED','quota_exceeded'],['API_PERMISSION','provider_unavailable']]){
     let calls=0;const f=await fixture(t,{client:{checkLogin:async()=>{calls++;throw Object.assign(Error('secret upstream text'),{code});}}});
-    await f.service.saveProfile(profile);await f.service.tick();await f.service.tick();
+    await f.service.saveProfile(profile);await f.service.run();await f.service.tick();
     assert.equal(f.service.status().status,status);assert.equal(calls,1);assert.doesNotMatch(f.service.status().message,/扫码|secret/);
   }
 });
@@ -28,9 +30,24 @@ test('API local credential check is not presented as a verified remote login',as
   await f.service.checkLogin();assert.equal(f.service.status().login.verified,false);
   assert.match(f.service.status().message,/首次整理/);
 });
+
+test('JustOneAPI collection failure is saved with code 301 and stops scheduled retries',async t=>{
+  let requests=0;
+  const client=createJustOneClient({token:'synthetic',fetchImpl:async()=>{
+    requests++;
+    return Response.json({code:301,message:'secret upstream text'});
+  }});
+  const f=await fixture(t,{client});
+  await f.service.saveProfile(profile);await f.service.run();await f.service.tick();
+  const saved=JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8'));
+  assert.equal(requests,1);
+  assert.equal(saved.status,'provider_unavailable');
+  assert.match(saved.message,/小红书.*采集失败.*301/);
+  assert.doesNotMatch(saved.message,/secret|无法连接/);
+});
 test('collection receives seen IDs before selecting paid detail calls',async t=>{
   const f=await fixture(t);await f.service.saveProfile(profile);await f.service.run();
-  let options;f.client.collect=async(_p,o)=>{options=o;return {items:[]};};await f.service.run();
+  let options;f.client.collect=async(_p,o)=>{options=o;return {items:[]};};f.setTime(f.time()+CACHE_TTL_MS);await f.service.run();
   assert.deepEqual(options.seenIds,[item.id]);
 });
 test('selected report topic drafts once, persists submission before queueing and rejects foreign IDs',async t=>{
@@ -58,79 +75,27 @@ test('first install is inactive; profile requires two bounded fields and persist
   await assert.rejects(f.service.saveProfile({...profile,targetClients:'x'.repeat(501)}),/目标客户/);
   await f.service.saveProfile({...profile,practice:' 劳动用工 '});
   const saved=JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8'));
-  assert.equal(saved.profile.practice,'劳动用工');assert.equal(saved.enabled,true);assert.equal(saved.nextRunAt,f.time());
+  assert.equal(saved.profile.practice,'劳动用工');assert.equal(saved.enabled,false);assert.equal(saved.nextRunAt,null);
 });
 
-test('due runs once, preserves sources and schedules exactly 72 hours without timer drift',async t=>{
-  const f=await fixture(t);await f.service.saveProfile(profile);await f.service.tick();
-  const state=f.service.status();assert.deepEqual(f.counts(),{collects:1,deliveries:1});
-  assert.equal(state.nextRunAt,f.time()+72*3600000);assert.equal(INTERVAL_MS,72*3600000);
-  assert.match(state.lastReport.content,/合成模型摘要/);assert.match(state.lastReport.content,/xiaohongshu\.com/);
-  await f.service.tick();f.setTime(state.nextRunAt-1);await f.service.tick();assert.equal(f.counts().collects,1);
-  f.setTime(state.nextRunAt);await f.service.tick();assert.equal(f.counts().collects,2);assert.equal(f.counts().deliveries,1,'old content is not dispatched twice');
-});
-
-test('concurrent manual and clock triggers share one collection',async t=>{
-  let release;const gate=new Promise(r=>{release=r;});
-  const f=await fixture(t);f.client.collect=async()=>{await gate;return {items:[item],warnings:[]};};
-  await f.service.saveProfile(profile);const one=f.service.run(),two=f.service.tick();
-  await new Promise(r=>setTimeout(r,10));assert.equal(f.service.status().status,'running');release();await Promise.all([one,two]);
-  assert.equal(f.counts().deliveries,1);
-});
-
-test('pausing while a run acquires its lock remains paused in memory and on disk',async t=>{
+test('concurrent manual requests share one collection and preserve the archived sources',async t=>{
   const f=await fixture(t);await f.service.saveProfile(profile);
-  const running=f.service.run(),paused=f.service.pause();await Promise.all([running,paused]);
-  assert.equal(f.service.status().enabled,false);assert.equal(f.service.status().status,'paused');
-  assert.equal(JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8')).enabled,false);
-  f.setTime(f.time()+INTERVAL_MS);await f.service.tick();assert.equal(f.counts().collects,1);
+  await Promise.all([f.service.run(),f.service.run(),f.service.tick()]);
+  assert.deepEqual(f.counts(),{collects:1,deliveries:1});
+  assert.match(f.service.status().lastReport.content,/合成模型摘要/);
+  assert.equal(f.service.status().nextRunAt,null);
 });
-
-test('pausing while a run reloads durable state is not replaced by the older enabled value',async t=>{
-  let onRunStart,paused;
-  const f=await fixture(t,{clock:()=>{
-    if(onRunStart){const pause=onRunStart;onRunStart=null;queueMicrotask(pause);}
-    return Date.parse('2026-11-05T04:00:00Z');
-  }});
-  await f.service.saveProfile(profile);
-  // runImpl starts its readFile immediately after this clock call; the queued pause
-  // runs while that read is outstanding, after the lock has already been acquired.
-  onRunStart=()=>{paused=f.service.pause();};
-  await f.service.run();await paused;
-  assert.equal(f.service.status().enabled,false);assert.equal(f.service.status().status,'paused');
-  assert.equal(JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8')).enabled,false);
-});
-
-test('pausing a just-started scheduled run skips collection and shows the paused state',async t=>{
-  const f=await fixture(t);await f.service.saveProfile(profile);
-  await Promise.all([f.service.tick(),f.service.pause()]);
-  assert.equal(f.counts().collects,0);assert.equal(f.service.status().enabled,false);
-  assert.equal(f.service.status().status,'paused');assert.match(f.service.status().message,/暂停/);
-  const saved=JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8'));
-  assert.equal(saved.enabled,false);assert.equal(saved.status,'paused');
-});
-
-test('pausing while a selected draft reloads state also preserves the new schedule choice',async t=>{
-  const f=await fixture(t,{draft:async report=>{await report.onSubmitting({messageId:'draft-after-pause'});return {content:'合成拍摄稿'};}});
-  await f.service.saveProfile(profile);await f.service.run();const report=f.service.status().lastReport;
-  await Promise.all([f.service.draft({reportId:report.id,itemId:report.items[0].id}),f.service.pause()]);
-  assert.equal(f.service.status().enabled,false);assert.equal(f.service.status().status,'paused');
-  const saved=JSON.parse(await readFile(join(f.stateDir,'state.json'),'utf8'));
-  assert.equal(saved.enabled,false);assert.equal(saved.status,'paused');
-  assert.equal(saved.drafts[report.id+':'+report.items[0].id].messageId,'draft-after-pause');
-});
-
 test('login expiry pauses attempts, publishes a rescan hint and resumes without consuming unseen content',async t=>{
-  const f=await fixture(t);f.login(false);await f.service.saveProfile(profile);await f.service.tick();
+  const f=await fixture(t);f.login(false);await f.service.saveProfile(profile);await f.service.run();
   assert.equal(f.service.status().status,'login_required');assert.match(f.service.status().message,/扫码/);
   await f.service.tick();assert.deepEqual(f.counts(),{collects:0,deliveries:0});
-  f.login(true);await f.service.checkLogin();await f.service.tick();assert.deepEqual(f.counts(),{collects:1,deliveries:1});
+  f.login(true);await f.service.checkLogin();await f.service.run();assert.deepEqual(f.counts(),{collects:1,deliveries:1});
 });
 
 test('expiry during collection is not an empty success or marked seen',async t=>{
   const f=await fixture(t);let first=true;
   f.client.collect=async()=>{if(first){first=false;throw Object.assign(Error('expired'),{code:'LOGIN_REQUIRED'});}return {items:[item],warnings:[]};};
-  await f.service.saveProfile(profile);await f.service.tick();assert.equal(f.service.status().status,'login_required');
+  await f.service.saveProfile(profile);await f.service.run();assert.equal(f.service.status().status,'login_required');
   assert.equal(f.counts().deliveries,0);await f.service.checkLogin();await f.service.run();assert.equal(f.counts().deliveries,1);
 });
 
@@ -141,10 +106,10 @@ test('paused schedules stay paused across restart; explicit manual run still wor
   await reopened.run();assert.equal(f.counts().collects,1);assert.equal(reopened.status().enabled,false);
 });
 
-test('sleep recovery performs one current run, never replays each missed interval',async t=>{
-  const f=await fixture(t);await f.service.saveProfile(profile);f.setTime(f.time()+10*INTERVAL_MS);
+test('sleep recovery waits for an explicit request',async t=>{
+  const f=await fixture(t);await f.service.saveProfile(profile);f.setTime(f.time()+10*CACHE_TTL_MS);
   f.client.collect=async()=>({items:[{...item,publishedAt:new Date(f.time()).toISOString()}]});await f.service.tick();
-  assert.equal(f.counts().deliveries,1);assert.equal(f.service.status().nextRunAt,f.time()+INTERVAL_MS);
+  assert.equal(f.counts().deliveries,0);await f.service.run();assert.equal(f.counts().deliveries,1);assert.equal(f.service.status().nextRunAt,null);
 });
 
 test('known old notes are excluded even when a collector returns them as recent search results',async t=>{
@@ -158,7 +123,7 @@ test('an incomplete lock gets a visible grace period then recovers instead of si
   await f.service.run();assert.equal(f.counts().collects,0);assert.match(f.service.status().message,/任务锁|稍后/);
   assert.equal(await readFile(path,'utf8'),'','do not steal a just-created lock');
   const old=new Date(Date.now()-120000);await utimes(path,old,old);
-  await f.service.tick();assert.equal(f.counts().collects,1);assert.equal(f.service.status().status,'ready');
+  await f.service.run();assert.equal(f.counts().collects,1);assert.equal(f.service.status().status,'ready');
   await assert.rejects(stat(path),{code:'ENOENT'});
 });
 
@@ -171,7 +136,7 @@ test('collection failure remains visible and does not deliver invented empty res
 test('persisted deduplication survives restart and preserves prior report on no new content',async t=>{
   const f=await fixture(t);await f.service.saveProfile(profile);await f.service.run();const before=f.service.status().lastReport.id;
   let sent=0;const reopened=await createContentWatch({stateDir:f.stateDir,client:f.client,deliver:async()=>{sent++;},clock:f.time});
-  await reopened.run();assert.equal(sent,0);assert.equal(reopened.status().lastReport.id,before);assert.match(reopened.status().message,/没有新增/);
+  await reopened.run();assert.equal(sent,0);assert.equal(reopened.status().lastReport.id,before);assert.match(reopened.status().message,/复用/);
 });
 
 test('an interrupted dispatch retains its report and does not automatically repeat a paid message',async t=>{
@@ -198,7 +163,7 @@ test('corrupt persistent state is reported instead of silently overwriting histo
 test('two loaded instances re-read durable due state under the process lock',async t=>{
   const f=await fixture(t);await f.service.saveProfile(profile);let otherSent=0;
   const other=await createContentWatch({stateDir:f.stateDir,client:f.client,deliver:async()=>{otherSent++;return {content:'重复摘要'};},clock:f.time});
-  await f.service.tick();await other.tick();assert.equal(otherSent,0);
+  await f.service.run();await other.run();assert.equal(otherSent,0);
 });
 
 test('failure before session admission leaves content available for a manual retry',async t=>{
@@ -236,7 +201,7 @@ test('a saved unsubmitted report survives restart and retries delivery without a
   assert.match(retried.content,/企业用工常见问题/);
   assert.equal(reopened.status().lastReport.id,original.id);assert.equal(reopened.status().lastReport.submitted,true);
   assert.match(reopened.status().lastReport.content,/缓存报告重投摘要/);
-  assert.equal(reopened.status().nextRunAt,f.time()+INTERVAL_MS);
+  assert.equal(reopened.status().nextRunAt,null);
 });
 
 test('a changed lawyer profile collects afresh instead of delivering an old unsubmitted report',async t=>{
@@ -245,7 +210,7 @@ test('a changed lawyer profile collects afresh instead of delivering an old unsu
   await f.service.saveProfile(profile);await f.service.run();const previous=f.service.status().lastReport.id;
   await f.service.saveProfile({...profile,practice:'婚姻家事',targetClients:'家庭客户'});await f.service.run();
   assert.equal(f.counts().collects,2);assert.notEqual(delivered.id,previous);
-  assert.deepEqual(delivered.profile,{practice:'婚姻家事',targetClients:'家庭客户'});
+  assert.deepEqual(delivered.profile,{practice:'婚姻家事',targetClients:'家庭客户',platform:'xiaohongshu'});
   assert.equal(JSON.parse(await readFile(join(f.stateDir,'reports',previous+'.json'),'utf8')).profile.practice,profile.practice);
 });
 
@@ -268,17 +233,17 @@ test('an interrupted unsubmitted report stays paused until explicitly resumed, t
   const reopened=await createContentWatch({stateDir:f.stateDir,client:f.client,clock:f.time,deliver:async report=>{deliveries++;await report.onSubmitting({messageId:'recovered-report'});return {content:'恢复摘要'};}});
   t.after(()=>reopened.dispose());assert.equal(reopened.status().enabled,false);
   await reopened.tick();assert.equal(deliveries,0);assert.equal(f.counts().collects,1);
-  await reopened.resume();await reopened.tick();
+  await reopened.resume();await reopened.tick();assert.equal(deliveries,0);await reopened.run();
   assert.equal(deliveries,1);assert.equal(f.counts().collects,1);assert.equal(reopened.status().lastReport.id,saved.lastReport.id);
 });
 
-test('a missing summary model blocks scheduled collection until an explicit retry or resume',async t=>{
+test('a missing summary model blocks manual panel collection until an explicit retry',async t=>{
   let ready=false,preparations=0;
   const f=await fixture(t,{prepareDelivery:async()=>{preparations++;if(!ready)throw Object.assign(Error('private provider diagnostic'),{code:'MODEL_REQUIRED'});}});
-  await f.service.saveProfile(profile);await f.service.tick();await f.service.tick();
+  await f.service.saveProfile(profile);await f.service.run();await f.service.tick();
   assert.equal(f.service.status().status,'model_required');assert.match(f.service.status().message,/选择.*配置.*模型/);
   assert.doesNotMatch(f.service.status().message,/private provider/);assert.equal(preparations,1);assert.equal(f.counts().collects,0);
-  ready=true;await f.service.resume();await f.service.tick();assert.equal(f.counts().collects,1);
+  ready=true;await f.service.run();assert.equal(f.counts().collects,1);
   assert.equal(f.service.status().status,'ready');
 });
 
@@ -288,7 +253,7 @@ test('an explicit saved-report retry never falls back to collection after the sa
   await f.service.saveProfile({...profile,practice:'婚姻家事'});await f.service.run({retryReportId:report.id});
   assert.equal(f.counts().collects,1);assert.equal(f.service.status().status,'error');
   assert.equal(f.service.status().lastReport.id,report.id);
-  assert.deepEqual(report.profile,{practice:profile.practice,targetClients:profile.targetClients});
+  assert.deepEqual(report.profile,{practice:profile.practice,targetClients:profile.targetClients,platform:'xiaohongshu'});
 });
 
 test('private topic lookup requires a persisted click and an intact saved report',async t=>{
@@ -419,4 +384,132 @@ test('pending tools consistently point to the recovery button, including an expl
     assert.equal(blocked.error,'SELECTED_TOPIC_PENDING');assert.match(blocked.notice,/继续上次选题/);
     assert.equal(calls.length,0);
   }
+});
+
+test('manual search shares seven-day sources across chat, panel, profiles, providers and restart',async t=>{
+  let provider='justone',collected=0,prepared=0,dispatched=0,at=Date.parse('2026-11-05T04:00:00Z');
+  const client={checkLogin:async()=>({loggedIn:true}),collect:async p=>{
+    collected++;return {items:p.practice==='空'?[]:[{...item,id:p.practice+provider,publishedAt:new Date(at).toISOString()}],warnings:[]};
+  }};
+  const options={client,provider:()=>provider,clock:()=>at,prepareDelivery:async()=>{prepared++;},deliver:async()=>{dispatched++;return {content:'专用会话摘要'};}};
+  const f=await fixture(t,options);let service=f.service;
+  await service.saveProfile(profile);await service.tick();assert.equal(collected,0);
+  const first=await service.collectForChat({});assert.equal(first.items.length,1);assert.equal(first.reused,false);
+  assert.equal(prepared,0);assert.equal(dispatched,0);
+  await service.run();assert.equal(collected,1);assert.equal(dispatched,0);assert.equal(service.status().lastReport.items[0].id,first.items[0].id);
+  assert.equal(first.expiresAt-first.collectedAt,7*24*3600000);
+  const empty=await service.collectForChat({practice:'空'});assert.deepEqual(empty.items,[]);assert.equal(collected,2);
+  assert.equal((await service.collectForChat({practice:'空'})).reused,true);assert.equal(collected,2);
+  assert.equal(service.status().profile.practice,profile.practice);
+  provider='local-xhs';await service.collectForChat({});assert.equal(collected,3);provider='justone';
+  at=first.expiresAt-1;await service.dispose();service=await createContentWatch({stateDir:f.stateDir,...options});t.after(()=>service.dispose());
+  assert.equal((await service.collectForChat({})).reused,true);assert.equal(collected,3);assert.equal(prepared,0);
+  at=first.expiresAt;const next=await service.collectForChat({});assert.equal(next.reused,false);assert.equal(collected,4);
+});
+
+test('legacy enabled schedule stays dormant across start, time jump and old API calls',async t=>{
+  const f=await fixture(t);await f.service.saveProfile(profile);
+  const path=join(f.stateDir,'state.json'),old=JSON.parse(await readFile(path));old.enabled=true;old.nextRunAt=0;
+  await writeFile(path,JSON.stringify(old));const watcher=await createContentWatch({stateDir:f.stateDir,client:f.client,clock:f.time,deliver:async()=>assert.fail('unexpected delivery')});
+  await watcher.tick();await watcher.run({scheduled:true});await watcher.resume();await watcher.tick();
+  assert.equal(watcher.status().enabled,false);assert.equal(watcher.status().nextRunAt,null);assert.equal(f.counts().collects,0);
+});
+
+test('chat failures use safe diagnostics and never reuse unrelated or expired material',async t=>{
+  const f=await fixture(t);await f.service.saveProfile(profile);await f.service.run();
+  const last=f.service.status().lastReport;
+  f.client.collect=async()=>{throw Error('do-not-echo');};
+  await assert.rejects(f.service.collectForChat({practice:'新方向'}),e=>Boolean(e.safeMessage)&&!e.message.includes('do-not-echo'));
+  assert.equal(f.service.status().lastReport.id,last.id);
+  const saved=await f.service.collectForChat({});assert.equal(saved.reused,true);assert.equal(saved.items[0].id,item.id);
+  f.setTime(saved.expiresAt);await assert.rejects(f.service.collectForChat({}),e=>Boolean(e.safeMessage));
+  assert.equal(f.service.status().lastReport.id,last.id);
+});
+
+test('upgrade reuses a proven recent report only for its original provider',async t=>{
+  for(const [evidence,expected] of [['本期为近一周关键词搜索的精选样本，不代表全平台完整榜单；互动指标为采集时快照。',true],['来源不详',false]]){
+    const f=await fixture(t);await f.service.saveProfile(profile);await f.service.run();
+    const file=join(f.stateDir,'state.json'),state=JSON.parse(await readFile(file)),archive=join(f.stateDir,'reports',state.lastReport.id+'.json');
+    const raw=JSON.parse(await readFile(archive));delete raw.provider;raw.warnings=[evidence];await writeFile(archive,JSON.stringify(raw));
+    delete state.cacheEntries;delete state.lastReport.provider;state.enabled=true;await writeFile(file,JSON.stringify(state));
+    const reopened=await createContentWatch({stateDir:f.stateDir,client:f.client,deliver:async()=>assert.fail('no redelivery'),clock:f.time});
+    const result=await reopened.collectForChat({});assert.equal(result.reused,expected);assert.equal(f.counts().collects,expected?1:2);
+  }
+});
+
+test('different profiles and a cached empty period label the previous panel report as historical',async t=>{
+  const f=await fixture(t);await f.service.saveProfile(profile);await f.service.run();const last=f.service.status().lastReport;
+  assert.equal(f.service.status().lastReportHistorical,false);
+  await f.service.saveProfile({...profile,practice:'新方向'});assert.equal(f.service.status().lastReportHistorical,true);
+  f.client.collect=async()=>({items:[]});await f.service.run();
+  assert.equal(f.service.status().lastReport.id,last.id);assert.equal(f.service.status().lastReportHistorical,true);
+  assert.equal(f.service.status().cache.empty,true);
+});
+
+test('matching simultaneous chat requests share acquisition while different profiles never share results',async t=>{
+ const f=await fixture(t);await f.service.saveProfile(profile);
+ let unblock,calls=0;const gate=new Promise(resolve=>{unblock=resolve;});
+ f.client.collect=async()=>{calls++;await gate;return {items:[item]};};
+ const first=f.service.collectForChat({}),second=Promise.resolve().then(()=>f.service.collectForChat({...profile}));
+ const foreign=Promise.resolve().then(()=>f.service.collectForChat({practice:'另一业务方向'}));
+ unblock();const [a,b,c]=await Promise.allSettled([first,second,foreign]);
+ assert.equal(a.status,'fulfilled');assert.equal(b.status,'fulfilled');assert.deepEqual(a.value,b.value);
+ assert.equal(c.status,'rejected');assert.ok(c.reason.safeMessage);assert.equal(calls,1);
+});
+
+test('chat follow-ups reuse only that conversation’s last profile after restart',async t=>{
+  const f=await fixture(t);
+  const first=await f.service.collectForChat({practice:'劳动',targetClients:'企业'},'alpha');
+  await f.service.collectForChat({practice:'婚姻',targetClients:'家庭'},'beta');
+  await f.service.dispose();
+  const reopened=await createContentWatch({stateDir:f.stateDir,client:f.client,deliver:async()=>assert.fail('no summary delivery'),clock:f.time});
+  await assert.rejects(Promise.resolve().then(()=>reopened.collectForChat({},'new')),error=>error.code==='PROFILE_REQUIRED');
+  await reopened.saveProfile({practice:'面板方向',targetClients:'面板客户'});
+  const reply=await reopened.collectForChat({},'alpha');assert.equal(reply.reused,true);assert.deepEqual(reply.profile,first.profile);
+  const other=await reopened.collectForChat({},'beta');assert.equal(other.reused,true);assert.equal(other.profile.practice,'婚姻');
+  const changed=await reopened.collectForChat({targetClients:'新客户'},'alpha');assert.equal(changed.profile.practice,'劳动');
+  assert.deepEqual(reopened.status().profile,{practice:'面板方向',targetClients:'面板客户',platform:'xiaohongshu'});
+});
+
+test('legacy undelivered sources from a different known provider cannot satisfy a new manual search',async t=>{
+  const f=await fixture(t,{deliver:async()=>{throw Error('before submission');}});await f.service.saveProfile(profile);await f.service.run();
+  const file=join(f.stateDir,'state.json'),state=JSON.parse(await readFile(file)),archive=join(f.stateDir,'reports',state.lastReport.id+'.json');
+  const raw=JSON.parse(await readFile(archive));delete raw.provider;raw.warnings=['本期为近期搜索结果的精选样本，不代表全平台完整榜单。'];await writeFile(archive,JSON.stringify(raw));
+  delete state.cacheEntries;delete state.lastReport.provider;await writeFile(file,JSON.stringify(state));
+  const reopened=await createContentWatch({stateDir:f.stateDir,provider:()=>'justone',client:f.client,deliver:async()=>({content:'新采集'}),clock:f.time});
+  await reopened.run({retryReportId:state.lastReport.id});assert.equal(reopened.status().status,'error');assert.equal(f.counts().collects,1);
+  await reopened.run();assert.equal(f.counts().collects,2);assert.notEqual(reopened.status().lastReport.id,state.lastReport.id);
+});
+
+test('platform-specific archives coexist with original Xiaohongshu cache keys and chat remembers both after restart',async t=>{
+  const calls=[],client={checkLogin:async()=>({loggedIn:true}),collect:async p=>{calls.push(p.platform);return {items:[{...item,id:'same-note-id',title:p.platform+'样本'}]};}};
+  const f=await fixture(t,{client});await f.service.saveProfile({...profile,platform:'xiaohongshu'});await f.service.run();
+  const path=join(f.stateDir,'state.json'),old=JSON.parse(await readFile(path));delete old.profile.platform;delete old.lastReport.profile.platform;
+  const oldKey=createHash('sha256').update(JSON.stringify(['justone',profile.practice,profile.targetClients])).digest('hex');assert.deepEqual(Object.keys(old.cacheEntries),[oldKey]);
+  const archive=join(f.stateDir,'reports',old.lastReport.id+'.json'),raw=JSON.parse(await readFile(archive));delete raw.profile.platform;
+  await writeFile(archive,JSON.stringify(raw));await writeFile(path,JSON.stringify(old));await f.service.dispose();
+  const open=()=>createContentWatch({stateDir:f.stateDir,client,clock:f.time,deliver:async()=>assert.fail('chat should not enqueue')});
+  let core=await open();const pair=await core.collectForChat({platforms:['xiaohongshu','douyin']},'s');
+  assert.deepEqual(calls,['xiaohongshu','douyin']);assert.deepEqual(pair.results.map(r=>[r.platform,r.ok,r.reused]),[['xiaohongshu',true,true],['douyin',true,false]]);
+  assert.match(pair.results[1].content,/抖音/);assert.match(pair.results[1].items[0].title,/douyin/);
+  await core.dispose();core=await open();const both=await core.collectForChat({},'s');assert.ok(both.results.every(r=>r.reused));
+  await core.collectForChat({platform:'douyin'},'s');assert.equal((await core.collectForChat({},'s')).profile.platform,'douyin');
+  await core.collectForChat({platform:'xiaohongshu'},'s');assert.equal((await core.collectForChat({},'s')).profile.platform,'xiaohongshu');
+  const switched=await core.saveProfile({...profile,platform:'douyin'});assert.equal(switched.profile.platform,'douyin');
+  await core.run();assert.match(core.status().lastReport.title,/抖音/);assert.deepEqual(calls,['xiaohongshu','douyin']);
+});
+
+test('Douyin rejects local QR without contacting Xiaohongshu and reports a platform-specific partial failure',async t=>{
+  let provider='local-xhs',checks=0;const client={checkLogin:async()=>{checks++;return {loggedIn:true};},collect:async p=>{
+    if(p.platform==='douyin')throw Object.assign(Error('secret 301'),{code:'COLLECTION_FAILED'});
+    return {items:[]};
+  }};
+  const f=await fixture(t,{provider:()=>provider,client});await f.service.saveProfile(profile);
+  await assert.rejects(f.service.collectForChat({platform:'douyin'}),e=>e.safeMessage.includes('抖音')&&e.safeMessage.includes('JustOneAPI'));
+  assert.equal(checks,0);
+  provider='justone';const outcome=await f.service.collectForChat({platforms:['xiaohongshu','douyin']},'a');
+  assert.deepEqual(outcome.results.map(r=>r.ok),[true,false]);assert.match(outcome.results[0].content,/小红书/);
+  assert.equal(f.service.status().status,'ready');assert.doesNotMatch(f.service.status().message,/抖音/);
+  assert.match(outcome.results[1].error,/抖音.*301/);assert.doesNotMatch(outcome.results[1].error,/secret|小红书/);
+  await assert.rejects(f.service.collectForChat({platform:'weibo'}),e=>e.code==='INVALID_PLATFORM');
 });

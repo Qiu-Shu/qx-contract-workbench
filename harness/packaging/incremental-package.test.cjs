@@ -4,6 +4,27 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 
+test('an upgrade base can already carry the pinned destination Node',async t=>{
+  const {customizeInstaller}=require('./installer-customize.cjs');
+  const {packageDir}=require('./toolchain.cjs');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'qx-newer-node-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const oldest='a'.repeat(64),current='b'.repeat(64),marker='c'.repeat(64);
+  async function fixture(version,node){
+    const planFile=path.join(root,version+'.json');
+    await fs.writeFile(planFile,JSON.stringify({fromVersion:version,toVersion:'0.2.23',
+      baseMarker:{sha256:oldest},targetMarker:{sha256:marker},bootstrapNode:{oldSha256:node,newSha256:current}}));
+    return {planFile,patchFile:path.join(root,version+'.hdiff'),hpatchz:path.join(root,'hpatchz.exe')};
+  }
+  const options={output:root,templates:path.join(packageDir('app-builder-lib'),'templates/nsis'),
+    incremental:await fixture('0.2.14',oldest),additionalIncrementals:[await fixture('0.2.22',current)],
+    sevenZip:path.join(root,'7za.exe'),sevenZipLicense:path.join(root,'LICENSE.txt')};
+  const include=await fs.readFile(await customizeInstaller(options),'utf8');
+  assert.ok(include.includes('StrCpy $qxPatchFrom "0.2.22"'));
+  options.additionalIncrementals=[await fixture('0.2.22','d'.repeat(64))];
+  await assert.rejects(customizeInstaller(options),/Incompatible upgrade baseline/);
+});
+
 test('a change after baseline verification cannot enter the differential payload',async t=>{
   const {inventory,prepareIncrementalPackage}=require('./incremental-package.cjs');
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'qx-verified-delta-'));
@@ -43,4 +64,34 @@ test('builds a changes-only directory patch and leaves both release trees untouc
   await assert.rejects(fs.access(path.join(output,'old-changes','不变.txt')));
   await assert.rejects(fs.access(path.join(output,'new-changes','不变.txt')));
   assert.ok((await fs.stat(result.patchFile)).size>0);
+});
+test('a known deployed program upgrades by hash and recovers its exact original bytes',async t=>{
+  const crypto=require('node:crypto');
+  const {prepareIncrementalPackage,inventory}=require('./incremental-package.cjs');
+  const {applyUpdate,recoverUpdate,finalizeUpdate}=require('./incremental-install.cjs');
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'qx-field-update-')));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const original=path.join(root,'original'),updated=path.join(root,'updated'),app=path.join(root,'installed');
+  for(const [dir,version] of [[original,'022'],[updated,'024']]){
+    await fs.mkdir(path.join(dir,'resources'),{recursive:true});
+    await fs.writeFile(path.join(dir,'QunxingWorkbench.exe'),'test app');
+    await fs.writeFile(path.join(dir,'resources/app.asar'),version);
+    await fs.writeFile(path.join(dir,'program.js'),version);
+  }
+  const historical=Buffer.from('previously deployed program');
+  const verifiedOld=await inventory(original);
+  verifiedOld.set('program.js',{sha256:crypto.createHash('sha256').update(historical).digest('hex'),size:historical.length,omitPatchInput:true});
+  const delta=await prepareIncrementalPackage({oldDir:original,newDir:updated,fromVersion:'0.2.22',toVersion:'0.2.24',verifiedOld,
+    output:path.join(root,'delta'),toolsDir:await require('./hdiffpatch-tools.cjs').ensureHdiffTools()});
+  await fs.cp(original,app,{recursive:true});
+  const args={...delta,installDir:app};
+  await assert.rejects(applyUpdate(args),{code:'UPDATE_BASE_MISMATCH'});
+  await fs.writeFile(path.join(app,'program.js'),historical);
+  await applyUpdate(args);
+  assert.equal(await fs.readFile(path.join(app,'program.js'),'utf8'),'024');
+  recoverUpdate({installDir:app});
+  assert.deepEqual(await fs.readFile(path.join(app,'program.js')),historical);
+  await applyUpdate(args);
+  finalizeUpdate({installDir:app});
+  assert.equal(await fs.readFile(path.join(app,'resources/app.asar'),'utf8'),'024');
 });

@@ -1,8 +1,8 @@
 diff --git a/lib/client.js b/lib/client.js
-index 12c1de14..5bca6815 100644
+index 12c1de14..ff131b97 100644
 --- a/lib/client.js
 +++ b/lib/client.js
-@@ -76,6 +76,184 @@ window.__ModuleLoader__.load({
+@@ -76,6 +76,189 @@ window.__ModuleLoader__.load({
  		//#endregion
  		//#region lib/types/client/tool/models/tool-call-model.js
  		/** Locale key per generic row variant. */
@@ -20,6 +20,7 @@ index 12c1de14..5bca6815 100644
 +		  "knowledge_recall": "检索工作知识摘要",
 +		  "knowledge_read": "读取工作知识片段",
 +		  "media_context": "读取新媒体创作进度",
++		  "content_watch_search": "查找拓客选题",
 +		  "media_save": "保存新媒体创作内容",
 +		  "media_review": "记录新媒体内容确认",
 +		  "media_export": "导出新媒体内容包",
@@ -73,6 +74,10 @@ index 12c1de14..5bca6815 100644
 +		  "mcp__qx_knowledge__search_knowledge": "检索知识库",
 +		  "mcp__qx_knowledge__read_knowledge": "读取知识库原文",
 +		  "mcp__qx_knowledge__read_knowledge_citation": "读取知识库引用片段",
++		  "mcp__qx_knowledge__search_law": "检索本地法规",
++		  "mcp__qx_knowledge__read_law": "核对法规原文",
++		  "mcp__qx_knowledge__search_precedent": "检索公开案例",
++		  "mcp__qx_knowledge__read_precedent": "读取案例原文",
 +		  "mcp__qx_case_memory__case_memory_status": "查看案件记忆状态",
 +		  "mcp__qx_case_memory__list_case_memories": "查看案件记忆列表",
 +		  "mcp__qx_case_memory__recall_case_memory": "检索案件记忆",
@@ -187,7 +192,7 @@ index 12c1de14..5bca6815 100644
  		const VARIANT_TITLE_KEYS = {
  			search: "tool.title.search",
  			read: "tool.title.read",
-@@ -316,7 +494,7 @@ window.__ModuleLoader__.load({
+@@ -316,7 +499,7 @@ window.__ModuleLoader__.load({
  			const filePath = argumentPath === void 0 ? void 0 : recordedPath ?? (canUseArgumentPath ? argumentPath : void 0);
  			const state = !done ? block.phase === "preparing" ? "preparing" : "running" : block.error?.code === "interrupted" ? "stopped" : block.isError ? "error" : "ok";
  			const base = primary.summary !== "" || argsRaw === null ? primary.summary : argsRaw === "" ? block.callId : abbreviateHomePath(relativizeToCwd(deriveSummary(variant, argsRaw), cwd), home);
@@ -196,7 +201,7 @@ index 12c1de14..5bca6815 100644
  			const output = done ? resultText(block) || null : null;
  			const errorSummary = state === "error" && output !== null ? firstLine(output) : null;
  			return {
-@@ -1880,7 +2058,7 @@ window.__ModuleLoader__.load({
+@@ -1880,7 +2063,7 @@ window.__ModuleLoader__.load({
  				variant: model.variant,
  				toolName,
  				icon: VARIANT_ICONS[model.variant],

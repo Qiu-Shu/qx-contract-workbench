@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(profile,'cordis.patch.yml'),JSON.stringify([
   {id:'agent-preset-registry',config:{default:'qunxing'}},
   {id:'attachment-local',config:{dshHome:path.join(workspace,'inbox/.harness')}},
   {id:'session-title-llm',disabled:true},{id:'session-telemetry-otel',disabled:true},
-  {insert:[{id:'qx-desktop-session',name:'@qunxing/desktop-session'},
+  {insert:[{id:'qx-desktop-session',name:'@qunxing/desktop-session',config:{workspace}},
     {id:'qx-feishu',name:path.join(packaged?app:root,'plugins/feishu/index.js').replace(/\\/g,'/'),config:{workspace,stateDir:path.join(data,'feishu'),autoConnect:false}},
     {id:'qx-content-watch',name:path.join(packaged?app:root,'plugins/content-watch/index.mjs').replace(/\\/g,'/'),config:{workspace,stateDir:path.join(data,'content-watch')}},
     {id:'preset-qunxing',name:'@deepseek-ai/dsh-agent-preset',config:{id:'qunxing',order:0,plugins:agentPlugins}}]}

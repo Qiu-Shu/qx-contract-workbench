@@ -10,13 +10,21 @@ import sqlite3
 from functools import wraps
 from typing import Literal
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from store import MaterialStore, MaterialNotRegistered
 
 DEFAULT_WORKSPACE=Path(__file__).resolve().parents[1]/'workspace'
 WordRevisionMode = Literal['original', 'accepted_view']
-mcp=MCPServer('qx_materials',instructions='材料只在工作区内处理。先列文件/导入，解析后分批读取或搜索，不一次塞入全文。PDF按next_page继续解析。生成的Word是待核草稿。',log_level='WARNING')
+mcp=MCPServer('qx_materials',instructions=(
+    '律师要代拟、提交或准备可编辑工作稿，即使没说文种名，先调用 list_document_templates(task=办事目标)。'
+    '用返回的 current_case_id 调 get_case、read_case_material 读本案原件，按角色、程序阶段和请求自动选型，再传 template_id 查看字段。'
+    '材料能确定的事实直接采用。只在文种有实质歧义、关键事实缺失或矛盾时问能区分的事实，回答后续办。'
+    '信息足够就调用 generate_document_from_template(defer_formalities=true)，落款可待补。'
+    '仅要求出稿时，取得成功回执即交付该 Word：按回执的完整 relative_path 链接成品，必要时 present。'
+    '定稿前复核事项是留给承办律师的提示，单独的法条检索或研究只在任务确有需要时办理。'
+    '纯咨询、审查或修订原稿照相应工具处理。材料仅在当前工作区与案件范围内分批读，PDF 按 next_page 续读。'
+),log_level='WARNING')
 store=None
 
 
@@ -127,18 +135,42 @@ def write_contract_opinion(filename:str,title:str,sections:list[dict],subtitle:s
 
 @mcp.tool()
 @friendly_errors
-def list_document_templates()->dict:
-    """列出诉状和证据目录模板、template_id及填写字段。根据业务需要选择，不强制用户先填表。"""
+def list_document_templates(kind:str='',template_id:str='',query:str='',task:str='')->dict:
+    """办案出稿时传 task（律师要办的事），读内置文种目录，对照本案材料自动选型。再传 template_id 获取用途、字段、可留待定稿的 deferrable_fields 和原样板含占位符的 field_layout。依照这份实际段落布局填值，避免重复称谓、机构及固定正文。query 用于按名称检索；kind 可选 practice、contract、complaint、evidence。"""
     from docx_delivery import list_templates
-    return list_templates()
+    return list_templates(kind,template_id,query,task)
 
 
 @mcp.tool()
 @friendly_errors
-def generate_document_from_template(template_id:str,filename:str,data:dict,author:str='')->dict:
-    """根据模板生成独立Word。诉状data: parties/claims/facts字符串列表、court/signature/date；证据目录data: evidence[{name,content,purpose,page_range,source}]、title/submitter/date。未知事实写待补，不编造证据页码。"""
+def generate_document_from_template(template_id:str,filename:str,data:dict,author:str='',defer_formalities:bool=False,*,ctx:Context=None)->dict:
+    """按已选内置文种和本案事实生成独立 Word。data 用详情的 input_fields，自动起草传 defer_formalities=true，可省略 deferrable_fields 中待签章的项目。金额、当事人、请求等关键事实缺失或矛盾时先追问。repeat_table 支持 document_fields 及明细列表，每行键名取 columns。诉状用 parties/claims/facts、court/signature/date；证据目录用 evidence[{name,content,purpose,page_range,source}]、title/submitter/date。"""
     from docx_delivery import generate_template_document
-    return generate_template_document(store,template_id,filename,data,author)
+    meta = ctx.request_context.meta if ctx is not None else None
+    case_id = (meta or {}).get('qxProject')
+    if case_id is None:
+        return generate_template_document(store,template_id,filename,data,author,defer_formalities)
+
+    from business_store import CaseStore
+    from verified_delivery import attach_delivery
+    cases = CaseStore(store)
+    with cases.db() as db:
+        cases._case(db, case_id)
+    draft_origin_date=(meta or {}).get('qxDraftOriginDate')
+    result = generate_template_document(store,template_id,filename,data,author,defer_formalities,case_id=case_id,
+                                        draft_origin_date=draft_origin_date,field_record=(meta or {}).get('qxFieldRecord'))
+    summary = f"已在本案生成 Word 草稿《{Path(result['path']).name}》。"
+    if draft_origin_date:
+        summary += f" 案卷载明经办底稿日期为{draft_origin_date}，已记入 Word 文件属性。"
+    if result.get('warnings'):
+        summary += ' ' + ' '.join(result['warnings'])
+    content = (f"{summary}\n文件：{result['relative_path']}\n文件 SHA-256：{result['sha256']}"
+               f"\n底稿：{template_id}\n底稿 SHA-256：{result['template_source']['sha256']}")
+    note = cases.add_note(case_id,'internal_note',content,source='内置样板出稿')
+    link_label = Path(result['path']).name.replace('[',r'\[').replace(']',r'\]')
+    link_target = result['relative_path'].replace('%','%25').replace('#','%23')
+    return attach_delivery(cases,case_id,{**result,'id':note['id'],'case_id':case_id,'user_summary':summary,
+                                         'file_link':f"[{link_label}](<{link_target}>)"})
 
 
 @mcp.tool()

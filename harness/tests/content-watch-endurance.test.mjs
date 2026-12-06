@@ -7,7 +7,7 @@ import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import net from 'node:net';
-import {createContentWatch,INTERVAL_MS} from '../plugins/content-watch/core.mjs';
+import {createContentWatch,CACHE_TTL_MS} from '../plugins/content-watch/core.mjs';
 import {createFixture,profile} from './content-watch-endurance/fixture.mjs';
 import {elapsed,observation} from './content-watch-endurance/timing.mjs';
 
@@ -46,34 +46,33 @@ async function fixture(t){
   return {directory,transport,open,now:clock,setTime(value){at=value;}};
 }
 
-test('durable restart and ten missed cycles produce one current occurrence with persistent deduplication',async t=>{
-  const f=await fixture(t),first=await f.open();await first.saveProfile(profile);await first.tick();
-  assert.equal(INTERVAL_MS,259200000);const saved=first.status(),bytes=await readFile(saved.lastReport.path);
-  assert.equal(saved.nextRunAt,Date.parse('2026-11-16T00:00:00Z'));await first.dispose();
+test('restart keeps the full seven-day reuse period and never catches up without a request',async t=>{
+  const f=await fixture(t),first=await f.open();await first.saveProfile(profile);await first.run();
+  assert.equal(CACHE_TTL_MS,7*24*3600000);const saved=first.status(),bytes=await readFile(saved.lastReport.path);
+  assert.equal(saved.nextRunAt,null);await first.dispose();
   const reopened=await f.open();assert.equal(reopened.status().lastReport.id,saved.lastReport.id);
-  f.setTime(saved.nextRunAt-1);await reopened.tick();assert.deepEqual(f.transport.counts(),{searches:4,details:1,summaries:1});
-  f.transport.setGeneration(2);f.setTime(saved.nextRunAt+10*INTERVAL_MS);
-  await Promise.all([reopened.tick(),reopened.tick()]);await reopened.tick();
+  f.setTime(saved.cache.expiresAt-1);await reopened.run();assert.deepEqual(f.transport.counts(),{searches:4,details:1,summaries:1});
+  f.transport.setGeneration(2);f.setTime(saved.cache.expiresAt+10*CACHE_TTL_MS);await reopened.tick();
+  assert.deepEqual(f.transport.counts(),{searches:4,details:1,summaries:1});
+  await Promise.all([reopened.run(),reopened.run()]);await reopened.tick();
   assert.deepEqual(f.transport.counts(),{searches:8,details:2,summaries:2});
   assert.deepEqual(reopened.status().lastReport.items.map(item=>item.id),['endurance-note-2']);
-  assert.equal(reopened.status().nextRunAt,f.now()+259200000);
   await reopened.dispose();const third=await f.open();await third.run();
-  assert.deepEqual(f.transport.counts(),{searches:12,details:2,summaries:2});
+  assert.deepEqual(f.transport.counts(),{searches:8,details:2,summaries:2});
   assert.deepEqual(await readFile(saved.lastReport.path),bytes);f.transport.assertHealthy();
 });
 
-test('transport interruption blocks repeated scheduled attempts across restart and explicit recovery preserves old report',async t=>{
-  const f=await fixture(t),service=await f.open();await service.saveProfile(profile);await service.tick();
-  const old=service.status(),bytes=await readFile(old.lastReport.path);f.setTime(old.nextRunAt);f.transport.setGeneration(2);f.transport.setOutage(true);
-  await service.tick();assert.equal(service.status().status,'provider_unavailable');const failedCount=f.transport.requests.length;
+test('expired collection failure is explicit across restart and a manual retry preserves archived reports',async t=>{
+  const f=await fixture(t),service=await f.open();await service.saveProfile(profile);await service.run();
+  const old=service.status(),bytes=await readFile(old.lastReport.path);f.setTime(old.cache.expiresAt);f.transport.setGeneration(2);f.transport.setOutage(true);
+  await service.run();assert.equal(service.status().status,'provider_unavailable');const failedCount=f.transport.requests.length;
   await service.tick();await service.dispose();const reopened=await f.open();await reopened.tick();
   assert.equal(f.transport.requests.length,failedCount);assert.equal(reopened.status().lastReport.id,old.lastReport.id);
-  f.transport.setOutage(false);await reopened.resume();await reopened.tick();
+  f.transport.setOutage(false);await reopened.run();
   assert.equal(reopened.status().status,'ready');assert.equal(f.transport.receipts.length,2);
   assert.deepEqual(reopened.status().lastReport.items.map(item=>item.id),['endurance-note-2']);assert.deepEqual(await readFile(old.lastReport.path),bytes);
   f.transport.assertHealthy();
 });
-
 for(const phase of ['submitted','unsubmitted'])test('actual process termination at '+phase+' boundary recovers without duplicate submission',async t=>{
   const stateDir=await mkdtemp(join(tmpdir(),'qx-content-crash-'));
   const worker=fileURLToPath(new URL('./content-watch-endurance/crash-worker.mjs',import.meta.url));
@@ -89,8 +88,8 @@ for(const phase of ['submitted','unsubmitted'])test('actual process termination 
   const service=await createContentWatch({stateDir,client:{checkLogin:async()=>({loggedIn:true}),collect:async()=>{collections++;return {items:[{id:'crash-note',title:'合成中断样本'}]};}},deliver:async report=>{deliveries++;await report.onSubmitting({messageId:'recovered'});return {content:'合成恢复摘要'};}});
   t.after(()=>service.dispose());assert.equal(service.status().enabled,false);assert.equal(service.status().status,'error');
   const report=service.status().lastReport;assert.equal(report.submitted,phase==='submitted');await service.tick();assert.equal(collections,0);assert.equal(deliveries,0);
-  await service.resume();await service.tick();
+  await service.run();
   assert.equal(service.status().lastReport.id,report.id);
-  assert.equal(deliveries,phase==='submitted'?0:1);assert.equal(collections,phase==='submitted'?1:0);
+  assert.equal(deliveries,phase==='submitted'?0:1);assert.equal(collections,0);
   if(phase==='submitted')assert.equal((await readFile(join(stateDir,'accepted.jsonl'),'utf8')).trim().split('\n').length,1);
 });

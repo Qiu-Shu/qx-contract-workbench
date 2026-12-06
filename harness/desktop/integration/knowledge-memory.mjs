@@ -1,12 +1,25 @@
 import {fail,id,text} from './knowledge-store.mjs';
 export const isCaseId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
-export function unpackKnowledgeResult(value){
+export function unpackKnowledgeResult(value,{includeToolError=false}={}){
   for(let n=0;n<6;n++){
-    if(!value||typeof value!=='object'||value.isError||value.error)return;
+    if(!value||typeof value!=='object'||value.isError)return;
+    if(value.error)return includeToolError&&typeof value.error==='string'&&Object.keys(value).length===1?{error:value.error}:undefined;
     if(Object.hasOwn(value,'value')){value=value.value;continue;}
     if(value.structuredContent){value=value.structuredContent;continue;}
-    if(!Array.isArray(value.content))return value;
-    try{value=JSON.parse(value.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'));}catch{return;}
+    // Earlier MCP projections serialized the content blocks themselves. Ordinary recall rows are data.
+    const blocks=Array.isArray(value)&&value.some(b=>b?.type==='text'&&typeof b.text==='string')?value:value.content;
+    if(!Array.isArray(blocks)){
+      if(value.state==='read'&&value.receipt?.kind==='law'){
+        if(value.quality_path==='receipt.quality'&&!Object.hasOwn(value,'quality'))value={...value,quality:value.receipt.quality};
+        if(value.coverage_path==='receipt.coverage'&&!Object.hasOwn(value,'coverage')){
+          value={...value,coverage:value.receipt.coverage};
+          if(!Object.hasOwn(value,'title'))value.title=value.receipt.native_ref?.title;
+        }
+      }
+      return value;
+    }
+    if(!blocks.length||!blocks.every(b=>b?.type==='text'&&typeof b.text==='string'))return;
+    try{value=JSON.parse(blocks.map(b=>b.text).join('\n'));}catch{return;}
   }
 }
 // Case storage owns its records, revision checks and synchronization. No paths or database access cross this interface.

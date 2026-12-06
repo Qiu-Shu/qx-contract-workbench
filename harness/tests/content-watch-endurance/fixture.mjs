@@ -4,7 +4,7 @@ import {appendFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createJustOneClient} from '../../plugins/content-watch/justone.mjs';
 
-export const profile={practice:'合成劳动争议',targetClients:'合成企业负责人',enabled:true};
+export const profile={practice:'合成劳动争议',targetClients:'合成企业负责人',enabled:false};
 export async function createFixture(directory,{clock=Date.now}={}){
   const requests=[],receipts=[];let generation=1,outage=false,fixtureError=null;
   const ledger=join(directory,'summary-receipts.jsonl');
@@ -22,13 +22,13 @@ export async function createFixture(directory,{clock=Date.now}={}){
         res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({content:receipt.content}));return;
       }
       assert.equal(req.method,'GET');assert.equal(url.searchParams.get('token'),'endurance-synthetic-only');
-      const kind=url.pathname.endsWith('search-note/v4')?'search':'detail';
+      const kind=url.pathname.endsWith('search-note/v2')?'search':'detail';
       requests.push({kind,at:new Date().toISOString(),generation,outage});
       if(outage){req.socket.destroy();return;}
       let data;
       if(kind==='search'){
-        assert.equal(url.pathname,'/api/xiaohongshu/search-note/v4');assert.equal(url.searchParams.get('timeFilter'),'ONE_WEEK');
-        data={notes:Array.from({length:generation},(_,index)=>note('endurance-note-'+(index+1)))};
+        assert.equal(url.pathname,'/api/xiaohongshu/search-note/v2');assert.equal(url.searchParams.get('noteTime'),'ONE_WEEK');
+        data={items:Array.from({length:generation},(_,index)=>({model_type:'note',note:note('endurance-note-'+(index+1))}))};
       }else{assert.equal(url.pathname,'/api/xiaohongshu/get-note-detail/v1');data=[{model_type:'note',note_list:[note(url.searchParams.get('noteId'))]}];}
       res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({code:0,data}));
     }catch(error){fixtureError=error.message;res.writeHead(500);res.end('synthetic fixture rejected request');}

@@ -29,13 +29,25 @@ def _checked_original(root, record_id, version_id, fragment_id):
     original = (service.read_fragment(root, fragment_id) if fragment_id else
                 service.read_original(root, record_id, version_id))
     record, source = original.record, original.source
+    if source.kind == 'law_json':
+        from ...library.json_laws import checked_json_original
+        return checked_json_original(root, original, record_id, version_id, fragment_id)
     source_identity = digest(canonical(['qx-library-source-v1', source.batch_id, source.kind, source.sha256]).encode())
     record_identity = digest(canonical(['qx-library-v1', source.batch_id, source.sha256, record.ordinal]).encode())
+    expected_version = record.body_sha256 or record.raw_sha256
+    if source.kind == 'precedent_json':
+        from ...library.precedents import _version, search_names
+        expected_version = _version(record.fields, source.sha256)
+        if source.batch_id != 'law-dataset-' + record.fields['commit']:
+            raise ValueError('LIBRARY_SOURCE_UNAVAILABLE')
     if (record.record_id != record_id or record.version_id != version_id or
             record.source_id != source.source_id or source.source_id != source_identity or
             record.record_id != record_identity or record.kind != source.kind or
             source.asset_key != source.sha256 + '/original' or
-            record.version_id != (record.body_sha256 or record.raw_sha256)):
+            record.version_id != expected_version):
+        raise ValueError('LIBRARY_SOURCE_UNAVAILABLE')
+    if source.kind in ('law_markdown','precedent_json') and (record.byte_start != 0 or record.byte_end != source.size or
+                                          record.raw_sha256 != source.sha256):
         raise ValueError('LIBRARY_SOURCE_UNAVAILABLE')
     fragments = split_law(record, original.text) if record.kind == 'law_markdown' else ()
     if fragment_id is not None:
@@ -44,7 +56,10 @@ def _checked_original(root, record_id, version_id, fragment_id):
         expected = next((item for item in fragments if item.fragment_id == fragment_id), None)
         if expected is None or expected != original.fragment:
             raise ValueError('LIBRARY_SOURCE_UNAVAILABLE')
-    if record.kind == 'case_csv':
+    if record.kind == 'precedent_json':
+        fields = record.fields
+        titles = [fields['title'], *search_names(fields)]
+    elif record.kind == 'case_csv':
         fields = clean_case(original.raw_fields)['fields']
         titles = [fields.get('title') or fields.get('case_no') or '未命名资料']
     else:
@@ -62,6 +77,8 @@ def _matches(query, original, fragment, hit, fields, titles):
     for name in ('case_no', 'court', 'cause', 'province', 'document_type'):
         requested = getattr(query, name)
         value = fields.get('region_candidate') if name == 'province' and original.record.kind == 'law_markdown' else fields.get(name)
+        if name == 'case_no':
+            value = normalize_case(value)
         if requested is not None and value != (normalize_case(requested) if name == 'case_no' else requested):
             return False
     decision = fields.get('decision_date')
@@ -98,8 +115,14 @@ def _citation(original, generation, fragment, fields, start, end,
     if match_field == 'body' and not lower <= match_start < match_end <= upper:
         raise ValueError('LIBRARY_CITATION_MISMATCH')
     quote = text[start:end]
+    if record.fields.get('json_structure'):
+        from ...library.json_laws import _owner
+        import json
+        title = _owner(json.loads(record.fields['json_structure']).get('owners', ()), start)
+        if title:
+            fields = dict(fields,title=title)
     names = (('case_no', 'court', 'cause', 'province', 'decision_date', 'publication_date', 'filing_date')
-             if record.kind == 'case_csv' else ('filename_date_candidate', 'region_candidate', 'legal_status'))
+             if record.kind in ('case_csv','precedent_json') else ('filename_date_candidate', 'region_candidate', 'legal_status'))
     value = {
         'generation_id': generation, 'record_id': record.record_id, 'version_id': record.version_id,
         'source_id': source.source_id, 'registered_source_sha256': source.sha256,

@@ -118,6 +118,52 @@ def test_named_entity_tokens_are_reused_in_later_files_without_repeating_the_dec
     assert set(re.findall(r'【[^】]+】', first)) == set(re.findall(r'【[^】]+】', second))
 
 
+def test_empty_contract_fields_preserve_lines_and_following_labels(tmp_path):
+    text = ('住所/实际经营地址：                             \n联系人及联系方式：        \n'
+            '送达地址：________\n地址：＿＿＿＿。\n产品名称：————。\n'
+            '地址：____\t联系人及联系方式：____\n'
+            '产品名称：\n住所/实际经营地址：\n送达地址\n：\n\n  虚构松泉里12栋。\n联系人：\n  李明。\n'
+            '地址：虚构松泉里。电话：13800138000。')
+    for mode in ('standard', 'deep'):
+        _, safe = upload(tmp_path, text, privacy_mode=mode)
+        assert re.sub(r'【脱敏-[^】]+】', '*', safe) == text.replace(
+            '虚构松泉里12栋', '*').replace('虚构松泉里', '*').replace('李明', '*').replace('13800138000', '*')
+
+
+def test_existing_case_keeps_old_tokens_but_stops_applying_empty_fields(tmp_path):
+    context = 'empty-contract'
+    upload(tmp_path, '电话13800138000', context_id=context)
+    mapping = tmp_path / 'vault/contexts' / hashlib.sha256(context.encode()).hexdigest() / 'mapping.sqlite'
+    old = [('____\t联系人及联系方式：____', '地址', '【old-cells】'),
+           ('联系人及联系方式：', '地址', '【old-label】'), ('____', '地址', '【old-line】')]
+    old.extend([('待填写', '姓名', '【old-prompt】'), ('虚构松泉里    送达地址：虚构晓风里', '地址', '【old-row】')])
+    with sqlite3.connect(mapping) as db:
+        db.executemany('INSERT INTO replacements VALUES(?,?,?)', old)
+    text = '____\t联系人及联系方式：____。'
+    _, safe = upload(tmp_path, text, context_id=context)
+    assert safe == text
+    with sqlite3.connect(mapping) as db:
+        assert db.execute("SELECT * FROM replacements WHERE token LIKE '【old-%' ORDER BY token").fetchall() == old
+    _, explicit = upload(tmp_path, text, context_id=context, custom_terms=['____'])
+    assert explicit == '【old-line】\t联系人及联系方式：【old-line】。'
+    _, current = upload(tmp_path, '待填写。虚构松泉里    送达地址：虚构晓风里。', context_id=context)
+    assert re.sub(r'【脱敏-[^】]+】', '*', current) == '待填写。*    送达地址：*。'
+
+
+def test_form_prompts_and_adjacent_columns_leave_labels_and_each_real_value_intact(tmp_path):
+    text = ('姓名：    联系人：李明。\n姓名：   \n工作单位：____。\n'
+            '姓名：请输入姓名。姓名：请填写真实姓名。姓名：未填写。\n姓名：\n以下无正文。\n'
+            '地址：请填写详细地址。联系人：\n向东。\n'
+            '联系地址：虚构松泉里12栋    送达地址：虚构晓风里8号。\n'
+            '联系地址：虚构松泉里12栋\t联系人及联系方式：平安 13800138000。')
+    expected = text
+    for word in ['李明', '向东', '虚构松泉里12栋', '虚构晓风里8号', '平安', '13800138000']:
+        expected = expected.replace(word, '*')
+    for mode in ('standard', 'deep'):
+        _, safe = upload(tmp_path, text, privacy_mode=mode)
+        assert re.sub(r'【脱敏-[^】]+】', '*', safe) == expected
+
+
 def test_explicit_current_custom_terms_can_still_redact_generic_words(tmp_path):
     _, safe = upload(tmp_path, '提供技术服务，合同期限30日。', custom_terms=['技术服务', '合同'])
     assert '技术服务' not in safe and '合同' not in safe and '30日' in safe

@@ -48,6 +48,20 @@ async function fixture(t,{status=ready,respond}={}){
   return {requests,timers,links,opened,panel,dispose,render:()=>panel.render(),get tree(){return tree;}};
 }
 
+test('the shared tools menu receives one panel and no separate footer entry',async()=>{
+  const registrations=[],stylesheet={remove(){this.removed=true;}},window={};
+  const document={createElement:()=>stylesheet,head:{append(){}}};
+  vm.runInNewContext(await readFile(new URL('./client.js',import.meta.url),'utf8'),{window,document});
+  const ctx={slots:{inject(){assert.fail('the shared menu already owns the launcher');}}};
+  const dispose=window.qxInstallContentWatch(ctx,hooks().React,panel=>registrations.push(panel));
+  assert.equal(registrations.length,1);
+  assert.equal(typeof registrations[0],'function');
+  dispose();dispose();
+  assert.equal(registrations.length,2);
+  assert.equal(registrations[1],null);
+  assert.equal(stylesheet.removed,true);
+});
+
 test('first setup requires both lawyer fields and saves one authorized request despite rapid double submit',async t=>{
   let release;
   const f=await fixture(t,{respond:async(url,options)=>options.method==='POST'?new Promise(resolve=>{release=()=>resolve(ready);}):{...ready,profile:null,enabled:false,status:'unconfigured',sessionId:null}});
@@ -59,8 +73,8 @@ test('first setup requires both lawyer fields and saves one authorized request d
   const event={preventDefault(){}};const first=form.props.onSubmit(event);form.props.onSubmit(event);
   const posts=f.requests.filter(r=>r.options.method==='POST');assert.equal(posts.length,1);
   assert.equal(posts[0].options.headers['x-qx-content-watch'],'1');
-  assert.deepEqual(JSON.parse(posts[0].options.body),{practice:'劳动用工',targetClients:'中小企业负责人',enabled:false});
-  assert.match(text(tree),/每 3 天/);assert.match(text(tree),/当前模型/);release();await first;await tick();
+  assert.deepEqual(JSON.parse(posts[0].options.body),{practice:'劳动用工',targetClients:'中小企业负责人',platform:'xiaohongshu'});
+  assert.match(text(tree),/七天/);assert.match(text(tree),/对话/);release();await first;await tick();
 });
 
 test('status polling preserves unsaved lawyer input and is disposed when the panel closes',async t=>{
@@ -100,16 +114,50 @@ test('reports are plain text and opening the dedicated session uses the resident
   await button(tree,'查看整理会话').props.onClick();assert.deepEqual(f.opened,['content-session']);
 });
 
-test('pause, resume and manual collection map to distinct actions and errors stay visible',async t=>{
-  let state=ready;
-  const f=await fixture(t,{respond:async(url,options)=>{
-    if(options.method==='POST')state={...state,enabled:JSON.parse(options.body).action==='resume',status:JSON.parse(options.body).action==='pause'?'paused':'ready'};
-    return state;
-  }});
-  await button(f.render(),'暂停整理').props.onClick();await tick();
-  await button(f.render(),'启用定时整理').props.onClick();await tick();
-  await button(f.render(),'立即整理').props.onClick();await tick();
-  assert.deepEqual(f.requests.filter(r=>r.options.method==='POST').map(r=>JSON.parse(r.options.body).action),['pause','resume','run']);
+test('a historical report stays labeled and a chat-only result has no dedicated session link',async t=>{
+  const f=await fixture(t,{status:{...apiReady,lastReportHistorical:true,lastReport:{id:'earlier',title:'上次劳动用工选题',submitted:false,items:[]}}});
+  const tree=f.render();
+  assert.ok(find(tree,node=>node.type==='h3'&&text(node)==='历史报告'));
+  assert.equal(button(tree,'查看整理会话')?.props.disabled??true,true);
+});
+
+test('the search platform is saved with the profile and a new selection cannot reuse another platform report',async t=>{
+  const status={...apiReady,profile:{...apiReady.profile,platform:'xiaohongshu'},cache:{collectedAt:Date.now(),expiresAt:Date.now()+86400000}};
+  const f=await fixture(t,{status});
+  let tree=f.render();
+  const platform=find(tree,node=>node.props['aria-label']==='搜索平台');
+  assert.equal(platform.props.value,'xiaohongshu');
+  platform.props.onChange({target:{value:'douyin'}});tree=f.render();
+  await [...f.timers.values()][0]();await tick();tree=f.render();
+  assert.equal(find(tree,node=>node.props['aria-label']==='搜索平台').props.value,'douyin');
+  assert.equal(button(tree,'立即整理').props.disabled,true);
+  await find(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  assert.equal(JSON.parse(f.requests.find(r=>r.url.endsWith('/profile')).options.body).platform,'douyin');
+});
+
+test('a Douyin profile with local RedNote login explains JustOneAPI setup before collection',async t=>{
+  const f=await fixture(t,{status:{...ready,profile:{...ready.profile,platform:'douyin'},login:{loggedIn:true}}});
+  const tree=f.render();assert.match(text(tree),/抖音搜索需要 JustOneAPI/);
+  assert.equal(button(tree,'立即整理').props.disabled,true);
+});
+
+test('legacy scheduling has no control and opening the panel does not start a search',async t=>{
+  const f=await fixture(t);
+  const tree=f.render();
+  assert.equal(button(tree,'启用定时整理'),undefined);assert.equal(button(tree,'暂停整理'),undefined);
+  assert.doesNotMatch(text(tree),/下次整理|每 3 天/);
+  assert.equal(f.requests.some(r=>r.options.method==='POST'),false);
+  await button(tree,'立即整理').props.onClick();await tick();
+  assert.deepEqual(f.requests.filter(r=>r.options.method==='POST').map(r=>JSON.parse(r.options.body).action),['run']);
+});
+
+test('a valid cache can be opened even when credentials need renewal',async t=>{
+  const now=Date.now();
+  const f=await fixture(t,{status:{...apiReady,status:'token_invalid',cache:{collectedAt:now,expiresAt:now+7*86400000,empty:true}}});
+  const tree=f.render(),reuse=button(tree,'使用已保存结果');
+  assert.ok(reuse);assert.equal(reuse.props.disabled,false);assert.match(text(tree),/可复用至/);
+  await reuse.props.onClick();await tick();
+  assert.deepEqual(JSON.parse(f.requests.at(-1).options.body),{action:'run'});
 });
 
 test('a failed user action remains visible after the next successful status poll',async t=>{
@@ -128,10 +176,10 @@ test('a stale poll failure cannot overwrite a newer successful action',async t=>
     return new Promise((_resolve,reject)=>{rejectPoll=reject;});
   }});
   const poll=[...f.timers.values()][0]();
-  await button(f.render(),'暂停整理').props.onClick();await tick();
+  await button(f.render(),'立即整理').props.onClick();await tick();
   rejectPoll(Error('旧请求已断开'));await poll;await tick();
   assert.doesNotMatch(text(f.render()),/旧请求已断开/);
-  assert.ok(button(f.render(),'启用定时整理'));
+  assert.ok(button(f.render(),'立即整理'));
 });
 
 test('new setup defaults to JustOneAPI without QR or local component actions',async t=>{
@@ -141,7 +189,7 @@ test('new setup defaults to JustOneAPI without QR or local component actions',as
   assert.equal(find(tree,node=>node.props['aria-label']==='JustOneAPI Token').props.type,'password');
   assert.equal(button(tree,'连接小红书'),undefined);assert.equal(button(tree,'准备小红书连接'),undefined);
   assert.equal(button(tree,'立即整理').props.disabled,true);
-  assert.match(text(tree),/按调用计费/);assert.match(text(tree),/72 小时/);assert.match(text(tree),/电脑开机/);
+  assert.match(text(tree),/按调用计费/);assert.match(text(tree),/七天/);assert.doesNotMatch(text(tree),/电脑开机/);
 });
 
 test('saving an API credential only saves connection and checks local presence, then clears the field',async t=>{
@@ -157,7 +205,7 @@ test('saving an API credential only saves connection and checks local presence, 
   assert.deepEqual(posts.map(r=>JSON.parse(r.options.body)),[{provider:'justone',token:'synthetic-test-token'},{action:'check-login'}]);
   assert.equal(find(tree,node=>node.props['aria-label']==='JustOneAPI Token').props.value,'');
   assert.match(text(tree),/首次整理时验证服务连接/);assert.doesNotMatch(text(tree),/小红书已连接|可以开始整理/);
-  assert.ok(button(tree,'启用定时整理'));assert.equal(button(tree,'立即整理').props.disabled,false);
+  assert.equal(button(tree,'启用定时整理'),undefined);assert.equal(button(tree,'立即整理').props.disabled,false);
 });
 
 test('a blank API token preserves the saved credential and polling preserves unsaved connection edits',async t=>{
@@ -181,6 +229,15 @@ test('API failures have provider-specific recovery and never ask for a QR scan',
     const f=await fixture(t,{status:{...apiReady,status}}),tree=f.render();
     assert.match(text(tree),message);assert.equal(button(tree,'重新扫码'),undefined);assert.equal(button(tree,'连接小红书'),undefined);
     if(status==='token_invalid')assert.equal(button(tree,'立即整理').props.disabled,true);
+  }
+});
+
+test('a stored API failure shows its cause once without claiming a network failure',async t=>{
+  for(const message of ['JustOneAPI 返回小红书采集失败（301）。','当前 Token 没有此接口权限，请检查 JustOneAPI 账户设置。','采集服务暂不可用，本轮已停止；已有报告保留，请稍后重试。']){
+    const f=await fixture(t,{status:{...apiReady,status:'provider_unavailable',message}});
+    const panel=text(f.render());
+    assert.equal(panel.split(message).length,2);
+    assert.doesNotMatch(panel,/暂时无法连接/);
   }
 });
 

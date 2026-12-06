@@ -19,6 +19,17 @@ from .anchors import make_anchor
 from .docx_styles import EffectiveStyles, StyleDependencyError, W14, text_fill_supported
 
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+
+
+def word_form_symbol(node):
+    """Render the visible mark only when both the legacy font and its glyph are known."""
+    if node.get(f'{{{W}}}font','').casefold()=='wingdings':
+        code = node.get(f'{{{W}}}char','').upper()
+        # Word accepts the legacy byte or its symbol-font private-use mapping.
+        if len(code) == 4 and code[:2] in ('00','F0'):
+            return {'6F':'□','A8':'□','FE':'☑','FC':'✓'}.get(code[2:])
+    return None
+
 R = 'http://schemas.openxmlformats.org/package/2006/relationships'
 CT = 'http://schemas.openxmlformats.org/package/2006/content-types'
 MAIN_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
@@ -363,7 +374,9 @@ def read_package(data, settings):
                     or name.startswith('/') or ':' in name or '..' in name.split('/')
                     or normalized in seen or stat.S_ISLNK(info.external_attr >> 16)
                     or info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
-                    or info.flag_bits & ~(0x800 | 0x8) or info.extract_version > 20
+                    # DEFLATE flag bits 1–2 describe compression speed, including Word's fast mode.
+                    or info.flag_bits & ~(0x808 | (0x6 if info.compress_type == zipfile.ZIP_DEFLATED else 0))
+                    or info.extract_version > 20
                     or 'vbaproject' in normalized or normalized.endswith('.docm')):
                 _unsupported()
             seen.add(normalized)
@@ -548,6 +561,10 @@ def parse_docx(data, version, settings):
                 unsupported.add(f'{part}:visibility:{path}:manual_required')
         if local in {'t', 'delText'}:
             return node.text or ''
+        if local == 'sym':
+            mark=word_form_symbol(node)
+            if mark is not None:
+                return mark
         if local == 'tab':
             return '\t'
         if local in {'br', 'cr'}:

@@ -184,6 +184,100 @@ test('updated Skill files migrate after an existing version marker and preserve 
  assert.equal(f.run().status,'already-applied');
 });
 
+test('both release manifests ship the scoped second pass for stock contract review and recognize earlier revisions',()=>{
+ const root=path.resolve(__dirname,'..');
+ const previous={
+  'SKILL.md':'ff394935537aeffc8aef3aa79f9e5b10288dba5ce807f5f12c4707aa3bdd4897',
+  'references/method.md':'08453b51f5d7b94b83853fab275e9e1a5df4d9e31247c8d316852017e36723d1'
+ };
+ const revision8={
+  'SKILL.md':'7717c121b558b3455a1a70bfee14a59b979dc815f4ba9da0cf300e1fc83a712c',
+  'references/method.md':'a80dd1253c186c2682d3a867733f7140616a13193369dcf64aa025adcaaa442d'
+ };
+ const revision9={
+  'SKILL.md':'3419c55356aafeb7004cc0f814d8762910987a7f672b31986a5378d66e6b8ec8',
+  'references/method.md':'c734c99f12d3f4b63915d9b8cdbdadae47b7a429bcd11158a41125bddb3c57c2'
+ };
+ for(const dir of ['config','packaging/payload-config']){
+  const spec=JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8'));
+  const allowed=Object.keys(previous).map(name=>'.dsh/skills/qx-contract-review/'+name);
+  assert.deepEqual(spec.fileRevisionChanges['8'],allowed);
+  assert.deepEqual(spec.fileRevisionChanges['9'],allowed);
+  assert.deepEqual(spec.fileRevisionChanges['10'],allowed);
+  assert.deepEqual(spec.fileRevisionChanges['11'],allowed);
+  assert.ok(spec.fileRevision>=11);
+  for(const [name,old] of Object.entries(previous)){
+   const relative='.dsh/skills/qx-contract-review/'+name,entry=spec.files.find(file=>file.path===relative);
+   const stock=fs.readFileSync(path.join(root,'workspace-seed',relative));
+   assert.deepEqual(stock,fs.readFileSync(path.join(root,'config/skills/qx-contract-review',name)));
+   assert.equal(entry.sha256,sha(stock));assert.notEqual(entry.sha256,old);assert.ok(entry.previousSha256.includes(old));
+   assert.ok(entry.previousSha256.includes(revision8[name]));
+   assert.ok(entry.previousSha256.includes(revision9[name]));
+   const guidance=stock.toString();
+   assert.match(guidance,/read_case_material\(contract_review=true\)[^。]*按页或片段读取/);
+   assert.match(guidance,/obligation_review\.candidates/);
+   assert.match(guidance,/第二遍分组复核/);
+   assert.match(guidance,/先用 `record_case_note[^。]*首稿/);
+   assert.match(guidance,/`read_case_note[^。]*首稿/);
+   assert.match(guidance,/逐组[^。]*read_case_material/);
+   assert.match(guidance,/整份合同查漏时[^。]*逐章逐条/);
+   assert.match(guidance,/由谁确认[^。]*确认后/);
+   assert.match(guidance,/未勾选[^。]*未填[^。]*确定义务/);
+   assert.match(guidance,/ground_case_extractions/);
+   assert.match(guidance,/无新增[^。]*不另存/);
+   assert.match(guidance,/已要求保存或追加并回读时，直接调用 `record_case_note`[^。]*`read_case_note`/);
+   assert.match(guidance,/写入失败[^。]*未保存/);
+   assert.match(guidance,/先注明首稿编号用 `record_case_note` 追加并交付/);
+   assert.match(guidance,/回读一次；仍无法定位，就将该项单列待核/);
+  }
+ }
+});
+
+for(const revision of [8,9,10,11]) test(`revision ${revision} updates only its listed stock files and preserves lawyer edits`,t=>{
+ for(const custom of [false,true]){
+  const f=fixture(t),unrelated=f.spec.files[0].path;
+  const paths=['.dsh/skills/qx-contract-review/SKILL.md','.dsh/skills/qx-contract-review/references/method.md'];
+  function writeAt(root,relative,bytes){const file=path.join(root,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes);}
+  const workspace=path.join(f.data,'workspace'),seed=path.join(f.payload,'workspace-seed');
+  f.spec.fileRevision=revision-1;
+  const priorText='v'+(revision-1)+' default', nextText='v'+revision+' default';
+  for(const relative of paths){
+   writeAt(workspace,relative,priorText);writeAt(seed,relative,priorText);
+   f.spec.files.push({path:relative,previousSha256:[sha('earlier default')],sha256:sha(priorText)});
+  }
+  fs.writeFileSync(f.manifest,JSON.stringify(f.spec));assert.equal(f.run().status,'applied');
+  // Restored known historical defaults and custom lawyer text have distinct meanings.
+  writeAt(workspace,unrelated,'old');
+  if(custom)writeAt(workspace,paths[1],'律师自定义\r\n保留原行尾');
+  for(const relative of paths){
+   const row=f.spec.files.find(e=>e.path===relative);row.previousSha256.push(row.sha256);row.sha256=sha(nextText);writeAt(seed,relative,nextText);
+  }
+  Object.assign(f.spec,{fileRevision:revision,fileRevisionChanges:{[revision]:paths}});
+  fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+  const result=f.run();
+  assert.deepEqual(result.changedFiles,custom?[paths[0]]:paths);
+  assert.deepEqual(result.preservedCustom,custom?[paths[1]]:[]);
+  assert.equal(fs.readFileSync(path.join(workspace,unrelated),'utf8'),'old');
+  for(const relative of result.changedFiles){
+   assert.equal(fs.readFileSync(path.join(workspace,relative),'utf8'),nextText);
+   assert.equal(fs.readFileSync(path.join(result.backupDirectory,relative.replaceAll('/','__')),'utf8'),priorText);
+  }
+  if(custom)assert.equal(fs.readFileSync(path.join(workspace,paths[1]),'utf8'),'律师自定义\r\n保留原行尾');
+  assert.equal(f.run().status,'already-applied');
+ }
+});
+
+test('without the prior marker the cumulative default migration still applies, and invalid delta paths fail before writes',t=>{
+ const f=fixture(t);Object.assign(f.spec,{fileRevision:8,fileRevisionChanges:{8:['../unknown']}});
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));assert.throws(f.run,/Invalid Skill quality revision paths/);
+ assert.equal(fs.readFileSync(f.file,'utf8'),'old');
+ const another='.dsh/skills/qx-contract-review/SKILL.md';
+ f.spec.files.push({path:another,previousSha256:[sha('earlier')],sha256:sha('current')});
+ f.spec.fileRevisionChanges[8]=[another];
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ assert.deepEqual(f.run().changedFiles,[f.spec.files[0].path]);
+});
+
 test('both manifests recognize the earlier contract method and match the shipped reference',()=>{
  const root=path.resolve(__dirname,'..');
  const relative='.dsh/skills/qx-contract-review/references/method.md';

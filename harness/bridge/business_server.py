@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from pathlib import Path
 import re
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from store import MaterialStore
 from business_store import CaseStore
 from hearing import HearingStore
@@ -56,9 +56,10 @@ def get_workflow(name: str) -> dict:
 
 @mcp.tool()
 @friendly_errors
-def list_cases(query: str = '', offset: int = 0, limit: int = 20) -> dict:
+def list_cases(query: str = '', offset: int = 0, limit: int = 20, *, ctx: Context = None) -> dict:
     """按题名查找案件。不要仅按最近时间猜案件归属，同名结果需结合当前会话或询问。"""
-    return cases.list(query, offset, limit)
+    meta = ctx.request_context.meta if ctx is not None else None
+    return cases.list(query, offset, limit, case_id=(meta or {}).get('qxProject'))
 
 
 @mcp.tool()
@@ -86,16 +87,17 @@ def link_case_materials(case_id: str, paths: list[str]) -> dict:
 @friendly_errors
 def record_case_note(case_id: str, kind: str, content: str, source: str = '',
                      supersedes: str = '', citations: list[dict] | None = None,
-                     request_id: str = '') -> dict:
+                     request_id: str = '', extra_clause_candidates: list[dict] | None = None) -> dict:
     """追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。
 
     content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。
     citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。
-    Word引文请沿用读取回执的revision_mode，以便回到同一修订视图。
+    核对结果含quote_ref时优先只传该quote_ref与claim；系统从同案同版本原件复原逐字引文，适合一次保存多条。
+    合同意见的每处引文请附最终采纳的单项结论claim；保存时重新核对该引文，另记缺少的数值或待核条件。Word引文沿用读取回执的revision_mode。
     同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。
     未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。
     """
-    return cases.add_note(case_id, kind, content, source, supersedes, citations, request_id)
+    return cases.add_note(case_id, kind, content, source, supersedes, citations, request_id, extra_clause_candidates)
 
 
 @mcp.tool()
@@ -117,12 +119,21 @@ def read_case_note(case_id: str, note_id: str, start: int = 0, limit: int = 8000
 @friendly_errors
 def read_case_material(case_id: str, path: str, start: int = 0, limit: int = 6,
                        page: int | None = None, version: int | None = None,
-                       revision_mode: WordRevisionMode | None = None) -> dict:
+                       revision_mode: WordRevisionMode | None = None, contract_review: bool = False) -> dict:
     """读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。
     回看Word意见时沿用引文的version和revision_mode，分别定位原始稿或接受修订稿。
     当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。
+    无页码原文按片段顺序读取，以location和ordinal定位。若收到page_filter_applied=false，请按next_start续读。
+    整份合同提取或查漏传contract_review=true，obligation_review列出本批原文中需要逐动作核对的候选。
     """
-    return cases.read_material(case_id, path, start, limit, page, version, revision_mode=revision_mode, issue_receipts=True)
+    result = cases.read_material(case_id, path, start, limit, page, version, revision_mode=revision_mode, issue_receipts=True)
+    if contract_review and result.get('chunks'):
+        from contract_obligations import obligation_review
+        from contract_draft_checks import preceding_html_reads
+        result['obligation_review'] = obligation_review(result['chunks'], draft_context=preceding_html_reads(cases,result))
+        from contract_pdf_selection import attach_pdf_selection
+        attach_pdf_selection(cases, result)
+    return result
 
 
 @mcp.tool()
@@ -155,35 +166,16 @@ def generate_judge_dossier(spec: JudgeDossier, filename: str = '法官背调与�
 @mcp.tool()
 @friendly_errors
 def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: str = 'internal',
-                note_ids: list[str] | None = None, expected_note: dict | None = None) -> dict:
+                note_ids: list[str] | None = None, expected_note: dict | None = None, *, ctx: Context = None) -> dict:
     """从已保存当前记录生成真实Word。internal含来源；client仅客户回复，默认最新一条，不夹内部底稿。
 
     note_ids可指定当前笔记；更正后的旧记录可get_case(include_history=True)回查，但不默认导出。
     导出不发送到微信，文件同名另存。工具成功后再提供真实路径。
     """
-    if audience not in {'internal', 'client'}:
-        raise ValueError('audience只能为internal或client。')
+    from case_export_evidence import selected_notes, verify_note_proofs
     page = cases.export_snapshot(case_id)
-    notes = page['notes']
-    if note_ids is not None:
-        by_id = {note['id']: note for note in notes}
-        if any(identifier not in by_id for identifier in note_ids):
-            raise ValueError('所选笔记不在本案当前记录中，请回读后选择。')
-        notes = [by_id[identifier] for identifier in dict.fromkeys(note_ids)]
-    if expected_note is not None:
-        if not note_ids or len(notes) != 1:
-            raise ValueError('所核对的意见须为单条已保存笔记。')
-        note = notes[0]
-        identity = {key: note[key] for key in ('id', 'kind', 'source', 'citations', 'warnings', 'content_sha256')}
-        if identity != expected_note:
-            raise ValueError('材料引用或意见正文已变化，请重新读取意见后导出。')
-    if audience == 'client':
-        if note_ids is not None and any(note['kind'] != 'client_reply' for note in notes):
-            raise ValueError('客户版只能导出client_reply，内部底稿不会夹入。')
-        if note_ids is None:
-            notes = [note for note in notes if note['kind'] == 'client_reply'][-1:]
-    if not notes:
-        raise ValueError('尚无所选范围的已保存内容，请先保存回复或工作稿。')
+    notes = selected_notes(page, audience, note_ids, expected_note)
+    verify_note_proofs(case_id, notes, ctx.request_context.meta if ctx is not None else None)
     sections = []
     for note in notes:
         if audience == 'internal':
@@ -194,6 +186,8 @@ def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: 
                 sections.append('记录来源：' + note['source'])
             for citation in note.get('citations', []):
                 from material_scan import location_label
+                if citation.get('verified_clause'):
+                    continue
                 display_location=location_label(citation) or citation.get('location','')
                 sections.append(f"出处：{citation.get('path', '')}；{display_location}；"
                                 f"引用版本：{citation.get('version', '未记录')}；"
@@ -262,14 +256,14 @@ def get_hearing_role_context(hearing_id: str, role: str) -> dict:
 @mcp.tool()
 @friendly_errors
 def ground_case_extractions(case_id: str, path: str, source_sha256: str,
-                            chunk: int, extractions: list[dict]) -> dict:
+                            chunk: int, extractions: list[dict], revision_mode: WordRevisionMode | None = None) -> dict:
     """用本机LangExtract核对本案摘录出处，不另调模型。先read_case_material获取sha256和ordinal。
 
-    extractions每项仅label、quote逐字原文，最多30项；返回页/片段/字符位置及matched/unmatched/ambiguous。
-    不接受无出处事实，不做法律认定，不自动保存；未匹配或重复原句请回读补充上下文。
+    extractions每项含label、quote逐字原文，含普通摘录时每批最多30项。合同陈述每项另传claim时每批最多100项，成功返回全部条目的逐项结果。超限时整批未核对，请分批提交。返回页、片段、字符位置和matched/unmatched/ambiguous。Word按读取回执传revision_mode，保存返回的version和视图。
+    claim_check仅检查陈述是否复述引文及缺少的数值写法。改写或复合结论须回读核对主体、条件和例外；matched仅表示已定位。错片段按candidate_chunks回读，找不到则保留待核并交付其余项。PDF单个排版换行可对齐，保存返回的原文及坐标。
     """
     from grounded_extraction import ground_case_extractions as ground
-    return ground(cases, case_id, path, source_sha256, chunk, extractions)
+    return ground(cases, case_id, path, source_sha256, chunk, extractions, revision_mode=revision_mode)
 
 
 @mcp.tool()

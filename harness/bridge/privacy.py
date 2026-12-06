@@ -4,7 +4,7 @@ Extraction reuses reader.py and the existing cn_contract local OCR runtime.
 See privacy_sources.md for sources, scope and deliberate limitations.
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import hmac
 import json
@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 import reader
 from store import MaterialStore, SUPPORTED, io_path
 
+_EXPORT_FORMAT = {'.docx': 'docx', '.doc': 'docx', '.pdf': 'pdf'}
 
 WARNINGS = [
     '上传的是脱敏文字副本，版式、图片、批注、修订记录、嵌入对象及其他未提取内容不随副本上传；原件另存本机。',
@@ -34,6 +35,7 @@ ERRORS = {
     'RESOURCE_LIMIT': '当前可用内存不足以完成脱敏，未生成可上传副本。',
     'SOURCE_CHANGED': '处理时源文件发生变化，未生成可上传副本，请保存完成后重试。',
     'PARSE_FAILED': '本机解析或脱敏未完成，未生成可上传副本；原件不会自动上传。',
+    'EXPORT_FAILED': '无法生成复核副本，请保留复核内容并重试。',
     'DOCUMENT_EXISTS': '此文档标识已使用，请重新上传以生成独立副本。',
 }
 
@@ -108,15 +110,22 @@ def _extract(document_dir, original):
 _OCR_NEWLINE = r'\r?\n[ \t]{0,4}(?![一二三四五六七八九十百零〇两]+[ \t]*[、.．)）])'
 _OCR_GAP = r'[ \t]{0,4}(?:'+_OCR_NEWLINE+r')?'
 _HAN = r'[\u3400-\u9fff]'
-_NEXT_FIELD = _HAN+r'{1,16}[ \t]*[:：]'
+_NEXT_FIELD = r'[\u3400-\u9fff][\u3400-\u9fff/／（）()]{0,31}\s*[:：]'
+_NEXT_COLUMN = re.compile(r'[ \t]+' + _NEXT_FIELD)
+_FORM_SPACE = r'[\s_＿﹍﹎﹏─━‐‑‒–—―\-]'
+# Wrapped values are valid; a blank line or table cell followed by another label has no value.
+_FIELD_VALUE_START = rf'\s*[:：](?!{_FORM_SPACE}+{_NEXT_FIELD})\s*(?=\S)'
+_EMPTY_FORM_VALUE = re.compile(rf'{_FORM_SPACE}*(?:{_NEXT_FIELD}{_FORM_SPACE}*)?')
+_FORM_PROMPT = re.compile(r'(?:(?:请(?:填写|输入)|待(?:填写|填|补充|提供)|未(?:填写|提供))'
+                          r'(?:真实|详细|完整)?(?:姓名|地址|联系方式|单位名称|产品名称)?|以下无正文)')
 _NAME_JOIN = r'(?:[ \t]{1,4}(?!'+_NEXT_FIELD+r')|(?='+_HAN+r'))'
 _INLINE_PERSON = _HAN+r'(?:'+_NAME_JOIN+_HAN+r'){1,3}'
 # Unknown line-wrapped names only join a final single character, never a following word/field.
 _BROKEN_PERSON = _HAN+r'(?:'+_NAME_JOIN+_HAN+r'){1,2}[ \t]{0,4}'+_OCR_NEWLINE+r'(?!'+_NEXT_FIELD+r')'+_HAN
 _PERSON_VALUE = r'(?:'+_BROKEN_PERSON+'|'+_INLINE_PERSON+r'|[\u3400-\u9fff·]{2,8})'
-_LABEL_NAMES = re.compile(
-    r'(?:姓名|联系人|法定代表人|负责人|经办人|签署人|委托代理人|法定代理人|原告|被告|申请人|被申请人|甲方|乙方)'
-    r'[ \t]*[:：][ \t]*(?:\r?\n[ \t]*(?!'+_NEXT_FIELD+r'))?(?P<value>'+_PERSON_VALUE+r')(?=$|[\s，。；:：、,;.（(])')
+_PERSON_LABEL = r'(?:姓名|联系人(?:及联系方式)?|法定代表人|负责人|经办人|签署人|委托代理人|法定代理人|原告|被告|申请人|被申请人|甲方|乙方)'
+_LABEL_NAMES = re.compile(_PERSON_LABEL +
+    r'[ \t]*[:：](?![ \t]*'+_NEXT_FIELD+r')[ \t]*(?:\r?\n[ \t]*(?!'+_NEXT_FIELD+r'))?(?P<value>'+_PERSON_VALUE+r')(?=$|[\s，。；:：、,;.（(])')
 _TITLE_NAMES = re.compile(r'(?<![\u3400-\u9fff])(?P<value>'+_BROKEN_PERSON+'|'+_INLINE_PERSON+r')(?:先生|女士)')
 # A surname alone is not evidence: these candidates also require an explicit receipt/transfer clause.
 _CONTEXT_SURNAME = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦许何吕施张孔曹严华金魏陶姜谢邹喻柏水窦章云苏潘葛范彭鲁韦马苗方俞任袁柳鲍史唐费薛雷贺倪汤滕殷罗毕郝安常乐于傅齐康伍余顾孟黄萧尹姚邵汪毛戴宋茅熊纪舒董梁杜阮蓝闵季贾江颜郭盛林钟徐邱骆高夏蔡田樊胡霍虞万柯卢莫房裘解应丁邓洪石崔龚程陆荣翁荀羊甄曲封芮储靳段巫焦巴侯谷车全秋宫宁仇栾甘厉戎祖武符刘景詹龙叶黎白蒲鄂赖卓谭劳申冉桑桂牛温庄柴阎连习艾鱼容向古易廖曾欧尚聂简饶曾游权盖巩关查岳缪燕荆隋文包池左谌司韶郁桑沙宗牛龚'
@@ -126,17 +135,18 @@ _CONTEXT_NAMES = [
     re.compile(r'(?<![\u3400-\u9fffA-Za-z0-9])(?P<value>'+_CONTEXT_PERSON+r')(?=将[^。；;\n\r]{1,80}?转交给)'),
     re.compile(r'转交给[ \t]*(?P<value>'+_CONTEXT_PERSON+r')(?=$|[\s，。；:：、,;.（(])'),
 ]
+_ADDRESS_LABEL = r'(?:住所地?|住址|联系地址|送达地址|通讯地址|地址|户籍地|居住地)'
 _ADDRESSES = re.compile(
-    r'(?:住所地?|住址|联系地址|送达地址|通讯地址|地址|户籍地|居住地)\s*[:：]\s*'
-    r'(?P<value>[^\n\r，,。；;]{3,120})')
+    _ADDRESS_LABEL + _FIELD_VALUE_START +
+    rf'(?P<value>(?:(?!{_NEXT_COLUMN.pattern})[^\n\r，,。；;]){{3,120}})')
 _STREET = re.compile(r'[\u3400-\u9fff]{2,30}(?:省|市|区|县)[\u3400-\u9fff0-9]{2,40}'
                      r'(?:路|街|巷|弄)[0-9一二三四五六七八九十百\-]{1,10}号(?:[0-9A-Za-z一二三四五六七八九十栋幢单元室楼层\-]{0,20})')
 _ORGANIZATIONS = re.compile(
     r'[\u3400-\u9fffA-Za-z0-9（）()·]{2,80}?'
     r'(?:'+'|'.join(_OCR_GAP.join(word) for word in ('有限责任公司','股份有限公司','有限公司','合伙企业',
                    '律师事务所','会计师事务所','研究院','研究所','医院','学校','银行'))+r')')
-_LABELED_NUMBERS = re.compile(
-    r'(?P<label>银行卡(?:号)?|银行账号|银行账户|收款账号|账户号码|账号|身份证(?:号码|号)?|统一社会信用代码|护照(?:号码|号)?)'
+_NUMBER_LABEL = r'(?:银行卡(?:号)?|银行账号|银行账户|收款账号|账户号码|账号|身份证(?:号码|号)?|统一社会信用代码|护照(?:号码|号)?)'
+_LABELED_NUMBERS = re.compile(r'(?P<label>' + _NUMBER_LABEL + ')' +
     r'\s*[:：]?\s*(?P<value>[A-Za-z0-9][A-Za-z0-9 \-]{5,35}[A-Za-z0-9])')
 _PATTERNS = [
     ('邮箱', re.compile(r'(?<![\w.+\-])[-\w.+]+@[\w\-]+(?:\.[\w\-]+)+')),
@@ -165,7 +175,7 @@ _GENERIC_PRODUCT = re.compile(
     r'(?:引擎|大模型|模型|平台|系统|产品|工具|方案|体系|服务|机器人)', re.I)
 _NAMING_LABEL = r'(?:品牌(?:名称|名)?|产品(?:名称|名|体系|系列)|平台名称|系统名称|模型名称|自有模型|(?:以下)?简称|以下简称)'
 _NAME_BODY = r'[^\n\r，,。；;：:“”"「」《》（）()]{2,80}'
-_NAMED_LABELLED = re.compile(_NAMING_LABEL + r'\s*[:：]\s*[“"「《]?(?P<value>' + _NAME_BODY + r')')
+_NAMED_LABELLED = re.compile(_NAMING_LABEL + _FIELD_VALUE_START + r'[“"「《]?(?P<value>' + _NAME_BODY + r')')
 _NAMED_QUOTED = re.compile(_NAMING_LABEL + r'\s*(?:为|是|名为|叫做)?\s*[“"「《](?P<value>' + _NAME_BODY + r')[”"」》]')
 _NAMED_AFTER_QUOTE = re.compile(r'[“"「《](?P<value>' + _NAME_BODY + r')[”"」》]\s*'
                                 r'(?:品牌|产品(?:体系|系列)?|(?:学习|语言|教育|AI)?大模型|训练体系|测评体系)')
@@ -202,6 +212,69 @@ _HONORS = re.compile(r'(?:曾获(?:得)?|获得|获评|荣获|被授予|入选)\
                      r'(?P<value>[^\n\r，,。；;“”"《》]{2,70}?(?:一等奖|二等奖|三等奖|特等奖|金奖|银奖|铜奖|荣誉称号|优秀企业|示范企业))')
 _DEEP_KINDS = {'资质头衔', '机构覆盖规模', '荣誉'}
 
+# Only an explicit project declaration establishes a repository identity. Other
+# owner/repository pairs in a plan are commonly public dependencies or sources.
+_REPO_LABEL = r'(?:本项目|项目|代码|源码)?仓库(?:地址)?'
+_DECLARED_REPO = re.compile(
+    r'(?:^|(?<=[。；;，,]))[ \t]*(?:[-+*>][ \t]+)?(?:\*\*)?'
+    r'(?:' + _REPO_LABEL + r'(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*(?:\[[^\]\r\n]*\]\([ \t]*)?'
+    r'|\[' + _REPO_LABEL + r'\]\([ \t]*|项目[ \t]+(?=`))'
+    r'[`<]?(?:https?://[A-Za-z0-9.-]+(?::[0-9]+)?/)?(?P<repo>[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)', re.M)
+
+
+def _repo_pattern(name):
+    # Accept a clone suffix or sentence punctuation, but not a longer slug.
+    return (r'(?<![A-Za-z0-9_.-])' + re.escape(name)
+            + r'(?=(?i:\.git)?(?:$|[^A-Za-z0-9_.-]|\.(?![A-Za-z0-9_.-])))')
+
+
+def _project_metadata_lines(text):
+    """Skip fenced examples and reference sections when establishing project ownership."""
+    fence = ''
+    reference_level = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = ''
+            continue
+        marker = re.match(r'`{3,}|~{3,}', stripped)
+        if marker:
+            fence = marker.group()
+            continue
+        heading = re.match(r'(#{1,6})[ \t]+(.+)', stripped)
+        if heading:
+            level = len(heading[1])
+            if not reference_level or level <= reference_level:
+                reference = re.search(r'第三方|参考(?:依赖|资料|链接|项目|文献)|(?:外部|公共|开源)依赖|示例|举例'
+                                      r'|^(?:参考|依赖(?:清单)?|References|Dependencies)\s*#*$', heading[2], re.I)
+                reference_level = level if reference else 0
+        if not reference_level:
+            yield line
+
+
+def _declared_repositories(text):
+    if not ('仓库' in text or '项目' in text):
+        return set()
+    return {re.sub(r'\.git$', '', match['repo'].rstrip('.'), flags=re.I)
+            for line in _project_metadata_lines(text) for match in _DECLARED_REPO.finditer(line)}
+
+
+def _name_boundaries(name, pattern):
+    if re.match('[A-Za-z0-9]', name):
+        pattern = r'(?<![A-Za-z0-9])' + pattern
+    if re.search('[A-Za-z0-9]$', name):
+        pattern += r'(?![A-Za-z0-9])'
+    return pattern
+
+
+def _literal_pattern(value, kind):
+    if kind == '仓库':
+        return _repo_pattern(value)
+    if kind == '专名':
+        return _name_boundaries(value, re.escape(value))
+    return re.escape(value)
+
 
 def _generic_organization(value):
     stripped = _GENERIC_ORG_PREFIX.sub('', value)
@@ -231,7 +304,7 @@ def _person_name(value):
 
 def _product_identity(value, known=()):
     value = _ENTITY_PREFIX.sub('', value)
-    if not _specific_name(value):
+    if not _specific_name(value) or re.search(r'(?:重新|再次|继续)(?:训练|微调)(?:大模型)?$', value):
         return None
     # Keep the generic suffix in the sentence, so the full name and a named
     # module share one reversible identity instead of inventing several objects.
@@ -246,46 +319,122 @@ def _product_identity(value, known=()):
     return value
 
 
+_PROJECT_FIELD = re.compile(r'[ \t>]*(?:[-+*][ \t]+)?(?:\*\*)?(适用产品|产品名称|(?:本)?项目(?:名称|名|代号))'
+                            r'(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*(.{1,160})')
+_PROJECT_NAME_VALUE = re.compile(r'[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9 ._+-]{0,46}[\u3400-\u9fffA-Za-z0-9]')
+
+
+def _project_spelling(name):
+    parts = re.split(r'[ \t]+|(?<=[A-Za-z0-9])(?=[\u3400-\u9fff])|(?<=[\u3400-\u9fff])(?=[A-Za-z0-9])', name)
+    return _name_boundaries(name, r'[ \t]*'.join(map(re.escape, parts)))
+
+
+def _plan_project_names(text, repos, fields):
+    scopes = []
+    names = set()
+    for field in fields.values():
+        scopes.append(field[2].split('；')[0].split(';')[0])
+        # A simple name/code field stands on its own, but "适用产品" can be an entire description.
+        if field[1] == '适用产品':
+            continue
+        value = field[2].strip().rstrip('。；;').strip().strip('*`"“”「」《》').strip()
+        if (_PROJECT_NAME_VALUE.fullmatch(value)
+                and _specific_name(value) and value not in {'待定', '待填写', '待补充', '待确认', '暂无', '未命名'}):
+            names.add(value)
+    heading = re.match(r'\s*#[ \t]+(?P<name>[\u3400-\u9fffA-Za-z0-9. \t-]{2,48}?)'
+                       r'(?P<subtitle>[:：][^\r\n]{0,160}(?:计划|方案|Implementation Plan)[^\r\n]{0,48})'
+                       r'(?=\r?$)', text, re.M | re.I)
+    if not heading:
+        return names
+    name = heading['name'].strip()
+    body = text[heading.end():]
+    if scopes:
+        # A product scope can confirm the base name separately from its edition.
+        base = re.sub(r'(?:个人[\u3400-\u9fff]{0,6}|企业|专业|桌面|社区|标准)版$', '', name)
+        if any(base.replace(' ', '') in scope.replace(' ', '') for scope in scopes):
+            name = base
+    if not _specific_name(re.sub(r'[ \t]', '', name)):
+        return names
+    spelling = _project_spelling(name)
+    # A self-reference alone could just be the subject of someone else's plan.
+    distinct = (re.search('[A-Za-z]', name) and re.search(_HAN, name)) or re.search('[a-z][A-Z]', name)
+    reference = r'《' + spelling + r'(?:[_-][^《》\r\n]{1,120}\.md|' + re.escape(heading['subtitle']) + r')》'
+    if (repos and distinct and re.search(reference, body)) or any(re.search(spelling, scope) for scope in scopes):
+        names.add(name)
+    return names
+
+
 def _profile_quantity(text, start):
     clause = re.split(r'[。；;\n]', text[max(0, start-200):start])[-1]
     return not re.search(r'本合同|本协议|本项目|本次|本期|约定|交付|履行|验收|应当|必须|计划', clause)
 
 
-def _candidates(text, custom_terms, privacy_mode='standard'):
+def _labelled_numbers(text):
+    for match in _LABELED_NUMBERS.finditer(text):
+        label = match['label']
+        kind = '身份证' if '身份证' in label else '组织代码' if '信用代码' in label else '护照' if '护照' in label else '银行账号'
+        yield match['value'], kind
+
+
+def _candidates(text, custom_terms, privacy_mode='standard', *, markdown=False):
     found = {}
+    # Blank paired delimiters in the matching view; group offsets still index the source.
+    field_text = text
+    if markdown:
+        field_text = _MD_INLINE.sub(
+            lambda m: ' ' * len(m['mark']) + m['body'] + ' ' * len(m['mark']), text)
+        # A cell delimiter ends an inline field just like a semicolon. Keep offsets intact.
+        field_text = ''.join(re.sub(r'(?<!\\)\|', '；', line) if table else line
+                             for line, table in _markdown_lines(field_text))
+
+    def original_field(match, value):
+        start = match.start('value') + match['value'].index(value)
+        return text[start:start + len(value)]
+
     def add(value, kind):
         value = value.strip()
-        if value:
+        if value and (kind == '自定义' or not (_EMPTY_FORM_VALUE.fullmatch(value) or _FORM_PROMPT.fullmatch(value))):
             found.setdefault(value, kind)
 
     for term in custom_terms:
         add(unicodedata.normalize('NFC', term), '自定义')
+    repos = _declared_repositories(text)
+    for repo in sorted(repos):
+        add(repo, '仓库')
     for kind, pattern in _PATTERNS:
         for match in pattern.finditer(text):
             add(match.group(), kind)
-    for match in _LABELED_NUMBERS.finditer(text):
-        label = match['label']
-        kind = '身份证' if '身份证' in label else '组织代码' if '信用代码' in label else '护照' if '护照' in label else '银行账号'
-        add(match['value'], kind)
+    for value, kind in _labelled_numbers(text):
+        add(value, kind)
     for match in _ORGANIZATIONS.finditer(text):
         value = re.sub(r'^(?:本合同由|甲方|乙方|原告|被告|申请人|被申请人|与|和|向|由|及)+', '', match.group())
         if value.count('\n')<=1 and not _generic_organization(re.sub(r'\s+','',value)):
             add(value, '组织')
     for pattern in (_LABEL_NAMES, _TITLE_NAMES):
         for match in pattern.finditer(text):
-            if match['value'].count('\n')<=1 and _specific_name(re.sub(r'\s+','',match['value'])):
+            if match['value'].count('\n')<=1 and _field_name(match['value']):
                 add(match['value'], '姓名')
     for pattern in _CONTEXT_NAMES:
         for match in pattern.finditer(text):
             value=match['value']
             if _person_name(value):
                 add(value,'姓名')
+    project_fields = {line: field for line in _project_metadata_lines(text) if (field := _PROJECT_FIELD.match(line))} \
+        if '项目' in text or '产品' in text else {}
+    for name in _plan_project_names(text, repos, project_fields):
+        add(name, '专名')
     for pattern in (_NAMED_LABELLED, _NAMED_QUOTED, _NAMED_AFTER_QUOTE):
-        for match in pattern.finditer(text):
+        for match in pattern.finditer(field_text):
+            if markdown and pattern is _NAMED_LABELLED and match.group().startswith('产品名称'):
+                start = text.rfind('\n', 0, match.start()) + 1
+                end = text.find('\n', match.start())
+                line = text[start:end if end >= 0 else None].rstrip('\r')
+                if _PROJECT_FIELD.match(line) and line not in project_fields:
+                    continue
             value = match['value'].strip()
             identity = _product_identity(value)
             if identity:
-                add(identity, '专名')
+                add(original_field(match, identity), '专名')
     for match in sorted(_NAMED_BARE.finditer(text), key=lambda match: len(match['value'])):
         value = _ENTITY_PREFIX.sub('', match['value'])
         value = value if match['suffix'] == '品牌' else value + match['suffix']
@@ -313,9 +462,9 @@ def _candidates(text, custom_terms, privacy_mode='standard'):
             value = re.sub(r'^\d{4}年(?:\d{1,2}月(?:\d{1,2}日)?)?(?:度)?\s*', '', match['value'])
             if not re.search(r'\d{4}[-/年]\d{1,2}', value):
                 add(value, '荣誉')
-    for match in _ADDRESSES.finditer(text):
-        value = re.split(r'\s+(?:电话|手机|邮箱|联系人|身份证|邮编)\s*[:：]', match['value'])[0]
-        add(value, '地址')
+    for match in _ADDRESSES.finditer(field_text):
+        value = match['value'].strip()
+        add(original_field(match, value), '地址')
     for match in _STREET.finditer(text):
         add(match.group(), '地址')
     # Unlabelled long numbers: Luhn filters obvious dates/amounts; labeled account
@@ -331,9 +480,76 @@ def _candidates(text, custom_terms, privacy_mode='standard'):
     return found
 
 
-def _redact(text, custom_terms, mapping_path, privacy_mode='standard'):
-    candidates = _candidates(text, custom_terms, privacy_mode)
-    with sqlite3.connect(io_path(mapping_path), timeout=60) as db:
+_MD_ORG_LABEL = r'(?:机构|公司|单位)名称'
+_MD_FIELD_LABEL = re.compile('|'.join((_PERSON_LABEL, _NUMBER_LABEL, _ADDRESS_LABEL, _NAMING_LABEL, _MD_ORG_LABEL)))
+_MD_NON_NAMES = {'待填', '待填写', '未填写', '请填写', '待补充', '待提供', '未提供',
+                 '请输入', '请填写姓名', '请输入姓名', '电话', '手机', '邮箱', '地址', '备注'}
+_MD_INLINE = re.compile(r'(?P<mark>\*{1,3}|__|`{1,3})(?P<body>[^*_`\n]+?)(?P=mark)')
+_MD_DIVIDER = re.compile(r'\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*')
+
+
+def _field_name(value):
+    compact = re.sub(r'\s+', '', value)
+    return (_specific_name(compact) and compact not in _MD_NON_NAMES
+            and not _MD_FIELD_LABEL.fullmatch(compact) and not _FORM_PROMPT.fullmatch(compact))
+
+
+def _markdown_lines(text):
+    lines = text.splitlines(keepends=True)
+    table = False
+    for index, line in enumerate(lines):
+        table = '|' in line and (table or line.strip().startswith('|') or line.strip().endswith('|') or
+                                 (index + 1 < len(lines) and bool(_MD_DIVIDER.fullmatch(lines[index + 1]))))
+        yield line, table
+
+
+def _markdown_fields(text):
+    # These views only discover field values. Replacements run on the original Markdown.
+    lines = text.splitlines()
+    headers = []
+    for index, line in enumerate(lines):
+        plain = _MD_INLINE.sub(r'\g<body>', line)
+        if plain != line and (':' in plain or '：' in plain):
+            yield plain, line, ''
+        if '|' not in plain:
+            headers = []
+            continue
+        if _MD_DIVIDER.fullmatch(plain):
+            continue
+        row = plain.strip().removeprefix('|').removesuffix('|')
+        cells = [cell.strip() for cell in re.split(r'(?<!\\)\|', row)]
+        if index + 1 < len(lines) and '|' in lines[index + 1] and _MD_DIVIDER.fullmatch(lines[index + 1]):
+            headers = cells
+            continue
+        label = cells[0].rstrip(':：').strip()
+        if len(cells) >= 2 and _MD_FIELD_LABEL.fullmatch(label):
+            yield label + '：' + cells[1], line, label
+        if len(cells) == len(headers):
+            for label, value in zip(headers, cells):
+                label = label.rstrip(':：').strip()
+                if _MD_FIELD_LABEL.fullmatch(label):
+                    yield label + '：' + value, line, label
+
+
+def _redact(text, custom_terms, mapping_path, privacy_mode='standard', *, markdown=False):
+    candidates = _candidates(text, custom_terms, privacy_mode, markdown=markdown)
+    if markdown:
+        for field, line, label in _markdown_fields(text):
+            if label and not re.fullmatch(_PERSON_LABEL + '|' + _NUMBER_LABEL, label):
+                value = field.partition('：')[2].strip()
+                if (value in line and value not in _MD_NON_NAMES and not _EMPTY_FORM_VALUE.fullmatch(value)
+                        and not _MD_FIELD_LABEL.fullmatch(value) and _specific_name(value)):
+                    kind = '地址' if re.fullmatch(_ADDRESS_LABEL, label) else (
+                        '组织' if re.fullmatch(_MD_ORG_LABEL, label) else '专名')
+                    candidates.setdefault(value, kind)
+            for value, kind in _labelled_numbers(field):
+                if value in line:
+                    candidates.setdefault(value, kind)
+            for match in _LABEL_NAMES.finditer(field):
+                value = match['value']
+                if value in line and _field_name(value):
+                    candidates.setdefault(value, '姓名')
+    with closing(sqlite3.connect(io_path(mapping_path), timeout=60)) as db, db:
         db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS replacements(original TEXT PRIMARY KEY,kind TEXT NOT NULL,token TEXT UNIQUE NOT NULL)')
@@ -348,10 +564,24 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard'):
         kinds = {original: kind for original, kind, _ in rows}
         # Formatting variants get separate reversible tokens; only an established identity supplies their letters.
         for original,kind in (kinds | candidates).items():
+            if kind == '地址' and (boundary := _NEXT_COLUMN.search(original)):
+                address = original[:boundary.start()].strip()
+                if address in text and address and not (_EMPTY_FORM_VALUE.fullmatch(address) or _FORM_PROMPT.fullmatch(address)):
+                    candidates.setdefault(address, kind)
+            if kind == '仓库':
+                for match in re.finditer(_repo_pattern(original), text, re.I | re.ASCII):
+                    candidates.setdefault(match.group(), kind)
+                continue
+            if (kind == '专名' and _PROJECT_NAME_VALUE.fullmatch(original)
+                    and re.search('[A-Za-z0-9]', original) and re.search(_HAN, original)
+                    and _product_identity(original) == original):
+                for match in re.finditer(_project_spelling(original), text):
+                    candidates.setdefault(match.group(), kind)
+                continue
             compact=re.sub(r'\s+','',original)
             if kind not in {'姓名','组织'} or not 2<=len(compact)<=(4 if kind=='姓名' else 80):
                 continue
-            if not (_specific_name(compact) if kind=='姓名' else not _generic_organization(compact)):
+            if not (_field_name(compact) if kind=='姓名' else not _generic_organization(compact)):
                 continue
             variant=re.compile(_OCR_GAP.join(re.escape(character) for character in compact))
             for match in variant.finditer(text):
@@ -370,7 +600,11 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard'):
             # Keep the dictionary for restoration/token stability, but never let
             # old generic errors, removed custom terms or a deep run change this
             # upload's mode. Confirmed names still carry across case documents.
-            if kind in _DEEP_KINDS or kind == '自定义':
+            if kind in _DEEP_KINDS or kind == '自定义' or _EMPTY_FORM_VALUE.fullmatch(original) or _FORM_PROMPT.fullmatch(original):
+                return False
+            if kind == '地址' and _NEXT_COLUMN.search(original):
+                return False
+            if markdown and kind in {'地址', '专名'} and original.strip('*_`') != original:
                 return False
             if kind == '组织':
                 return not _generic_organization(re.sub(r'\s+','',original))
@@ -378,14 +612,16 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard'):
                 known = [name for name, category in candidates.items() if category == '专名' and name != original]
                 return _product_identity(original, known) == original
             if kind == '姓名':
-                return _specific_name(re.sub(r'\s+','',original))
+                return _field_name(original)
             return True
         relevant = [original for original in mapping if original in text and active(original)]
         if not relevant:
             return text, 0
-        pattern = re.compile('|'.join(re.escape(value) for value in sorted(relevant, key=lambda value: (-len(value), value))))
-        count = 0
         custom = {unicodedata.normalize('NFC', term.strip()) for term in custom_terms}
+        pattern = re.compile('|'.join(
+            _literal_pattern(value, '自定义' if value in custom else candidates.get(value, kinds[value]))
+            for value in sorted(relevant, key=lambda value: (-len(value), value))))
+        count = 0
         def replace(match):
             nonlocal count
             original = match.group()
@@ -394,10 +630,15 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard'):
             if (original not in custom and candidates.get(original, kinds[original]) == '机构覆盖规模'
                     and not _profile_quantity(text, match.start())):
                 return original
-            if (original not in custom and kinds[original] in {'身份证', '电话', '银行账号'}
-                    and (re.match(r'\s*(?:元|万元|亿元)', text[match.end():])
-                         or re.search(r'(?:金额|价款|人民币|RMB|CNY|[￥¥])\s*[:：]?\s*$', text[max(0, match.start()-16):match.start()]))):
-                return original
+            if original not in custom and kinds[original] in {'身份证', '电话', '银行账号'}:
+                before = text[max(0, match.start()-16):match.start()]
+                after = text[match.end():]
+                if markdown:
+                    before = re.sub(r'[*_`]', '', before)
+                    after = after.lstrip(' *_`\t')
+                if (re.match(r'\s*(?:元|万元|亿元)', after)
+                        or re.search(r'(?:金额|价款|人民币|RMB|CNY|[￥¥])\s*[:：]?\s*$', before)):
+                    return original
             count += 1
             return mapping[original]
         return pattern.sub(replace, text), count
@@ -463,7 +704,7 @@ def prepare_upload(source_path, vault_dir, document_id=None, custom_terms=None, 
             context_dir = _private_child(vault, 'contexts', hashlib.sha256(context_id.encode()).hexdigest())
             context_dir.mkdir(exist_ok=True)
             mapping_path = _private_child(vault, 'contexts', context_dir.name, 'mapping.sqlite')
-        safe, count = _redact(text, custom_terms, mapping_path, privacy_mode)
+        safe, count = _redact(text, custom_terms, mapping_path, privacy_mode, markdown=original.suffix == '.md')
         safe_dir = _private_child(vault, 'safe')
         safe_dir.mkdir(exist_ok=True)
         # The output name never incorporates a source name, case name or supplied id.
@@ -480,13 +721,15 @@ def prepare_upload(source_path, vault_dir, document_id=None, custom_terms=None, 
         result = {'status': 'ready', 'safe_path': str(safe_path), 'display_name': display_name,
                   'privacy_mode': privacy_mode, 'replacement_count': count, 'warnings': warnings}
         if review:
-            with sqlite3.connect(io_path(mapping_path)) as db:
+            with closing(sqlite3.connect(io_path(mapping_path))) as db:
                 replacements = [{'original': value, 'token': token} for value, token in
                                 db.execute('SELECT original,token FROM replacements') if token in safe]
             preview = {'document_id': identifier, 'review_token': uuid4().hex,
                        'original_text': text, 'safe_text': safe, 'display_name': display_name,
                        'privacy_mode': privacy_mode, 'replacement_count': count,
                        'replacements': replacements, 'warnings': warnings}
+            if original.suffix in _EXPORT_FORMAT:
+                preview['export_format'] = _EXPORT_FORMAT[original.suffix]
             review_path = document_dir / 'review.json'
             review_path.write_text(json.dumps(preview, ensure_ascii=False), encoding='utf-8')
             result['review_path'] = str(review_path)
@@ -498,7 +741,37 @@ def prepare_upload(source_path, vault_dir, document_id=None, custom_terms=None, 
         return {'status': 'failed', 'error_code': code, 'error': ERRORS[code], 'warnings': []}
 
 
-def finalize_review(vault_dir, document_id, review_token, text, manual_replacements=None, workspace_dir=None):
+def _export_review(vault, document, preview, text, export_format, revision):
+    manifest = json.loads(_private_child(document, 'manifest.json').read_text(encoding='utf-8'))
+    suffix = Path(manifest['original_path']).suffix.lower()
+    if export_format not in ('docx', 'pdf') or _EXPORT_FORMAT.get(suffix) != export_format:
+        raise PrivacyError('INVALID_INPUT')
+    source = _private_child(document, 'original' + suffix)
+    with source.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != manifest['sha256']:
+            raise PrivacyError('SOURCE_CHANGED')
+    exports = _private_child(vault, 'exports')
+    exports.mkdir(exist_ok=True)
+    name = f'已复核脱敏-{revision}.{export_format}'
+    target = _private_child(exports, name)
+    target.touch(exist_ok=False)
+    try:
+        if export_format == 'docx':
+            from privacy_word_export import write_reviewed_word as write_document
+        else:
+            from privacy_pdf_export import write_reviewed_pdf as write_document
+        layout = write_document(source, preview['original_text'], text, target)
+        if layout not in ('layout', 'reflow') or not target.stat().st_size:
+            raise PrivacyError('EXPORT_FAILED')
+        return {'status': 'ready', 'safe_path': str(target), 'display_name': name,
+                'privacy_mode': preview['privacy_mode'], 'revision': revision, 'layout': layout}
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise PrivacyError('EXPORT_FAILED') from None
+
+
+def finalize_review(vault_dir, document_id, review_token, text, manual_replacements=None, workspace_dir=None,
+                    export_format=None):
     """Store a new immutable reviewed copy; never rewrite the original or auto copy."""
     try:
         vault = Path(vault_dir)
@@ -521,6 +794,8 @@ def finalize_review(vault_dir, document_id, review_token, text, manual_replaceme
                 for item in manual):
             raise PrivacyError('INVALID_INPUT')
         revision = uuid4().hex
+        if export_format is not None:
+            return _export_review(vault, document, preview, text, export_format, revision)
         name = '已复核脱敏文字-' + revision[:16] + '.txt'
         safe = _private_child(vault, 'safe', name)
         record = {'document_id': identifier, 'revision': revision, 'safe_file': 'safe/' + name,

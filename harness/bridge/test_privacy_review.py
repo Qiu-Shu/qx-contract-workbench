@@ -6,6 +6,33 @@ from pathlib import Path
 import privacy
 
 
+def test_word_download_is_bound_to_the_archived_source_and_review(tmp_path):
+    from docx import Document
+    source = tmp_path / 'private-name.docx'
+    doc = Document()
+    doc.add_paragraph('姓名：林晓岚。')
+    doc.save(source)
+    vault = tmp_path / 'private'
+    prepared = privacy.prepare_upload(str(source), str(vault), review=True)
+    preview = json.loads(Path(prepared['review_path']).read_text(encoding='utf-8'))
+    assert preview['export_format'] == 'docx'
+    args = dict(vault_dir=str(vault), document_id=preview['document_id'], review_token=preview['review_token'],
+                text=preview['safe_text'] + '\n已核对。', export_format='docx')
+    assert privacy.finalize_review(**{**args, 'review_token':'bad'})['status'] == 'failed'
+    assert privacy.finalize_review(**{**args, 'export_format':'pdf'})['status'] == 'failed'
+    source.unlink()
+    result = privacy.finalize_review(**args)
+    assert result['status'] == 'ready', result
+    path = Path(result['safe_path'])
+    assert path.parent == vault / 'exports' and path.name == result['display_name']
+    assert result['layout'] in ('layout', 'reflow') and path.suffix == '.docx'
+    assert '\n'.join(p.text for p in Document(path).paragraphs) == args['text']
+    archived = Path(prepared['review_path']).parent / 'original.docx'
+    archived.write_bytes(b'changed')
+    assert privacy.finalize_review(**args)['error_code'] == 'SOURCE_CHANGED'
+    assert list((vault / 'exports').iterdir()) == [path]
+
+
 def test_entity_boundaries_and_stable_tokens(tmp_path):
     text = ('自有模型“星河教辅大模型”。包括但不限于甲方星河教辅大模型。'
             '甲方保证其星河教辅大模型已备案。基于乙方测评体系、训练体系形成的成果。'

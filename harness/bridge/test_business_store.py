@@ -3,10 +3,68 @@ from business_store import CaseStore
 from reader import parse
 
 
+def test_list_cases_counts_only_trusted_bound_case(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import business_server as server
+    cases = CaseStore(tmp_path)
+    a = cases.create('合成甲案')['id']
+    cases.create('合成乙案')
+    monkeypatch.setattr(server, 'cases', cases)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(meta={'qxProject': a}))
+    assert server.list_cases(ctx=ctx)['total'] == 1
+    assert [row['id'] for row in server.list_cases(query='甲案', ctx=ctx)['cases']] == [a]
+    assert server.list_cases(query='乙案', ctx=ctx) == {'cases': [], 'total': 0, 'next_offset': None}
+    assert server.list_cases(offset=1, ctx=ctx) == {'cases': [], 'total': 1, 'next_offset': None}
+    assert server.list_cases()['total'] == 2
+
+
 def material(store, name='evidence.txt', text='虚构材料：付款金额35000元。验收后十日内付款。'):
     path=store.root/name;path.write_text(text,encoding='utf8')
     store.store.register(name);parse(store.store,name)
     return path
+
+
+def test_requested_page_on_unpaged_text_reads_real_chunks_across_versions(tmp_path):
+    s=CaseStore(tmp_path);case=s.create('合成页码回放')['id']
+    path=material(s,'委托人基础登记.txt','甲'*4000+'乙'*4000+'最后一段')
+    s.link_materials(case,[path.name])
+    for version in (None,1):
+        first=s.read_material(case,path.name,page=1,limit=1,version=version,issue_receipts=True)
+        plain=s.read_material(case,path.name,limit=1,version=version,issue_receipts=True)
+        assert first['chunks']==plain['chunks'] and first['chunks'][0]['page'] is None
+        assert first['requested_page']==1 and first['page_filter_applied'] is False
+        assert '页码' in first['page_note'] and first['total_chunks']==3 and first['next_start']==1
+        second=s.read_material(case,path.name,start=1,limit=1,page=1,version=version)
+        assert second['chunks'][0]['ordinal']==1 and second['next_start']==2
+    assert first['material_version']==1
+    assert s.read_material(case,path.name,page=1,issue_receipts=True)['chunks'][0]['read_id']
+    path.write_text('新版本资料',encoding='utf8');s.link_materials(case,[path.name]);parse(s.store,path.name)
+    assert s.read_material(case,path.name,page=2,version=1)['chunks'][0]['text']=='甲'*4000
+    assert s.read_material(case,path.name,page=1)['chunks'][0]['text']=='新版本资料'
+
+
+def test_page_filter_honors_actual_anchors_in_live_and_snapshot_materials(tmp_path):
+    s=CaseStore(tmp_path);case=s.create('合成分页')['id']
+    # Inject genuinely page-labelled parser rows along with an unpaged annotation.
+    # A NULL page_count alone does not make a DOCX view unpaginated.
+    from docx import Document
+    for name in ('有页标.docx','有页标.pdf'):
+        file=tmp_path/name
+        if name.endswith('.docx'):
+            doc=Document();doc.add_paragraph('合成原件');doc.save(file)
+        else:
+            from pypdfium2 import PdfDocument
+            with PdfDocument.new() as pdf:
+                pdf.new_page(300,400);pdf.new_page(300,400);pdf.save(file)
+        s.store.register(name)
+        with s.db() as db:
+            db.execute("UPDATE materials SET status='ready',page_count=? WHERE path=?",(None if name.endswith('.docx') else 2,name))
+            db.executemany('INSERT INTO chunks VALUES(?,?,?,?,?)',[(name,0,1,'p:1','第一页'),(name,1,2,'p:2','第二页'),(name,2,None,'note','无页注')])
+        s.link_materials(case,[name])
+        for v in (None,1):
+            assert [c['text'] for c in s.read_material(case,name,page=2,version=v)['chunks']]==['第二页']
+            missing=s.read_material(case,name,page=3,version=v)
+            assert missing['chunks']==[] and 'page_note' not in missing
 
 
 def test_cases_notes_and_corrections_survive_reopen_without_merging_names(tmp_path):

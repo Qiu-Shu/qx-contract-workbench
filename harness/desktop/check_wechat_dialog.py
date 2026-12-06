@@ -56,14 +56,16 @@ try:
         page.on('pageerror', lambda error: report['errors'].append(str(error)))
         page.goto(runtime['url'], wait_until='domcontentloaded')
         try:
-            page.get_by_role('dialog', name='预览版说明').get_by_role('button', name='继续', exact=True).click(timeout=5000)
+            page.get_by_role('button', name='开始使用', exact=True).click(timeout=5000)
         except Exception:
             pass
-        entry = page.get_by_role('button', name='微信连接', exact=True)
-        expect(entry).to_be_visible(timeout=40000)
+        expect(page.get_by_role('dialog', name='欢迎使用庭序 律师 AI')).to_have_count(0)
+        more = page.get_by_role('button', name='其他功能', exact=True)
+        entry = page.get_by_role('group', name='其他功能', exact=True).get_by_role('button', name='微信连接', exact=True)
+        expect(more).to_be_visible(timeout=40000)
         initial_url = page.url
-        assert entry.bounding_box()['y'] < page.locator('[data-qx-balance]').bounding_box()['y']
-        entry.focus()
+        assert more.bounding_box()['y'] < page.locator('[data-qx-balance]').bounding_box()['y']
+        more.press('Enter')
         entry.press('Enter')
         dialog = page.get_by_role('dialog', name='微信连接', exact=True)
         expect(dialog).to_be_visible()
@@ -103,12 +105,13 @@ try:
             assert page.evaluate("document.activeElement === document.body || document.querySelector('.qx-wx').contains(document.activeElement)")
         page.keyboard.press('Escape')
         expect(dialog).to_have_count(0)
-        expect(entry).to_be_focused()
+        expect(more).to_be_focused()
         page.evaluate("window.__qxOpenWechatRequested=true;window.dispatchEvent(new Event('qx-open-wechat'))")
         expect(dialog).to_be_visible()
         dialog.get_by_role('button', name='关闭微信连接', exact=True).click()
         expect(dialog).to_have_count(0)
         page.get_by_role('button', name='收起侧边栏', exact=True).click()
+        more.click()
         expect(entry).to_be_visible()
         entry.click()
         expect(dialog).to_be_visible()

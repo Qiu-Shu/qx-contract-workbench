@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,113 @@ class KnowledgeTests(unittest.TestCase):
                 db.execute('INSERT INTO chunks VALUES(?,?,?,?,?)', (key, ordinal, None, f'text:{ordinal}', value))
         self.kb.set_state(identifier, 'ready')
         return identifier, path
+
+    def test_fixed_receipt_after_reparse_archive_and_revoke(self):
+        from copy import deepcopy
+        a = KnowledgeStore(self.directory.name, project='case-a')
+        b = KnowledgeStore(self.directory.name, project='case-b')
+        identifier, path = self.document(['合成原句。'])
+        with self.kb.store.db() as db:
+            db.execute('INSERT INTO kb_access VALUES(?,?)',(identifier,'case-a'))
+        read = a.read(identifier)['chunks'][0]
+        saved, quote = read['receipt'], read['text']
+        self.assertEqual(a.search('合成')['matches'][0]['document_id'],identifier)
+        self.assertEqual(b.search('合成')['matches'],[])
+        self.assertEqual(b.list()['total'],0)
+        for check in (lambda:b.citation(read['citation']),lambda:b.source(identifier),lambda:b.history(saved,quote),lambda:b.register(identifier,path.name)):
+            with self.assertRaises(ValueError): check()
+        with self.kb.store.db() as db:
+            db.execute("UPDATE chunks SET location='changed',text='另一种解析' WHERE path=?", (self.kb.store.key(path),))
+        with self.assertRaisesRegex(ValueError,'解析内容'): a.citation(read['citation'])
+        a.archive(identifier)
+        self.assertEqual(a.history(saved,quote)['text'],quote)
+        import os
+        stat=path.stat();os.utime(path,ns=(stat.st_atime_ns,stat.st_mtime_ns+5000000000))
+        self.assertEqual(a.history(saved,quote)['text'],quote)
+        damaged=deepcopy(saved);damaged['location']='other'
+        with self.assertRaisesRegex(ValueError,'损坏'): a.history(damaged,quote)
+        with self.assertRaisesRegex(ValueError,'损坏'): a.history(saved,'改写')
+        with self.kb.store.db() as db: db.execute('DELETE FROM kb_access WHERE document_id=?',(identifier,))
+        with self.assertRaises(ValueError): a.history(saved,quote)
+
+    def test_explicit_single_task_links_adopt_only_existing_owner(self):
+        one,_=self.document(['第一份合成资料']);two,_=self.document(['第二份合成资料'])
+        with self.kb.store.db() as db:db.executemany('INSERT INTO kb_access VALUES(?,?)',[(one,'temp_job'),(two,'other_case')])
+        case=KnowledgeStore(self.directory.name,'created_case')
+        case.adopt_library('temp_job',[one,two,'non-library-resource'])
+        self.assertEqual([d['id'] for d in case.list()['documents']],[one])
+        self.assertEqual(KnowledgeStore(self.directory.name,'*').list()['total'],0)
+
+    def test_registered_archive_quality_in_search_read_history_and_backup(self):
+        a = KnowledgeStore(self.directory.name, project='case-a')
+        identifier, path = self.document(['征求意见稿属于历史样本。'])
+        quality={'type_candidates':['draft_rule','historical_form'],'markers':{'征求意见稿':{}},
+                 'allowed_use':'private_review','contains_project_data':'candidate','review_state':'needs_review',
+                 'page_coverage':{'total':5,'pages_with_text':2,'seen_without_text':[2,3],'unparsed':[5]},
+                 'spreadsheet':{'indexed_formula_cells':8,'indexed_formula_cells_with_cached_value':3,'formulas_executed':False}}
+        with a.store.db() as db:
+            db.execute('INSERT INTO kb_access VALUES(?,?)',(identifier,'case-a'))
+            db.execute('CREATE TABLE archive_qualities(document_id TEXT PRIMARY KEY,metadata_json TEXT NOT NULL)')
+            db.execute('INSERT INTO archive_qualities VALUES(?,?)',(identifier,json.dumps(quality)))
+            db.execute('CREATE TABLE archive_origins(batch TEXT,member TEXT,sha256 TEXT,document_id TEXT,scope TEXT,PRIMARY KEY(batch,member))')
+            db.execute("INSERT INTO archive_origins SELECT 'batch','alias.doc',sha256,id,'case-a' FROM kb_documents WHERE id=?",(identifier,))
+        self.assertIn('draft_rule',a.search('征求意见稿')['matches'][0]['source_quality']['type_candidates'])
+        row=a.read(identifier)['chunks'][0]
+        self.assertEqual(row['receipt']['source_quality']['page_coverage'],
+                         {'total':5,'pages_with_text':2,'pages_seen_without_text':2,'unparsed_pages':1})
+        self.assertEqual(row['receipt']['source_quality']['spreadsheet'],quality['spreadsheet'])
+        self.assertEqual(a.citation(row['citation'])['receipt']['source_quality']['allowed_use'],'private_review')
+        from knowledge_transfer import export_backup,restore_backup
+        with tempfile.TemporaryDirectory() as target:
+            backup=Path(target)/'backup.zip'
+            export_backup(a,backup)
+            restored=KnowledgeStore(Path(target)/'ws',project='case-a')
+            restore_backup(restored,backup)
+            history=restored.history(row['receipt'],row['text'])
+            self.assertEqual(history['source_quality']['markers'],['征求意见稿'])
+            self.assertEqual(restored.citation(row['citation'])['receipt']['source_quality'],row['receipt']['source_quality'])
+            with restored.store.db() as db:self.assertEqual(db.execute('SELECT member FROM archive_origins').fetchone()[0],'alias.doc')
+
+    def test_failed_page_does_not_loop_forever(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        identifier,_=self.document(['可读部分'])
+        failed={'ok':True,'result':{'next_page':1,'status':'partial','failed_pages':[1]}}
+        with patch('knowledge.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps(failed))) as parse:
+            self.assertEqual(self.kb.index(identifier)['failed_pages'],[1])
+            parse.assert_called_once()
+
+    def test_failed_first_window_still_indexes_later_pages(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        identifier,_=self.document(['可读部分'])
+        seen=[]
+        def parse(_command,**options):
+            seen.append(json.loads(options['input'])['start_page'])
+            return SimpleNamespace(returncode=0,stdout=json.dumps({'ok':True,'result':{
+                'next_page':1,'status':'partial','total_pages':43,'failed_pages':[1]}}))
+        with patch('knowledge.subprocess.run',side_effect=parse):
+            self.assertEqual(self.kb.index(identifier)['status'],'partial')
+        self.assertEqual(seen,[1,21,41])
+
+    def test_migrate_only_linked_legacy_documents_and_never_regrant(self):
+        import os, sqlite3
+        from unittest.mock import patch
+        known,_=self.document(['一个合成资料'])
+        self.document(['其他来源'])
+        path=Path(self.directory.name)/'layered.sqlite'
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE projects(id TEXT)');db.execute('CREATE TABLE resources(document TEXT,project TEXT)')
+            db.executemany('INSERT INTO projects VALUES(?)',[('first',),('second',)])
+            db.executemany('INSERT INTO resources VALUES(?,?)',[(known,'first'),(known,'second')])
+        db.close()
+        with patch.dict(os.environ,{'QX_KB_LEGACY_DB':str(path)}):
+            for project in ('first','second'):
+                kb=KnowledgeStore(self.directory.name,project)
+                self.assertEqual([d['id'] for d in kb.list()['documents']],[known])
+            with kb.store.db() as db: db.execute('DELETE FROM kb_access WHERE project=?',('first',))
+            self.assertEqual(KnowledgeStore(self.directory.name,'first').list()['documents'],[])
+            self.assertEqual(KnowledgeStore(self.directory.name,'*').list()['documents'],[])
 
     def test_boundary_match_has_both_verifiable_citations(self):
         identifier, _ = self.document(['x' * 3998 + '劳动', '合同解除'])

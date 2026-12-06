@@ -160,3 +160,9 @@ test('completed is the Harness success reason; interrupted or failed partial tex
     assert.equal(f.messages.length,1);
   }
 });
+
+test('Douyin summaries identify the platform and avoid treating video descriptions as transcripts',async t=>{
+ const f=await fixture(t);
+ await f.delivery.deliver({...report,profile:{...report.profile,platform:'douyin'},items:[]});
+ const text=f.messages[0].content[0].text;assert.match(text,/抖音/);assert.match(text,/视频描述.*转写/);
+});

@@ -57,6 +57,65 @@ test('session event subscriptions rebind, ignore live chunks and release every l
   assert.equal(hub.store('b').getSnapshot().model.sessionId,'b');
   hub.dispose();assert.equal(replacement.size(),0);assert.equal(list.size(),0);assert.equal(mounted.size(),0);
 });
+test('a cached legal read is invisible until its host turn is authorized, including stale in-flight decisions',async()=>{
+  const w=await load({AbortController}),bus=new EventTarget(),pending=[];
+  w.addEventListener=bus.addEventListener.bind(bus);w.removeEventListener=bus.removeEventListener.bind(bus);
+  w.fetch=(url,opts)=>new Promise(resolve=>{pending.push({url,opts,finish:(ok,turn=1)=>resolve({ok,json:async()=>({turn,allowed:ok})})});});
+  const law={id:'local',turn:1,lawReceipt:true,reference:'LAW:'+'1'.repeat(64),title:'旧案来源',text:'旧案原句',
+    quality:{context:{conduct_date:'2024-02-12'}},locators:[{label:'旧案位置'}]};
+  const eventSource=observable({entries:[{type:'event'}]}),mounted=observable('s');
+  const ctx={sessions:{list:observable({}),binding:()=>({eventSource})},sidebarRight:{mounted}};
+  const model={build:({sessionId,entries})=>({sessionId,messages:[],sources:entries.length?[law]:[]})};
+  const hub=w.qxCreateEvidenceHub(ctx,model),store=hub.store('s');const visible=()=>store.getSnapshot().model.sources;
+  assert.deepEqual([...visible()],[]);assert.equal(pending.length,1);
+  assert.equal(pending[0].url,'/api/qx-knowledge/law-turn-access?sessionId=s&turn=1');assert.equal(pending[0].opts.cache,'no-store');
+  pending[0].finish(true);await new Promise(setImmediate);assert.equal(visible()[0],law);
+  bus.dispatchEvent(new Event('qx-knowledge-binding-changed'));assert.deepEqual([...visible()],[]);
+  bus.dispatchEvent(new Event('qx-knowledge-binding-changed'));pending[1].finish(true);pending[2].finish(false);
+  await new Promise(setImmediate);assert.deepEqual([...visible()],[]);
+  bus.dispatchEvent(new Event('focus'));pending[3].finish(true,2);await new Promise(setImmediate);assert.deepEqual([...visible()],[]);
+  bus.dispatchEvent(new Event('focus'));pending[4].finish(true);await new Promise(setImmediate);assert.equal(visible()[0],law);
+  bus.dispatchEvent(new Event('blur'));assert.deepEqual([...visible()],[]);hub.dispose();
+});
+test('a completed native law answer retries a denied or pending turn check without polling streamed tokens',async()=>{
+  const w=await load({AbortController}),pending=[];
+  w.fetch=()=>new Promise(resolve=>pending.push(ok=>resolve({ok,json:async()=>({turn:1,allowed:ok})})));
+  const item=(seq,type,data)=>({type:'event',event:{seq,type,data}}),start=item(1,'turn/start',{turn:1});
+  const read=item(3,'tool/result',{turn:1}),law={turn:1,lawReceipt:true,latestSeq:3,text:'受当前案件约束'};
+  const source=observable({entries:[start,read]}),model={build:({entries})=>({sources:entries.length?[law]:[],messages:[]})};
+  const hub=w.qxCreateEvidenceHub({sessions:{list:observable({}),binding:()=>({eventSource:source})},sidebarRight:{mounted:observable('s')}},model);
+  const visible=()=>hub.store('s').getSnapshot().model.sources.length;
+  assert.equal(pending.length,1);pending[0](false);await new Promise(setImmediate);assert.equal(visible(),0);
+  source.set({entries:[start,read,{type:'transient',event:{type:'assistant/live-chunk'}}]});assert.equal(pending.length,1);
+  const notice=item(4,'user/message',{source:{kind:'qx-knowledge-budget',form:'notice'}});
+  source.set({entries:[start,read,notice]});assert.equal(pending.length,2);
+  const answer=item(5,'assistant/message',{turn:1,message:{role:'assistant',content:[{type:'text',text:'合成回答。'}]}});
+  source.set({entries:[start,read,notice,answer]});assert.equal(pending.length,3);
+  pending[1](true);await new Promise(setImmediate);assert.equal(visible(),0);
+  pending[2](true);await new Promise(setImmediate);assert.equal(visible(),1);hub.dispose();
+});
+test('native law tool cards replace the default raw input and result viewer before turn access',async()=>{
+  const w=await load({Event,AbortController}),bus=new EventTarget(),slots=new Map();
+  w.addEventListener=bus.addEventListener.bind(bus);w.removeEventListener=bus.removeEventListener.bind(bus);w.dispatchEvent=bus.dispatchEvent.bind(bus);
+  let allowed=false;w.fetch=async()=>({ok:allowed,json:async()=>({turn:1,allowed})});
+  const source={id:'private-title',turn:1,lawReceipt:true,reference:'LAW:'+'a'.repeat(64),text:'private-quote',provenance:[{callId:'law-read'}]};
+  w.qxEvidenceModel={build:({entries})=>({sources:entries.length?[source]:[],messages:[]})};
+  const eventSource=observable({entries:[{type:'event'}]});
+  const ctx={sessions:{list:observable({}),binding:()=>({eventSource})},sidebarRight:{mounted:observable('s')},sidebarRightTabs:{register:()=>()=>{}},
+    slots:{inject:(_name,register)=>register(),register:(slot,render)=>{slots.set(slot.key,{slot,render});return()=>{};}}};
+  const React={createElement:(tag,props,...children)=>({tag,props,children}),useMemo:f=>f(),useSyncExternalStore:(_subscribe,get)=>get()};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  for(const name of ['search_law','read_law']){
+    const {slot,render}=slots.get('mcp__qx_knowledge__'+name);
+    const tree=render({...slot.inject('s'),callId:'law-read',phase:'result',block:{raw:source}});
+    const text=JSON.stringify(tree);assert(text.includes('法规查阅记录'));
+    for(const privateValue of [source.id,source.reference,source.text,'核对本轮资料'])assert(!text.includes(privateValue));
+  }
+  allowed=true;bus.dispatchEvent(new Event('qx-knowledge-binding-changed'));await new Promise(setImmediate);
+  const {slot,render}=slots.get('mcp__qx_knowledge__read_law');
+  assert(JSON.stringify(render({...slot.inject('s'),callId:'law-read',phase:'result'})).includes('核对本轮资料'));
+  dispose();
+});
 test('source focus highlights only a literal quoted passage present in the saved original',async()=>{
   const {qxEvidenceExactQuote:quote}=await load();
   assert.equal(quote('请看“明确约定通知期限”的内容',{status:'read-text',text:'双方应当明确约定通知期限。'}),'明确约定通知期限');
@@ -66,7 +125,8 @@ test('source focus highlights only a literal quoted passage present in the saved
 });
 test('a clicked legal citation takes only its attached sentence and location, including a quotation after the link',async()=>{
   const window=await load();
-  vm.runInNewContext(await readFile(new URL('./evidence-model.js',import.meta.url),'utf8'),{window,URL});
+  for(const file of ['citation-layout.cjs','evidence-model.js'])
+    vm.runInNewContext(await readFile(new URL(file,import.meta.url),'utf8'),{window,URL});
   const {citationText:bind}=window.qxEvidenceModel;
   const first=bind('上一句涉及《其他办法》第九条。依《演示办法》第三条：“应当当场登记。”（','原文','）。');
   assert.equal(first.quote,'应当当场登记。');
@@ -141,7 +201,7 @@ test('checking a regulation in the library keeps the original answer’s summary
   let index,initial=true;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children}),Fragment:Symbol('fragment'),
     useMemo:read=>read(),useSyncExternalStore:(_subscribe,get)=>get(),useRef:current=>({current}),
-    useEffect:fn=>{if(initial)effects.push(fn)},useState:value=>{
+    useLayoutEffect:fn=>{if(initial)effects.push(fn)},useEffect:fn=>{if(initial)effects.push(fn)},useState:value=>{
       const slot=index++;if(initial)states[slot]=value;
       return [states[slot],next=>{states[slot]=typeof next==='function'?next(states[slot]):next}];
     }};
@@ -153,7 +213,7 @@ test('checking a regulation in the library keeps the original answer’s summary
   render();initial=false;
   const cleanups=effects.map(run=>run()).filter(fn=>typeof fn==='function');
   const before=nodes(render());
-  assert.ok(before.some(e=>e.children.includes('搜索时取得的摘要')));
+  assert.ok(!before.some(e=>e.children.includes('搜索时取得的摘要')),'旧事件没有权限标记，显示摘要前必须重新核对当前授权');
   assert.ok(!before.some(e=>e.type==='mark'));
   await before.find(e=>e.type==='button'&&e.children.includes('核对资料原文')).props.onClick();
   await new Promise(setImmediate);
@@ -274,4 +334,29 @@ test('stored contract receipt is checked by session, saved answer, locator, vers
   returned={...data,text:'changed'};await assert.rejects(read(source,options),/不一致/);
   session='other';await assert.rejects(read(source,options),/切换/);
   assert.equal(calls,2);
+});
+
+test('plain and inline LAW markers create a clickable saved-answer link outside code markup',async()=>{
+  const w=await load({Event,AbortController}),reference='LAW:'+'a'.repeat(64),sentence='“合成条文。” '+reference;
+  const message={id:'law-answer',seq:9,turn:1,text:sentence},source={turn:1,recorded:true,fixedReceipt:true,lawReceipt:true,reference};
+  vm.runInNewContext(await readFile(new URL('./citation-layout.cjs',import.meta.url),'utf8'),{window:w,URL});
+  w.qxEvidenceModel={build:({entries})=>({messages:[message],sources:entries.length?[source]:[]}),citationsForMessage:model=>model.sources,
+    explicitReferences:w.qxCitationLayout.explicitReferences};
+  w.location={origin:'https://example.invalid'};w.dispatchEvent=()=>{};
+  const eventSource=observable({entries:[{type:'event'}]});
+  w.fetch=async()=>({ok:true,json:async()=>({turn:1,allowed:true})});
+  const ctx={sidebarRight:{mounted:observable('s')},sidebarRightTabs:{register:()=>()=>{}},sessions:{list:observable({}),binding:()=>({eventSource})},
+    slots:{inject:(_name,attach)=>attach(),register:()=>()=>{}}};
+  const dispose=w.qxInstallEvidence(ctx,{});
+  assert.equal(w.qxEvidenceLinkedBlocks([{kind:'text',text:sentence}],'s','law-answer')[0].text,sentence);
+  await new Promise(setImmediate);
+  const [block]=w.qxEvidenceLinkedBlocks([{kind:'text',text:sentence}],'s','law-answer');
+  assert.ok(block.text.includes('answer-evidence?sessionId=s&messageSeq=9&reference='+encodeURIComponent(reference)));
+  const inline='合成条文。 `'+reference+'`';
+  const [linked]=w.qxEvidenceLinkedBlocks([{kind:'text',text:inline}],'s','law-answer');
+  assert.ok(linked.text.includes('['+reference+']('));
+  assert.ok(!linked.text.includes('`'));
+  const example='示例：`'+reference+'`';
+  assert.equal(w.qxEvidenceLinkedBlocks([{kind:'text',text:example}],'s','law-answer')[0].text,example);
+  dispose();
 });

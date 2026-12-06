@@ -24,12 +24,15 @@ function child(root,relative){
   if(!result.startsWith(path.resolve(root)+path.sep))throw Error('Invalid source manifest path');
   return result;
 }
-async function verifySources(stage,verifiedBase){
+async function verifySources(stage,verifiedBase,sourceRoot=path.resolve(__dirname,'..')){
   const manifest=JSON.parse(fs.readFileSync(path.join(stage,'source-manifest.json'),'utf8'));
-  const candidate=path.join(stage,'win-unpacked'),root=path.resolve(__dirname,'..'),asar=load('@electron/asar');
+  const candidate=path.join(stage,'win-unpacked'),asar=load('@electron/asar');
+  const packed=path.join(candidate,'resources/app.asar');
+  // A refreshed overlay can replace the file after a previous check read its header.
+  if(manifest.files.some(item=>item.target.startsWith('app.asar/')))asar.uncache(packed);
   for(const item of manifest.files){
-    if(await hash(child(root,item.source))!==item.sha256)throw Error('Source changed after staging: '+item.source);
-    const actual=item.target.startsWith('app.asar/')?createHash('sha256').update(asar.extractFile(path.join(candidate,'resources/app.asar'),item.target.slice(9))).digest('hex'):await hash(child(candidate,item.target));
+    if(await hash(child(sourceRoot,item.source))!==item.sha256)throw Error('Source changed after staging: '+item.source);
+    const actual=item.target.startsWith('app.asar/')?createHash('sha256').update(asar.extractFile(packed,item.target.slice(9))).digest('hex'):await hash(child(candidate,item.target));
     if(actual!==item.sha256)throw Error('Candidate differs from source: '+item.target);
   }
   for(const item of manifest.generated)if(await hash(child(candidate,item.target))!==item.sha256)throw Error('Generated candidate changed: '+item.target);

@@ -224,6 +224,54 @@ function assertNoLinks(root,target){
     catch(error){if(error.code!=='ENOENT')throw error;}
   }
 }
+// Run before DSH opens its workspace registry. A move creates a distinct default
+// when historical sessions refer to the old cwd; those sessions keep their IDs and paths.
+function migrateInstalledWorkspace(data,previousData,payload){
+  const registry=path.join(data,'.local/dsh-home/storages/workspace.json');
+  if(!fs.existsSync(registry))return;
+  assertNoLinks(data,registry);
+  const original=fs.readFileSync(registry,'utf8'),record=JSON.parse(original);
+  const state=record.global,rows=record.tables?.workspaces,id=state?.defaultWorkspaceId;
+  if(record.unit?.name!=='workspace'||record.unit.version!==2||state?.initialized!==true||
+     state.pendingMutation||!Array.isArray(state.workspaceIds)||!state.workspaceIds.includes(id))return;
+  const current=rows?.[id];
+  if(!current||typeof current.path!=='string'||!path.isAbsolute(current.path)||!Array.isArray(current.sessionIds))return;
+  const legacy=current.title==='default-workspace'&&path.basename(current.path)==='default-workspace'&&path.basename(path.dirname(current.path))==='deepseek-harness';
+  const moved=typeof previousData==='string'&&path.isAbsolute(previousData)&&current.title==='workspace'&&path.relative(path.join(previousData,'workspace'),current.path)==='';
+  if(!legacy&&!moved)return;
+  let legal=path.join(data,'workspace');
+  const patch=path.join(data,'.local/dsh-home/profiles/web/cordis.patch.yml');
+  if(fs.existsSync(patch)){
+    const text=fs.readFileSync(patch,'utf8');let settings;
+    try{settings=JSON.parse(text);}catch{settings=migrationYaml(bundledYaml(payload)).load(text);}
+    const explicit=providerConfig(settings,'qx-desktop-session').workspace;
+    if(explicit!==undefined){
+      if(typeof explicit!=='string'||!path.isAbsolute(explicit))return;
+      legal=explicit;
+    }
+  }
+  fs.mkdirSync(legal,{recursive:true});
+  const target=fs.realpathSync(legal);
+  if(path.relative(target,current.path)==='')return;
+  const existing=state.workspaceIds.find(candidate=>typeof rows[candidate]?.path==='string'&&path.relative(rows[candidate].path,target)==='');
+  const now=new Date().toISOString();
+  if(existing){
+    state.defaultWorkspaceId=existing;
+  }else if(current.sessionIds.length){
+    const replacement=randomUUID();
+    rows[replacement]={path:target,title:path.basename(legal),sessionIds:[],createdAt:now,updatedAt:now};
+    state.workspaceIds.splice(state.workspaceIds.indexOf(id),0,replacement);
+    state.defaultWorkspaceId=replacement;
+  }else{
+    Object.assign(current,{path:target,title:path.basename(legal),updatedAt:now});
+  }
+  const backup=path.join(data,'.local/migrations','legal-workspace-'+createHash('sha256').update(original).digest('hex').slice(0,16)+'.json');
+  assertNoLinks(data,backup);
+  fs.mkdirSync(path.dirname(backup),{recursive:true});
+  if(!fs.existsSync(backup))atomicWrite(backup,original);
+  if(fs.readFileSync(registry,'utf8')!==original)throw Error('Workspace registry changed during initialization.');
+  atomicWrite(registry,JSON.stringify(record,null,2)+'\n');
+}
 function atomicWrite(file,contents){
   const temporary=path.join(path.dirname(file),`.${path.basename(file)}.${randomUUID()}.tmp`);
   let descriptor;
@@ -429,6 +477,12 @@ function migrateInstalledModelRecovery(options){
   return migrateInstalled(options,{version:'model-recovery-v1',ids:['llm-deepseek'],providerOverride:true});
 }
 
+function migrateInstalledTemplateDrafting(options){
+  const sectionHeading='按办事目标自动起草 Word';
+  if(!knowledgeSection(options.seedInstructions,sectionHeading))return {status:'deferred',changedFiles:[]};
+  return migrateInstalled(options,{version:'template-drafting-v1',ids:[],withInstructions:true,sectionHeading});
+}
+
 function migrateInstalledContract({data,payload}){
   data=path.resolve(data);
   const version='contract-delivery-v1',migrationRoot=path.join(data,'.local/migrations');
@@ -512,7 +566,22 @@ function migrateInstalledSkillQuality(options){
   const fileVersion=revision===1?spec.version:spec.version+'-files-'+revision;
   const instruction=spec.caseNoteInstruction;
   if(instruction&&![instruction.previousSha256,instruction.sha256].every(h=>/^[a-f0-9]{64}$/.test(h)))throw Error('Invalid case note instruction hashes.');
-  const files=migrateSkillFiles(options,{version:fileVersion,defaults,targets,instruction});
+  // A completed previous revision has already handled unrelated defaults and instructions.
+  // Keep a user-restored older default outside this revision's changes untouched.
+  const changedPaths=spec.fileRevisionChanges?.[revision];
+  let fileDefaults=defaults,fileInstruction=instruction;
+  if(changedPaths!==undefined){
+    if(revision<2||!Array.isArray(changedPaths)||!changedPaths.length||new Set(changedPaths).size!==changedPaths.length||
+      !changedPaths.every(relative=>typeof relative==='string'&&Object.hasOwn(defaults,relative)))throw Error('Invalid Skill quality revision paths.');
+    const previousVersion=revision===2?spec.version:spec.version+'-files-'+(revision-1);
+    const data=path.resolve(options.data),previousMarker=path.join(data,'.local/migrations',previousVersion+'.json');
+    assertNoLinks(data,previousMarker);
+    if(fs.existsSync(previousMarker)){
+      fileDefaults=Object.fromEntries(changedPaths.map(relative=>[relative,defaults[relative]]));
+      fileInstruction=undefined;
+    }
+  }
+  const files=migrateSkillFiles(options,{version:fileVersion,defaults:fileDefaults,targets,instruction:fileInstruction});
   if(files.status==='deferred')return files;
   const sectionHeading=headings[versionIndex];
   if(!knowledgeSection(options.seedInstructions||'',sectionHeading))return {...files,status:'deferred'};
@@ -582,4 +651,4 @@ function migrateSkillFiles({data,payload},{version,defaults,targets={},instructi
   return {status:pending.length?'deferred':'applied',backupDirectory,changedFiles,preservedCustom};
 }
 
-module.exports={migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots};
+module.exports={migrateInstalledWorkspace,migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots};

@@ -389,7 +389,21 @@ def create_snapshot(source, destination, plan, pg_tools=None):
                 if name not in postgres_files and re.search(r'\.(sqlite|db)-(wal|shm|journal)$', name, re.I):
                     fail('BACKUP_ORPHAN_DATABASE_SIDEFILE')
                 target = destination / relocated.get(name,name); target.parent.mkdir(parents=True, exist_ok=True)
-                if name in databases:
+                law_index = re.fullmatch(r'workspace/\.qx-law-library/generations/([0-9a-f]{32})/search\.sqlite', name)
+                manifest_path = (raw / name).with_name('manifest.json')
+                if law_index and manifest_path.is_file():
+                    # A published law generation binds its SQLite file bytes and timestamp.
+                    # SQLite backup rewrites the header, invalidating existing law references.
+                    manifest = read_json(manifest_path)
+                    index = raw / name
+                    if (name not in databases or manifest.get('generation_id') != law_index[1] or
+                            manifest.get('state') != 'ready' or digest(index) != manifest.get('index_sha256') or
+                            index.stat().st_mtime_ns != manifest.get('index_mtime_ns') or
+                            any(name + side in before for side in ('-wal', '-shm', '-journal'))):
+                        fail('BACKUP_LAW_GENERATION_INVALID')
+                    shutil.copy2(index, target)
+                    check_database(target)
+                elif name in databases:
                     deadline = time.monotonic() + 60
                     def progress(*_):
                         if time.monotonic() > deadline:

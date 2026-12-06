@@ -32,7 +32,7 @@ test('real adapter, routes, scheduler, source archive, project binding and selec
   const note={id:noteId,title:'合成劳动争议选题',desc:'合成正文：讨论用工变更中的沟通问题。',type:'normal',user:{nickname:'合成作者'},liked_count:'88',comments_count:'9',collected_count:'12',shared_count:'1',timestamp:now,time:now};
   const watcher=await installContentWatch(ctx,{stateDir,workspace:join(stateDir,'workspace')},{schedule:false,fetchImpl:async(url,options)=>{
     const u=new URL(url);assert.equal(u.origin,'https://api.justoneapi.com');assert.equal(u.searchParams.get('token'),token);assert.equal(options.redirect,'error');requests.push(u.pathname);
-    if(u.pathname.endsWith('/search-note/v4'))return Response.json({code:0,data:{notes:[note]}});
+    if(u.pathname.endsWith('/search-note/v2'))return Response.json({code:0,data:{items:[{model_type:'note',note}]}});
     assert.equal(u.pathname,'/api/xiaohongshu/get-note-detail/v1');return Response.json({code:0,data:[{model_type:'note',note_list:[note]}]});
   }});
   t.after(async()=>{await watcher.dispose();knowledge.dispose();await rm(stateDir,{recursive:true,force:true});});

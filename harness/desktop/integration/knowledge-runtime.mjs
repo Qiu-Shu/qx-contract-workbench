@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {libraryAnswerDocuments} from '../../plugins/knowledge/history.mjs';
 import {fail,text,id} from './knowledge-store.mjs';
 import {attachmentReference} from './knowledge-materials.mjs';
 export const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -37,6 +38,17 @@ export function createSessionSource(ctx){
   }
   return {
     metadata,
+    async libraryDocuments(session,resolveEntry){
+      if(!ctx.sessionQuery.readSurface)return new Map();
+      const {events}=await ctx.sessionQuery.readSurface(session);
+      if(!events.some(e=>e.type==='user/message'&&e.data?.source?.kind==='compact-checkpoint'))return libraryAnswerDocuments(events,resolveEntry);
+      const history=[];
+      for(const r of await ctx.sessionQuery.listEvents(session)){
+        if(!['assistant/message','tool/result','tool/call'].includes(r.type))continue;
+        history.push((await ctx.sessionQuery.readEvent({sessionId:session,seq:r.seq,before:0,after:0})).target);
+      }
+      return libraryAnswerDocuments(history,resolveEntry);
+    },
     async userTurn(session){const rows=(await metadata(session)).records.filter(r=>r.type==='user/message').reverse().slice(0,64);for(const row of rows){const event=(await ctx.sessionQuery.readEvent({sessionId:session,seq:row.seq,before:0,after:0})).target;if(event.data?.source?.kind==='user')return row.seq;}return null;},
     list:async()=>(await ctx.sessionQuery.listSessions()).map(r=>({id:r.header.id,title:r.displayTitle||r.title||r.header.title})),
     title:async session=>(await ctx.sessionQuery.readTitleSnapshot?.(session))?.title?.title,
@@ -82,7 +94,7 @@ export function localExtraction(batch){
     sources:[{seq:m.seq,offset:m.offset,quote:m.text.slice(0,Math.min(200,m.text.length))}]})).slice(0,12)};
 }
 export class KnowledgeRunner{
-  constructor({store,source,model,inheritFrom,now=()=>Date.now()}){Object.assign(this,{store,source,model,inheritFrom,now});this.running=null;this.controller=null;this.generation=0;this.sourceEpochs=new Map();}
+  constructor({store,source,model,inheritFrom,now=()=>Date.now()}){Object.assign(this,{store,source,model,inheritFrom,now});this.running=null;this.controller=null;this.generation=0;this.sourceEpochs=new Map();this.libraryOrigins=new Map();}
   async ensureScope(session){
     const rows=await this.source.list(),row=rows.find(s=>s.id===session);if(!row)fail('该对话不存在',404);
     const scope=this.store.ensureSession(session,row),parent=this.inheritFrom?.(session);
@@ -94,12 +106,17 @@ export class KnowledgeRunner{
   }
   pause(){this.generation++;this.controller?.abort();}
   async verifySnapshot(session,version,epoch){
-    if(await this.source.current(session)!==version||(this.sourceEpochs.get(session)||0)!==epoch)fail('资料来源正在更新，请稍后重试',409);
+    if(await this.source.current(session)===version){
+      if((this.sourceEpochs.get(session)||0)===epoch)return true;
+      // Another reader committed this exact live snapshot. Reuse it without replaying an older write.
+      if(version!==null&&this.store.db.prepare('SELECT 1 FROM origins WHERE session=? AND version=? AND deleted=0').get(session,version))return false;
+    }
+    fail('资料来源正在更新，请稍后重试',409);
   }
   commitSnapshot(session,write){const result=write();this.sourceEpochs.set(session,(this.sourceEpochs.get(session)||0)+1);return result;}
   async describeSource(session){
     const epoch=this.sourceEpochs.get(session)||0,d=await this.source.describe(session);
-    await this.verifySnapshot(session,d.version,epoch);
+    if(!await this.verifySnapshot(session,d.version,epoch))return d;
     const before=this.store.setting('source-meta:'+session);
     const prefix=before&&d.records.length>=before.length&&digest(d.records.slice(0,before.length))===digest(before);
     this.commitSnapshot(session,()=>{this.store.source(session,d.version,{preserve:!!prefix});this.store.setting('source-meta:'+session,d.records);if(d.rawRecords)this.store.setting('source-raw:'+session,d.rawRecords);});return d;
@@ -127,17 +144,32 @@ export class KnowledgeRunner{
     for(const old of this.store.origins())if(!old.deleted&&!set.has(old.session))this.store.missingSource(old.session);
     return all;
   }
+  async librarySources(session,version){
+    if(!this.source.libraryDocuments||!version)return new Map();
+    let record=this.libraryOrigins.get(session);
+    if(record?.version===version)return record.documents;
+    const documents=await this.source.libraryDocuments(session,entry=>{
+      const row=this.store.db.prepare('SELECT sources,title,content FROM entries WHERE id=?').get(entry);
+      return row?this.store.sourceDocuments(JSON.parse(row.sources),row.title+' '+row.content):[];
+    });
+    this.store.attachLibrarySources(session,documents);
+    this.libraryOrigins.set(session,{version,documents});
+    if(this.libraryOrigins.size>150)this.libraryOrigins.delete(this.libraryOrigins.keys().next().value);
+    return documents;
+  }
   async fresh(session){
     const epoch=this.sourceEpochs.get(session)||0;
     const old=this.store.db.prepare('SELECT * FROM origins WHERE session=?').get(session);if(!old||old.deleted)return false;
-    const version=await this.source.current(session);if((this.sourceEpochs.get(session)||0)!==epoch)fail('资料来源正在更新，请稍后重试',409);if(version===old.version){this.store.setting('source-unavailable:'+session,null);return true;}
+    const version=await this.source.current(session);await this.librarySources(session,version);
+    if((this.sourceEpochs.get(session)||0)!==epoch){await this.verifySnapshot(session,version,epoch);return true;}
+    if(version===old.version){this.store.setting('source-unavailable:'+session,null);return true;}
     if(version===null){await this.verifySnapshot(session,null,epoch);this.commitSnapshot(session,()=>this.store.missingSource(session));return false;}
     if(this.source.metadata){const raw=await this.source.metadata(session),before=this.store.setting('source-raw:'+session);
-      if(before&&raw.records.length>=before.length&&digest(raw.records.slice(0,before.length))===digest(before)){await this.verifySnapshot(session,raw.version,epoch);this.commitSnapshot(session,()=>{this.store.source(session,raw.version,{preserve:true});this.store.setting('source-raw:'+session,raw.records);});return true;}
+      if(before&&raw.records.length>=before.length&&digest(raw.records.slice(0,before.length))===digest(before)){if(await this.verifySnapshot(session,raw.version,epoch))this.commitSnapshot(session,()=>{this.store.source(session,raw.version,{preserve:true});this.store.setting('source-raw:'+session,raw.records);});return true;}
       // Compaction and legacy metadata can change raw rows without changing effective source text.
     }
     const d=await this.source.describe(session),before=this.store.setting('source-meta:'+session);
-    await this.verifySnapshot(session,d.version,epoch);
+    if(!await this.verifySnapshot(session,d.version,epoch))return true;
     if(before&&d.records.length>=before.length&&digest(d.records.slice(0,before.length))===digest(before)){
       this.commitSnapshot(session,()=>{this.store.source(session,d.version,{preserve:true});this.store.setting('source-meta:'+session,d.records);if(d.rawRecords)this.store.setting('source-raw:'+session,d.rawRecords);});return true;
     }
@@ -167,7 +199,8 @@ export class KnowledgeRunner{
           const d=await this.describeSource(session);await this.syncMaterials(session,d);
           if(this.source.title)this.store.ensureSession(session,{title:await this.source.title(session)});
           const progress=this.store.setting('source-progress:'+session),messages=this.source.messages(session,d);
-          async function* unread(){for await(const m of messages){if(progress&&m.seq<progress.seq)continue;if(progress&&m.seq===progress.seq){if(m.text.length<=progress.offset)continue;yield {...m,text:m.text.slice(progress.offset),offset:progress.offset};}else yield m;}}
+          const docs=await this.librarySources(session,d.version),store=this.store;
+          async function* unread(){for await(const m of messages){if(docs.has(m.seq)&&!store.libraryVisible(bound,[{documents:[...docs.get(m.seq)]}]))continue;if(progress&&m.seq<progress.seq)continue;if(progress&&m.seq===progress.seq){if(m.text.length<=progress.offset)continue;yield {...m,text:m.text.slice(progress.offset),offset:progress.offset};}else yield m;}}
           for await(const batch of splitMessages(unread(),opts.summaryMode==='local'?{chunkSize:3200,maxMessages:12}:{})){
             signal.throwIfAborted();const key=digest(batch);if(this.store.hasBatch(session,key)){report.skipped++;continue;}
             let output;
@@ -177,6 +210,7 @@ export class KnowledgeRunner{
               output=await this.model({batch,route:d.route,session,signal});
             }else output=localExtraction(batch);
             const items=validateExtraction(output,batch);signal.throwIfAborted();
+            for(const item of items)for(const ref of item.sources)if(docs.has(ref.seq))ref.documents=[...docs.get(ref.seq)];
             if(await this.source.current(session)!==d.version||this.store.binding(session)!==bound)fail('整理期间来源或项目发生变化，本批未保存',409);
             const last=batch.at(-1);this.store.upsertBatch(session,d.version,key,items,{seq:last.seq,offset:last.offset+last.text.length});
             report.completed++;if(output?.usage)report.usage.push(output.usage);this.store.setting('report',report);

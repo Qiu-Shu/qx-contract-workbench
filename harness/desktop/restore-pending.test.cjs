@@ -144,3 +144,17 @@ test('fixed Harness schedule backend freezes actual global-null storage and keep
 });
 const SESSIONS_TEST='.local/dsh-home/sessions';
 function treeDigest(root){const result={};function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else result[path.relative(root,file)]=require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');}}walk(root);return result;}
+
+test('restoration preserves empty searchable archives and holds every unconfirmed delivery',async t=>{
+ const opts=fixture(t),key='b'.repeat(64),emptyKey='c'.repeat(64),id='11111111-1111-4111-8111-111111111111',emptyId='22222222-2222-4222-8222-222222222222';
+ const entries={[key]:{id,collectedAt:1,empty:false,submitted:false,pending:true,seen:[]},[emptyKey]:{id:emptyId,collectedAt:2,empty:true,submitted:false,pending:false,seen:[]}};
+ write(opts.root,content,{version:1,profile:null,enabled:false,nextRunAt:null,active:null,seen:[],lastReport:null,cacheEntries:entries});
+ const archive='.local/content-watch/reports/'+emptyId+'.json';
+ write(opts.root,archive,{id:emptyId,items:[],warnings:[]});
+ const {inspectScope}=require('./backup-preparation.cjs');
+ assert.ok(inspectScope(opts.root).files.some(f=>f.path===archive));
+ const preview=await api().inspectRestoredState(opts);assert.equal(preview.pending.filter(e=>e.status==='not-submitted').length,1);
+ await api().prepareRestoredState(opts);
+ const restored=read(opts.root,content);assert.equal(restored.cacheEntries[key].pending,false);assert.deepEqual(restored.cacheEntries[emptyKey],entries[emptyKey]);
+ assert.deepEqual(read(opts.root,archive).items,[]);
+});

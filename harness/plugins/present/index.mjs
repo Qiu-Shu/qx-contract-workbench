@@ -2,7 +2,8 @@ import {createRequire} from 'node:module';
 import {realpathSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {createDeliveryPaths} from './paths.mjs';
+import {createDeliveryPaths,presentWithCaseScope} from './paths.mjs';
+import {templateCards} from './template-card.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const local = createRequire(join(root, 'package.json'));
@@ -13,9 +14,10 @@ export const inject = [...native.inject, 'sessionQuery'];
 
 export function apply(ctx, config = {}) {
   const resolveFiles = createDeliveryPaths(ctx, config.workspace);
+  const onPresentResult=templateCards(ctx,config.workspace);
   native.apply({
     fs: ctx.fs, agents: ctx.agents, workingDirectory: ctx.workingDirectory,
-    on: ctx.on.bind(ctx),
+    on: (event,listener)=>ctx.on(event,event==='tools/result'?(exec,result)=>onPresentResult(listener,exec,result):listener),
     tools: {register(tool) {
       const parameters = structuredClone(tool.parameters);
       parameters.properties.files.items.properties.path.description = 'Path of an existing regular file. Relative paths may refer to files generated in this Session; otherwise they use the Session working directory. Ambiguous names require a full path.';
@@ -24,7 +26,9 @@ export function apply(ctx, config = {}) {
         async execute(args, exec) {
           if (!Array.isArray(args?.files) || !args.files.every(file => typeof file?.path === 'string')) return tool.execute(args, exec);
           const files = await resolveFiles(args.files, exec);
-          return tool.execute({...args, files}, exec);
+          const session=exec.agent?.session?.id;
+          return presentWithCaseScope(config.workspace,()=>session?ctx.serial('qx/knowledge/current-binding',session):undefined,
+            ()=>tool.execute({...args, files}, exec));
         },
       });
     }},

@@ -1,6 +1,6 @@
 {
   "serverName": "qx_materials",
-  "instructions": "材料只在工作区内处理。先列文件/导入，解析后分批读取或搜索，不一次塞入全文。PDF按next_page继续解析。生成的Word是待核草稿。",
+  "instructions": "律师要代拟、提交或准备可编辑工作稿，即使没说文种名，先调用 list_document_templates(task=办事目标)。用返回的 current_case_id 调 get_case、read_case_material 读本案原件，按角色、程序阶段和请求自动选型，再传 template_id 查看字段。材料能确定的事实直接采用。只在文种有实质歧义、关键事实缺失或矛盾时问能区分的事实，回答后续办。信息足够就调用 generate_document_from_template(defer_formalities=true)，落款可待补。仅要求出稿时，取得成功回执即交付该 Word：按回执的完整 relative_path 链接成品，必要时 present。定稿前复核事项是留给承办律师的提示，单独的法条检索或研究只在任务确有需要时办理。纯咨询、审查或修订原稿照相应工具处理。材料仅在当前工作区与案件范围内分批读，PDF 按 next_page 续读。",
   "tools": [
     {
       "name": "list_materials",
@@ -308,16 +308,21 @@
     },
     {
       "name": "list_document_templates",
-      "description": "列出诉状和证据目录模板、template_id及填写字段。根据业务需要选择，不强制用户先填表。",
+      "description": "办案出稿时传 task（律师要办的事），读内置文种目录，对照本案材料自动选型。再传 template_id 获取用途、字段、可留待定稿的 deferrable_fields 和原样板含占位符的 field_layout。依照这份实际段落布局填值，避免重复称谓、机构及固定正文。query 用于按名称检索；kind 可选 practice、contract、complaint、evidence。",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "kind": {"default": "", "title": "Kind", "type": "string"},
+          "template_id": {"default": "", "title": "Template Id", "type": "string"},
+          "query": {"default": "", "title": "Query", "type": "string"},
+          "task": {"default": "", "title": "Task", "type": "string"}
+        },
         "title": "list_document_templatesArguments"
       }
     },
     {
       "name": "generate_document_from_template",
-      "description": "根据模板生成独立Word。诉状data: parties/claims/facts字符串列表、court/signature/date；证据目录data: evidence[{name,content,purpose,page_range,source}]、title/submitter/date。未知事实写待补，不编造证据页码。",
+      "description": "按已选内置文种和本案事实生成独立 Word。data 用详情的 input_fields，自动起草传 defer_formalities=true，可省略 deferrable_fields 中待签章的项目。金额、当事人、请求等关键事实缺失或矛盾时先追问。repeat_table 支持 document_fields 及明细列表，每行键名取 columns。诉状用 parties/claims/facts、court/signature/date；证据目录用 evidence[{name,content,purpose,page_range,source}]、title/submitter/date。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -338,7 +343,8 @@
             "default": "",
             "title": "Author",
             "type": "string"
-          }
+          },
+          "defer_formalities": {"default": false, "title": "Defer Formalities", "type": "boolean"}
         },
         "required": [
           "template_id",

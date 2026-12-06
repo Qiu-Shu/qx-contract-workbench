@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from uuid import uuid4
-from store import MaterialStore, REVISION_MODES, check_revision_mode, read_chunks
+from grounded_extraction import check_claim, contract_quote_spans, native_line_origin, resolve_quote_ref, whole_contract_number
+from store import MaterialStore, REVISION_MODES, check_revision_mode, read_chunks, unpaged_read_info
 from schema_recovery import ensure_schema
 
 
@@ -87,11 +88,17 @@ class CaseStore(MaterialStore):
                        (identifier, title, our_role, stamp(), request_id or None))
             return self._case(db, identifier)
 
-    def list(self, query='', offset=0, limit=20):
+    def list(self, query='', offset=0, limit=20, *, case_id=None):
         offset, limit = window(offset, limit)
         with self.db() as db:
-            where = ' WHERE instr(title,?)>0' if query else ''
-            args = (query,) if query else ()
+            filters, args = [], []
+            if case_id is not None:
+                filters.append('id=?')
+                args.append(case_id)
+            if query:
+                filters.append('instr(title,?)>0')
+                args.append(query)
+            where = ' WHERE ' + ' AND '.join(filters) if filters else ''
             total = db.execute('SELECT COUNT(*) FROM legal_cases'+where, args).fetchone()[0]
             rows = db.execute('SELECT * FROM legal_cases'+where+' ORDER BY created_at,id LIMIT ? OFFSET ?', (*args, limit, offset))
             return {'cases': [dict(r) for r in rows], 'total': total,
@@ -188,6 +195,17 @@ class CaseStore(MaterialStore):
             if citation.get('case_id', case_id) != case_id:
                 raise ValueError('引文不能引用其他案件编号。')
             item = dict(citation);issues = []
+            item.pop('verified_clause', None)
+            if contract_review and 'quote_ref' in item:
+                ref = resolve_quote_ref(db, case_id, item['quote_ref'])
+                if (not ref or item.get('exact_quote',ref['quote']) != ref['quote']
+                        or any(key in item and (type(item[key]) is not type(value) or item[key] != value)
+                               for key, value in ref.items())):
+                    item['status'] = 'unverified'
+                    results.append(item)
+                    warnings.append(f'引文{index}的短引用与本案原文或指定位置不符，已保留待核。')
+                    continue
+                item.update(ref)
             # Persist only coordinates from the parser. Submitted coordinates constrain the match.
             location = item.pop('location', None)
             page = item.pop('page', None)
@@ -205,6 +223,13 @@ class CaseStore(MaterialStore):
             item.update(path=link['path'], link_id=link['link_id'], version=link['version'], sha256=link['sha256'])
             if link['link_id'] != latest['link_id'] or current['changed'] or current['missing']:
                 issues.append('来源版本已变化或不可读取')
+            receipt = None
+            if contract_review and 'read_id' in item:
+                if isinstance(item['read_id'], str) and item['read_id']:
+                    receipt = db.execute('''SELECT ordinal,page,location,text,revision_mode FROM legal_read_sources
+                                            WHERE link_id=? AND read_id=?''', (link['link_id'], item['read_id'])).fetchone()
+                if receipt is None:
+                    issues.append('读取回执与本案已关联的材料版本不符')
             material = db.execute('SELECT * FROM materials WHERE path=?', (link['path'],)).fetchone()
             mode = item.get('revision_mode')
             explicit_mode = 'revision_mode' in item
@@ -222,6 +247,8 @@ class CaseStore(MaterialStore):
                                     WHERE path=? AND sha256=? AND registered=1 AND selected=1)'''
                     pins += (link['path'], link['sha256'])
                 named = db.execute('SELECT 1 FROM legal_word_links WHERE '+selector+' LIMIT 1', pins).fetchone() is not None
+                if receipt is not None and receipt['revision_mode'] is None and not explicit_mode:
+                    named = False
                 if named:
                     table, condition, args = 'legal_word_revision_chunks', selector, pins
                     if not contract_review:
@@ -235,7 +262,8 @@ class CaseStore(MaterialStore):
                 elif material['status'] not in ('ready', 'partial'):
                     issues.append('该版本尚未解析')
             quote = item.get('quote', item.get('exact_quote'))
-            ordinal = item.get('chunk')
+            ordinal = item.get('chunk', receipt['ordinal'] if receipt is not None else None)
+            pdf = link['path'].lower().endswith('.pdf')
             if issues or not isinstance(quote, str) or not quote or (ordinal is not None and
                     (type(ordinal) is not int or not 0 <= ordinal < 2**63)):
                 rows = ()
@@ -244,23 +272,51 @@ class CaseStore(MaterialStore):
                     condition += ' AND ordinal=?'
                     args += (ordinal,)
                 mode_column = ',revision_mode' if named else ''
-                rows = db.execute('SELECT ordinal,text,location,page'+mode_column+' FROM '+table+' WHERE '+condition+' AND instr(text,?)>0', (*args, quote))
+                if contract_review and type(page) is int and 0 <= page < 2**63:
+                    condition += ' AND page=?'
+                    args += (page,)
+                if not contract_review or 'start' in item or 'end' in item:
+                    condition += ' AND instr(text,?)>0'
+                    args += (quote,)
+                rows = db.execute('SELECT ordinal,text,location,page'+mode_column+' FROM '+table+' WHERE '+condition, args)
             matches = []
             for chunk in rows:
+                if receipt is not None and ((chunk['revision_mode'] if named else None) != receipt['revision_mode']
+                        or any(chunk[key] != receipt[key] for key in ('ordinal', 'page', 'location', 'text'))):
+                    continue
                 if location is not None and location != chunk['location']:
                     continue
                 if page is not None and (type(page) is not int or page != chunk['page']):
                     continue
                 text = chunk['text']
+                span = None
                 if 'start' in item or 'end' in item:
                     start, end = item.get('start'), item.get('end')
                     if not (type(start) is int and type(end) is int and 0 <= start < end <= len(text) and text[start:end] == quote):
                         continue
-                matches.append(chunk)
+                elif contract_review:
+                    origin = native_line_origin(db, link['path'], chunk) if pdf and '[P' in quote else None
+                    spans = contract_quote_spans(text, quote, pdf=pdf, native_origin=origin,
+                                                 numbered=link['path'].lower().endswith('.txt'))
+                    span = next(spans, None)
+                    if span is None:
+                        continue
+                    if next(spans, None) is not None:
+                        issues.append('同一片段有多处相同的短引，请补足上下文或提供读回的起止位置')
+                        break
+                matches.append((chunk, span))
                 if len(matches) == 2:
                     break
-            if len(matches) == 1:
-                match = matches[0]
+            if len(matches) == 1 and not issues:
+                match, span = matches[0]
+                if contract_review and isinstance(item.get('claim'), str):
+                    if span:
+                        start, end = span
+                    else:
+                        start = item.get('start', match['text'].find(quote))
+                        end = start + len(quote)
+                    if not whole_contract_number(match['text'], start, end):
+                        issues.append('短引截断了原文数值、正负号或百分比单位，请引用完整数值')
                 if archive and not named and link['link_id'] not in archived_links:
                     self._capture_material(db, link)
                     archived_links.add(link['link_id'])
@@ -277,15 +333,37 @@ class CaseStore(MaterialStore):
                     issues.append('当前解析文字与该版本保存的原文片段不一致，请核对修订视图和已归档原文')
                 else:
                     item.update(chunk=match['ordinal'], location=match['location'], page=match['page'])
-            elif matches and named and contract_review and not explicit_mode:
+                    if span and not issues:
+                        start, end = span
+                        item.update(start=start, end=end, quote=match['text'][start:end])
+                        if 'exact_quote' in item:
+                            item['exact_quote'] = item['quote']
+            elif matches and not issues and named and contract_review and not explicit_mode:
                 issues.append('逐字引文匹配多个片段或修订视图，请按读取回执指定 revision_mode 和片段号')
-            elif matches:
+            elif matches and not issues:
                 issues.append('逐字引文出现在多个片段，请指定片段号')
             elif not issues:
-                issues.append('逐字引文或片段位置未匹配')
+                issues.append('逐字引文或片段位置与读取回执不符' if receipt is not None else '逐字引文或片段位置未匹配')
             item['status'] = 'unverified' if issues else 'matched'
             results.append(item)
             warnings.extend(f'引文{index}：{reason}，正文已保留待核。' for reason in issues)
+        if contract_review:
+            for index, item in enumerate(results, 1):
+                # Use the archived source match, never the caller's assessment.
+                item.pop('claim_check', None)
+                if 'claim' not in item:
+                    continue
+                claim = item['claim']
+                if not isinstance(claim, str) or not claim.strip() or len(claim) > 2000:
+                    warnings.append(f'引文{index}的结论需用1至2000字单列，已保留原始内容。')
+                    continue
+                quote = item.get('quote', item.get('exact_quote'))
+                check = check_claim(claim, quote, item['status'])
+                item['claim_check'] = check
+                if check['status'] == 'needs_review':
+                    missing = '、'.join(check['missing_literals'])
+                    detail = f'本段引文未含结论中的数值或单位 {missing}' if missing else '请对照引文复核结论的主体、条件和例外'
+                    warnings.append(f'引文{index}已定位，{detail}。')
         return results, warnings
 
     def validate_citations(self, case_id, citations):
@@ -299,23 +377,49 @@ class CaseStore(MaterialStore):
         value = dict(row)
         for field in ('citations', 'warnings'):
             value[field] = json.loads(value[field])
-        value.pop('request_json', None)
+        request_json = value.pop('request_json', '')
+        if any('verified_clause' in c or 'summary_row' in c for c in value['citations']):
+            request = json.loads(request_json)
+            supplied = request.get('citations') or []
+            # Older notes could contain caller-supplied arbitrary metadata.
+            for submitted,stored in zip(supplied if isinstance(supplied,list) else [supplied],value['citations']):
+                if isinstance(submitted,dict) and 'summary_row' in submitted:
+                    stored.pop('summary_row',None)
+            supplied_count = len(supplied) if isinstance(supplied, list) else 1
+            verified = {}
+            for index, citation in enumerate(value['citations']):
+                clause = citation.get('verified_clause')
+                if 'extra_clause_candidates_sha256' not in request or index < supplied_count:
+                    citation.pop('verified_clause', None)
+                elif clause:
+                    verified.setdefault(clause['id'], {**clause, 'citation_indices': []})['citation_indices'].append(index)
+            if verified:
+                value['verified_clauses'] = list(verified.values())
+        # The tool receipt paginates the original text. Render the saved summary in full on its first page.
+        if start == 0 and value['kind'] in ('review', 'contract_review'):
+            from contract_summary_sources import summary_items
+            summary = summary_items(value['content'])
+            if summary:
+                value['contract_summary'] = summary
         content = value['content'];value['content'] = content[start:start+limit]
         value.update(content_chars=len(content), content_sha256=hashlib.sha256(content.encode('utf8')).hexdigest(), start=start,
                      next_start=start+limit if start+limit < len(content) else None,
                      review_status='unverified')
         return value
 
-    def add_note(self, case_id, kind, content, source='', supersedes='', citations=None, request_id=''):
+    def add_note(self, case_id, kind, content, source='', supersedes='', citations=None, request_id='', extra_clause_candidates=None):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            return self._add_note(db, case_id, kind, content, source, supersedes, citations, request_id)
+            return self._add_note(db, case_id, kind, content, source, supersedes, citations, request_id, extra_clause_candidates)
 
-    def _add_note(self, db, case_id, kind, content, source='', supersedes='', citations=None, request_id=''):
+    def _add_note(self, db, case_id, kind, content, source='', supersedes='', citations=None, request_id='', extra_clause_candidates=None):
         if not isinstance(content, str) or not isinstance(kind, str) or not kind.strip():
             raise ValueError('请提供笔记类别及文字正文。')
-        request = encoded({'kind': kind, 'content': content, 'source': source,
-                           'supersedes': supersedes, 'citations': citations or []})
+        payload = {'kind': kind, 'content': content, 'source': source,
+                   'supersedes': supersedes, 'citations': citations or []}
+        if extra_clause_candidates and kind in ('review', 'contract_review'):
+            payload['extra_clause_candidates_sha256'] = hashlib.sha256(encoded(extra_clause_candidates).encode()).hexdigest()
+        request = encoded(payload)
         self._case(db, case_id)
         if request_id:
             old = db.execute('SELECT * FROM legal_notes WHERE case_id=? AND request_id=?', (case_id, request_id)).fetchone()
@@ -333,11 +437,22 @@ class CaseStore(MaterialStore):
                 (supersedes, case_id, case_id)).fetchall()
             current_ids = [row['id'] for row in tips]
             if old['kind'] != kind or current_ids != [supersedes]:
+                unsaved = {**payload, 'request_id': request_id}
+                if unsaved.pop('extra_clause_candidates_sha256', None):
+                    unsaved['extra_clause_candidates'] = extra_clause_candidates
                 return {'recorded': False, 'case_id': case_id, 'current_note_ids': current_ids,
                         'reason': 'correction_kind_mismatch' if old['kind'] != kind else 'correction_conflict',
                         'message': '更正须沿用原类别，客户回复和内部底稿分别新增。' if old['kind'] != kind else '原记录已有更正，请回读当前记录后再续接更正。',
-                        'unsaved_note': {**json.loads(request), 'request_id': request_id}}
+                        'unsaved_note': unsaved}
         values, warnings = self._citations(db, case_id, citations, archive=True, contract_review=kind in ('review', 'contract_review'))
+        if kind in ('review', 'contract_review'):
+            from contract_summary_sources import bind_summary_sources
+            for entry in values:
+                entry.pop('summary_row',None)
+            values.extend(bind_summary_sources(self,db,case_id,content,values))
+        if 'extra_clause_candidates_sha256' in payload:
+            from verified_contract_clauses import verify_contract_clauses
+            values.extend(verify_contract_clauses(self, db, case_id, extra_clause_candidates))
         identifier = str(uuid4())
         db.execute('INSERT INTO legal_notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                    (identifier, case_id, kind, content, source, supersedes, encoded(values), encoded(warnings),
@@ -419,10 +534,11 @@ class CaseStore(MaterialStore):
                 snapshot = db.execute('''SELECT v.* FROM legal_word_links l JOIN word_revision_views v ON l.view_id=v.id
                                          WHERE l.link_id=? AND l.revision_mode=?''', (link['link_id'], revision_mode)).fetchone()
                 table, condition, args = 'word_revision_chunks', 'view_id=?', (snapshot['id'] if snapshot else None,)
-            if page is not None:
-                condition += ' AND page=?'
-                args += (page,)
             if (version is not None or revision_mode is not None) and snapshot:
+                page_info=unpaged_read_info(db,table,condition,args,page)
+                if page is not None and not page_info:
+                    condition += ' AND page=?'
+                    args += (page,)
                 total = db.execute('SELECT COUNT(*) FROM '+table+' WHERE '+condition, args).fetchone()[0]
                 rows = db.execute('SELECT ordinal,page,location,text FROM '+table+' WHERE '+condition+
                                   ' ORDER BY ordinal LIMIT ? OFFSET ?', (*args, limit, start)).fetchall()
@@ -435,7 +551,7 @@ class CaseStore(MaterialStore):
             chunks = [dict(row) for row in rows] if version is not None else read_chunks(rows)
             result = {'case_id': case_id, 'path': link['path'], 'sha256': link['sha256'], 'material_version': link['version'],
                       **({'revision_mode':snapshot['revision_mode']} if snapshot['revision_mode'] else {}),
-                      'status': snapshot['status'], 'total_chunks': total, 'chunks':chunks,
+                      'status': snapshot['status'], 'total_chunks': total, 'chunks':chunks, **page_info,
                       'next_start': start+len(chunks) if start+len(chunks) < total else None, 'warnings':warnings}
             if version is not None:
                 result.update(historical_snapshot=True, material=status)
@@ -478,6 +594,10 @@ class CaseStore(MaterialStore):
                             chunk['page'], chunk['text'])).fetchone()
                 if receipt:
                     chunk['read_id'] = receipt['read_id']
+        from contract_payment_review import payment_review
+        rates = payment_review(result, start, None if result.get('page_filter_applied') is False else page)
+        if rates:
+            result['payment_review'] = rates
         return result
 
     def search(self, case_id, query, offset=0, limit=10):

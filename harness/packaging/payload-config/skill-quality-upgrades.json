@@ -1,6 +1,30 @@
 {
   "version": "skill-quality-v7",
-  "fileRevision": 7,
+  "fileRevision": 13,
+  "fileRevisionChanges": {
+    "8": [
+      ".dsh/skills/qx-contract-review/SKILL.md",
+      ".dsh/skills/qx-contract-review/references/method.md"
+    ],
+    "9": [
+      ".dsh/skills/qx-contract-review/SKILL.md",
+      ".dsh/skills/qx-contract-review/references/method.md"
+    ],
+    "10": [
+      ".dsh/skills/qx-contract-review/SKILL.md",
+      ".dsh/skills/qx-contract-review/references/method.md"
+    ],
+    "11": [
+      ".dsh/skills/qx-contract-review/SKILL.md",
+      ".dsh/skills/qx-contract-review/references/method.md"
+    ],
+    "12": [
+      ".dsh/skills/qx-contract-review/SKILL.md"
+    ],
+    "13": [
+      ".dsh/skills/qx-contract-review/SKILL.md"
+    ]
+  },
   "caseNoteInstruction": {
     "previousSha256": "65ed8e51536ca9eb1ac6910c47d0f93eedfabb694ca2d96c84ee960e3abed3ed",
     "sha256": "62d20f44a40aae353d5237f1ae6d16ee51f96da18dc20a7be00e1ebbea4432b2"
@@ -1645,9 +1669,14 @@
       "path": ".dsh/skills/qx-contract-review/SKILL.md",
       "previousSha256": [
         "9d6eba05bd42f36731d5f0768554575ffecfa5356b6c622a1089330ab9422528",
-        "ff394935537aeffc8aef3aa79f9e5b10288dba5ce807f5f12c4707aa3bdd4897"
+        "ff394935537aeffc8aef3aa79f9e5b10288dba5ce807f5f12c4707aa3bdd4897",
+        "7717c121b558b3455a1a70bfee14a59b979dc815f4ba9da0cf300e1fc83a712c",
+        "3419c55356aafeb7004cc0f814d8762910987a7f672b31986a5378d66e6b8ec8",
+        "9750811ea42b8bc79d09fdb28e069aa42e9a50624e13faa840d2234338404446",
+        "847f565c3ba8b8ab542c6c6bee9c77d05238d712ec9545db7b7b2e312b25198d",
+        "942961c066f5668a302fad040c08e0c409cda8658c39ad43f92cc95dc6695558"
       ],
-      "sha256": "ff394935537aeffc8aef3aa79f9e5b10288dba5ce807f5f12c4707aa3bdd4897"
+      "sha256": "0bc5786dc266d5430318756a774d6cedc4dc141beaed11ca7e9c6e9d84ae9545"
     },
     {
       "path": ".dsh/skills/qx-contract-review/references/method.md",
@@ -1655,9 +1684,13 @@
         "ed32c1140bcc9de9d6c0ed819cd5fdaf9797316e9efb4ccf98463d3abdb682dd",
         "3b1de4222f705d96c1554f4b6a140d57e23c0150b7996893e965423501bbdb13",
         "de778f9ebbee25cd3e5b5944f0e61d3b76fd3be456ed1c6dcfa4f19aa7bf0698",
-        "dee4a0a421737ddf6e153cbec24bcb0f5c42addc9ec48da1e47cf86efb68ee50"
+        "dee4a0a421737ddf6e153cbec24bcb0f5c42addc9ec48da1e47cf86efb68ee50",
+        "08453b51f5d7b94b83853fab275e9e1a5df4d9e31247c8d316852017e36723d1",
+        "a80dd1253c186c2682d3a867733f7140616a13193369dcf64aa025adcaaa442d",
+        "c734c99f12d3f4b63915d9b8cdbdadae47b7a429bcd11158a41125bddb3c57c2",
+        "307d1340f48b7d6733340b1eb62c1013d96b47bae1f46ac29654281226ffa985"
       ],
-      "sha256": "08453b51f5d7b94b83853fab275e9e1a5df4d9e31247c8d316852017e36723d1"
+      "sha256": "a3b92db3120df15ca0cca4295ab716d3fa79f797639ede4fe403427b4aebe09f"
     },
     {
       "path": ".dsh/skills/qx-contract-review/references/specializations.md",

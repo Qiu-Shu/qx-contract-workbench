@@ -157,7 +157,7 @@
     },
     {
       "name": "record_case_note",
-      "description": "追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。\n\n    content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。\n    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。\n    Word引文请沿用读取回执的revision_mode，以便回到同一修订视图。\n    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。\n    未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。\n    ",
+      "description": "追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。\n\n    content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。\n    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。\n    合同意见的每处引文请附最终采纳的单项结论claim；保存时重新核对该引文，另记缺少的数值或待核条件。Word引文沿用读取回执的revision_mode。\n    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。\n    未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。\n    ",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -203,6 +203,22 @@
             "default": "",
             "title": "Request Id",
             "type": "string"
+          },
+          "extra_clause_candidates": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Extra Clause Candidates"
           }
         },
         "required": [
@@ -284,7 +300,7 @@
     },
     {
       "name": "read_case_material",
-      "description": "读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。\n    回看Word意见时沿用引文的version和revision_mode，分别定位原始稿或接受修订稿。\n    当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。\n    ",
+      "description": "读取本案关联材料；默认核对当前原件，指定version可回读历史解析文字快照。\n    回看Word意见时沿用引文的version和revision_mode，分别定位原始稿或接受修订稿。\n    当前分页材料返回page_count和next_page；next_start是当前筛选内的片段偏移。读完最后一页不继续试探空白页。\n    无页码原文按片段顺序读取，以location和ordinal定位。若收到page_filter_applied=false，请按next_start续读。\n    整份合同提取或查漏传contract_review=true，obligation_review列出本批原文中需要逐动作核对的候选。\n    ",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -345,6 +361,11 @@
             ],
             "default": null,
             "title": "Revision Mode"
+          },
+          "contract_review": {
+            "default": false,
+            "title": "Contract Review",
+            "type": "boolean"
           }
         },
         "required": [
@@ -943,7 +964,7 @@
     },
     {
       "name": "ground_case_extractions",
-      "description": "用本机LangExtract核对本案摘录出处，不另调模型。先read_case_material获取sha256和ordinal。\n\n    extractions每项仅label、quote逐字原文，最多30项；返回页/片段/字符位置及matched/unmatched/ambiguous。\n    不接受无出处事实，不做法律认定，不自动保存；未匹配或重复原句请回读补充上下文。\n    ",
+      "description": "用本机LangExtract核对本案摘录出处，不另调模型。先read_case_material获取sha256和ordinal。\n\n    extractions每项含label、quote逐字原文，含普通摘录时每批最多30项。合同陈述每项另传claim时每批最多100项，成功返回全部条目的逐项结果。超限时整批未核对，请分批提交。返回页、片段、字符位置和matched/unmatched/ambiguous。Word按读取回执传revision_mode，保存返回的version和视图。\n    claim_check仅检查陈述是否复述引文及缺少的数值写法。改写或复合结论须回读核对主体、条件和例外；matched仅表示已定位。错片段按candidate_chunks回读，找不到则保留待核并交付其余项。PDF单个排版换行可对齐，保存返回的原文及坐标。\n    ",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -970,6 +991,22 @@
             },
             "title": "Extractions",
             "type": "array"
+          },
+          "revision_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "original",
+                  "accepted_view"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Revision Mode"
           }
         },
         "required": [

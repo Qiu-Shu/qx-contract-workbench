@@ -77,9 +77,7 @@ def _package(data):
         raise ValueError('Word模板损坏或包含不支持的部件，原件未修改。') from error
 
 
-def _prepare(workspace, path):
-    store = _store(workspace)
-    source = store.safe(path)
+def _prepare(source):
     if source.suffix.lower() != '.docx' or source.stat().st_size > MAX_ARCHIVE:
         raise ValueError('请选择工作区内不超过10MB的 .docx 空白模板。')
     data = source.read_bytes()
@@ -102,19 +100,28 @@ def _prepare(workspace, path):
         raise ValueError('模板字段语法无效，请使用 {{ 字段名 }}。') from None
     if not 1 <= len(env.variables) <= 100:
         raise ValueError('空白模板须包含1至100个字段名。')
-    return store, source, data, template, env
+    return data, template, env
 
 
 def inspect_custom_word_template(store, path):
-    store, source, data, _, env = _prepare(store, path)
+    store = _store(store)
+    source = store.safe(path)
+    data, _, env = _prepare(source)
     return {'variables': sorted(env.variables), 'source_sha256': sha256(data).hexdigest(),
             'source_path': str(source), 'relative_path': source.relative_to(store.root).as_posix(),
             'notice': '先核对模板固定正文中的姓名、金额、案情；固定文字不会自动清除。仅支持简单字段填充。'}
 
 
 def render_custom_word_template(store, path, filename, data, *, source_sha256):
+    store = _store(store)
+    return render_word_fields(store, lambda: store.safe(path), filename, data, source_sha256=source_sha256)
+
+
+def render_word_fields(store, resolve_source, filename, data, *, source_sha256, author=None, edit_document=None, case_id=None):
+    """Use the caller's source boundary for both reads, and the active workspace for publication."""
     _filename(filename)
-    store, source, original, template, env = _prepare(store, path)
+    source = resolve_source()
+    original, template, env = _prepare(source)
     digest = sha256(original).hexdigest()
     if source_sha256 != digest:
         raise ValueError('模板版本变化，请重新检查模板字段和正文。')
@@ -130,14 +137,19 @@ def render_custom_word_template(store, path, filename, data, *, source_sha256):
         raise ValueError('本次填写内容过多，请拆分文档。')
     try:
         template.render(data, jinja_env=env, autoescape=True)
+        if edit_document is not None:
+            edit_document(template.docx)
+        if author is not None:
+            template.docx.core_properties.author = author
+            template.docx.core_properties.last_modified_by = author
         output = BytesIO()
         template.save(output)
         result = output.getvalue()
         _package(result)
     except TemplateError:
         raise ValueError('模板渲染未完成，请检查字段语法和值；原件未修改。') from None
-    if sha256(store.safe(path).read_bytes()).hexdigest() != digest:
+    if sha256(resolve_source().read_bytes()).hexdigest() != digest:
         raise ValueError('生成期间模板变化，本次未发布草稿，请重新检查。')
-    return {**_publish(store, filename, result), 'source_path': str(source),
+    return {**_publish(store, filename, result, case_id=case_id), 'source_path': str(source),
             'source_sha256': digest, 'status': 'draft',
             'notice': '已另存Word草稿。固定模板文字会保留，请复核事实、金额与格式。'}

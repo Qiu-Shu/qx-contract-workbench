@@ -117,6 +117,30 @@
       "version": "0.2.2-alpha.2",
       "path": "lib/reporters.js",
       "inputSha256": null
+    },
+    {
+      "package": "@deepseek-ai/dsh-api-workspace-files",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/index.js",
+      "inputSha256": "1d633aaf12df42e477438738f5939273ffc139ad96299ba471f97b46b2dd256c"
+    },
+    {
+      "package": "@deepseek-ai/dsh-office-to-pdf",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/index.js",
+      "inputSha256": "74cf9df9ab605a7675797ee1304d7af7059e97e90c3728ce4e40fbd2333fd7b8"
+    },
+    {
+      "package": "@deepseek-ai/dsh-api-session-controller",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/index.js",
+      "inputSha256": "986704f240f4d65231d9f8ab9a8ca57eb1b1b2ffcad332e1c85d9edded61d7f5"
+    },
+    {
+      "package": "@deepseek-ai/dsh-client-ui-conversation",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/client.js",
+      "inputSha256": "be1d94acea8140f2e2f680357cd9a097426a7f568f16b7ff3325a027ddd893a2"
     }
   ]
 }

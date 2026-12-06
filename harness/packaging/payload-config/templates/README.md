@@ -33,6 +33,18 @@ write_review_docx(workspace, source, filename, edits, author='律师', source_sh
 
 布局沿用用户认可的浅灰背景、白纸、蓝灰标题及宽松行距；正文来自本案分析，不复用参考文件的客户事实。见 `docs/checks/contract-opinion/README.md` 的真实Word、移动屏幕和打印核验。
 
+## 内置合同样板
+
+在案件对话里直接说明要办的事。模型用 `list_document_templates(task=任务目标)` 找到候选，回读当前案件材料，结合身份、程序阶段、请求和接收方选定文种，再按 `template_id` 查询字段。有依据且文种清楚时直接生成 Word。影响文种、请求、金额或授权的事实仍有歧义时才追问。仅在目录允许的形式项待补时可用 `defer_formalities=true` 另存带明确标记的草稿。已绑定案件的文件随工具回执和本案笔记交付。
+
+八份合同分别覆盖专项财务尽调、交易财务尽调、融资法律尽调、收购事实核查、股权投资保密、非鉴证财务咨询、两方共同设立有限公司和商事仲裁。固定条款和原始空白 DOCX 在 `contracts/`，可在 Word 或 WPS 中编辑。产品目录和底稿使用同一套字段，缺字段、空白字段、额外字段和底稿版本变化均会中止该次内置出稿。金额、授权和争议解决方案由承办律师按案核实。
+
+交给使用旧版庭序或直接使用 Word/WPS 的同事时，在项目根目录运行 `python harness/packaging/export-contract-templates.py 合同样板.zip`。导出包仅收录目录中校验通过的八份可编辑文件与中文操作说明。
+
+## 律师实务文书
+
+用 `list_document_templates(kind='practice', query='证人')` 查找文种。选定后按 `template_id` 读回字段和适用范围，沿用 Word 生成入口。证据清单和证据链工作表可传 `repeat_table.document_fields` 指定的文书字段及 `明细` 列表，每行按 `columns` 命名各列。系统按实际条数生成 Word 表格。律师可填写的申请、答辩、工作底稿与机构专属格式应按目录说明选用。从项目根执行 `python harness/packaging/export-contract-templates.py --all 律师样板.zip`，即可导出当前目录中的原创空白 DOCX 和中文操作说明。
+
 ## 诉状与证据目录
 
 ```python

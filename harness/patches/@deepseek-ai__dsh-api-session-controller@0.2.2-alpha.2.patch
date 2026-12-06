@@ -1,0 +1,35 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -3159,7 +3159,8 @@
+ 	...BASE_HEADERS,
+ 	"Cache-Control": "private, max-age=31536000, immutable"
+ };
+-async function serveFile(request, fs, maxBytes) {
++async function serveFile(request, ctx, maxBytes) {
++	const fs = ctx.fs;
+ 	const fail = (status, text) => new Response(request.method === "HEAD" ? null : text, {
+ 		status,
+ 		headers: NO_STORE
+@@ -3170,6 +3171,12 @@
+ 	if (path.includes("\0") || !isAbsolute(path)) return fail(400, "absolute path required");
+ 	try {
+ 		const target = await fs.resolve(path, { signal: request.signal });
++		// Raw media URLs have no session identity. Case drafts use the session-bound file card.
++		const absolutePath = fs.processPath(target);
++		let access;
++		try { access = await ctx.serial("qx/desktop/case-draft-access", { path: absolutePath }); }
++		catch { return fail(404, "not found"); }
++		if (typeof access === "function" || (access !== true && /[\\/]drafts[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]/i.test(absolutePath))) return fail(404, "not found");
+ 		const info = await fs.stat(target, request.signal);
+ 		if (info === void 0) return fail(404, "not found");
+ 		if (info.type !== "file") return fail(403, "not a regular file");
+@@ -3226,7 +3233,7 @@
+ 			path: "/api/file",
+ 			methods: ["GET", "HEAD"],
+ 			requestBody: "buffered",
+-			fetch: (request) => serveFile(request, ctx.fs, maxBytes)
++			fetch: (request) => serveFile(request, ctx, maxBytes)
+ 		}), "session-controller: /api/file");
+ 	}
+ };

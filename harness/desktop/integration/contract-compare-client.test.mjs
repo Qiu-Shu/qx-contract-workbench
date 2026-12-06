@@ -77,13 +77,15 @@ test('saved citations offer the archive by identity and reserve revision views f
     useRef:()=>({current:0}),useEffect(){},useLayoutEffect(){}};
   const slots={inject:(_slot,fn)=>fn(),register:()=>()=>{}};
   const base={status:'matched',path:'条款.pdf',link_id:'archive',version:2,sha256:'a'.repeat(64),chunk:1,quote:'验收款'};
-  const citations=[{...base,page:3,chunk:3000000,location:'page:3:native:chars:0-11'},
+  const citations=[{...base,page:3,chunk:3000000,location:'page:3:native:chars:0-11',
+      claim:'签单后30日付清验收款。',claim_check:{status:'needs_review',missing_literals:['30日']}},
     {...base,path:'补充.txt',quote:undefined,exact_quote:'原件',location:'text:100:chars:0-8'},
     ...['original','accepted_view',undefined].map(revision_mode=>({...base,path:'归档.DOCX',revision_mode,
       ...(revision_mode==='original'&&{start:5,end:8})})),
     {...base,revision_mode:'original'},{...base,path:'归档.docx',revision_mode:'final'},
     {...base,version:0},{...base,sha256:'abc'},{...base,chunk:-1},{...base,quote:' '},
-    {...base,path:''},{...base,link_id:''},{...base,status:'unverified'}];
+    {...base,path:''},{...base,link_id:''},{...base,status:'unverified',
+      claim:'售后服务须按约提供。',claim_check:{status:'source_unlocated',missing_literals:[]}}];
   vm.runInNewContext(code,{window,document,AbortController,AbortSignal,Event,fetch:async(url,options)=>{
     request={url,body:JSON.parse(options.body)};const ref=citations[request.body.row];
     const quote=ref.quote||ref.exact_quote,text=request.body.row===1?quote+'和'+quote:
@@ -91,10 +93,16 @@ test('saved citations offer the archive by identity and reserve revision views f
     return {ok:true,json:async()=>({archived:true,reference:{...ref,paragraph:ref.chunk+1},quote,context:[{selected:true,text,paragraph:ref.chunk+1}]})};
   }});
   window.qxInstallContractComparison({slots},React);
-  function render(){index=0;return window.qxDossierCard({sessionId:'s',callId:'call',note:true,
-    stored:{id:'note',case_id:'case',kind:'contract_review',citations}});}
+  function render(extra={}){index=0;return window.qxDossierCard({sessionId:'s',callId:'call',note:true,
+    stored:{id:'note',case_id:'case',kind:'contract_review',citations,...extra}});}
   function nodes(tree){return [tree,...(tree?.children||[]).flat(Infinity).filter(n=>n&&typeof n==='object').flatMap(nodes)];}
   const actions=()=>nodes(render()).filter(n=>n.type==='button'&&n.props['aria-label']);
+  const items=nodes(render()).filter(n=>n.type==='li');
+  const words=item=>nodes(item).flatMap(n=>n.children.filter(x=>typeof x==='string')).join('');
+  assert.match(words(items[0]),/结论待核.*签单后30日付清验收款。/);
+  assert.match(words(items[0]),/引文未包含.*30日/);
+  assert.match(words(items.at(-1)),/售后服务须按约提供。/);
+  assert.doesNotMatch(words(items[1]),/结论待核|引文未包含/,'historical quote-only notes still show their original evidence');
   assert.deepEqual(actions().map(n=>n.props['aria-label']),['查看历史归档原文','查看历史归档原文','查看原始稿原文','查看接受修订稿原文','查看历史归档原文']);
   for(const [row,title] of ['归档原文','归档原文','原始稿归档原文','接受修订稿归档原文','历史归档（未记录修订视图）'].entries()){
     await actions()[row].props.onClick({currentTarget:{}});
@@ -108,6 +116,33 @@ test('saved citations offer the archive by identity and reserve revision views f
     if(row===1)assert.ok(nodes(context).some(n=>n.children.includes('无法在此片段中唯一定位引文。')));
     if(row===2)assert.equal(nodes(context).find(n=>n.type==='p').children[0],'😀验收款后');
   }
+  const clause={id:'recheck',claim:'乙方须在交付前安排验收。',group:'delivery'};
+  const start=citations.length;
+  citations.push({...base,verified_clause:clause},{...base,quote:'交付前',verified_clause:clause});
+  assert.ok(!nodes(render()).some(n=>n.type==='details'&&n.props.className==='qx-verified-more'),
+    'a historical tool result cannot certify arbitrary citation metadata');
+  citations[0].summary_row=2;
+  citations[1].summary_row=17;
+  const card=render({verified_clauses:[{...clause,citation_indices:[start,start+1]}],
+    contract_summary:['第一项','第二项','第三项'].map((value,i)=>({key:'delivery',value,paragraph_id:'A-'+i,quote:value}))});
+  const more=nodes(card).find(n=>n.props.className==='qx-verified-more');
+  assert.equal(more.type,'details');assert.ok(!more.props.open);
+  assert.equal(more.children[0].children[0],'更多已核实条款（1）');
+  assert.equal(nodes(card).filter(n=>n.props.className==='qx-clause-summary').length,3);
+  const third=nodes(card).filter(n=>n.props.className==='qx-clause-summary')[2];
+  const primary=nodes(third).find(n=>n.props['data-citation-row']===0);
+  assert.ok(primary,'the original-file citation belongs to the corresponding default summary');
+  assert.match(words(primary),/本段引文未包含 30日/);
+  assert.doesNotMatch(words(primary),/结论待核　签单后30日付清验收款/);
+  assert.equal(nodes(card).filter(n=>n.props['data-citation-row']===0).length,1);
+  assert.ok(nodes(card).some(n=>n.props['data-citation-row']===1),'unbound historical citations remain readable');
+  await nodes(primary).find(n=>n.type==='button').props.onClick({currentTarget:{}});
+  assert.equal(request.body.row,0);
+  const refs=nodes(more).filter(n=>n.type==='li');
+  assert.deepEqual(refs.map(n=>n.props['data-citation-row']),[start,start+1]);
+  assert.equal(nodes(card).filter(n=>n.props['data-citation-row']===start).length,1);
+  await nodes(refs[1]).find(n=>n.type==='button').props.onClick({currentTarget:{}});
+  assert.equal(request.body.row,start+1);
 });
 test('source navigation keeps the full original path and text line and never opens another session',async()=>{
   let source;try{source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');}catch{}
@@ -137,6 +172,24 @@ test('PDF navigation waits for the exact resource and never scrolls a different 
   vm.runInNewContext(source,{window,document,MutationObserver:class{constructor(f){callback=f}observe(){}disconnect(){disconnected++}},setTimeout:()=>1,clearTimeout(){}});
   window.qxContractPreview({sidebarRight:{openResource(){}}},'s',{absolutePath:path,reference:{page:2,line:null}});
   assert.equal(scrolled,1);assert.equal(disconnected,1);
+});
+
+test('OCR region belongs to the actual PDF page and carries bounded coordinates from the saved line',async()=>{
+  const source=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
+  const ctx={window:{}};
+  vm.runInNewContext(source,ctx);
+  const layout={boxes:[[[20,5000],[180,5000],[180,5040],[20,5040]]],image_size:[600,6400],flags:[]};
+  const reference=(page=1)=>({page,location:'page:1:ocr-row:9:layout:'+JSON.stringify(layout)+':chars:0-12'});
+  const region=ctx.qxOcrRowRegion(reference());
+  assert.equal(region.top,5000/6400);
+  assert.equal(region.bottom,5040/6400);
+  assert.equal(region.row,9);
+  assert.equal(ctx.qxOcrRowRegion(reference(2)),null);
+  layout.boxes[0][0][1]=6401;
+  assert.equal(ctx.qxOcrRowRegion(reference()),null);
+  layout.boxes[0][0][1]=5000;
+  layout.rotation_degrees=90;
+  assert.equal(ctx.qxOcrRowRegion(reference()),null);
 });
 
 test('Word preview highlights the exact source across text runs only when all pages are ready and the match is unique',async()=>{

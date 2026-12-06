@@ -90,3 +90,56 @@ def test_fallback_uses_validated_bytes_without_filename_gate(tmp_path):
     assert len(result) == 2
     assert '表格约定' in result[1][0]
     assert path.read_bytes() == raw
+
+
+def test_word_checkboxes_preserve_font_selection_visibility_and_revisions(tmp_path):
+    doc=Document()
+    p=doc.add_paragraph('物品：')
+    for font,code,hidden in [('Wingdings','00A8',False),('Wingdings','F0A8',False),
+                             ('Wingdings','F06F',False),('Wingdings','F0FE',False),
+                             ('Wingdings','f0fc',False),('Symbol','F06F',False),('Wingdings','F06F',True)]:
+        run=p.add_run()
+        if hidden:
+            run.font.hidden=True
+        ET.SubElement(run._r,f'{{{W}}}sym',{f'{{{W}}}font':font,f'{{{W}}}char':code})
+    for revision,symbol in [('ins','F06F'),('del','F0FE')]:
+        child=ET.SubElement(p._p,f'{{{W}}}{revision}')
+        run=ET.SubElement(child,f'{{{W}}}r')
+        ET.SubElement(run,f'{{{W}}}sym',{f'{{{W}}}font':'Wingdings',f'{{{W}}}char':symbol})
+    path=tmp_path/'选项.docx'
+    doc.save(path)
+    for mode,expected in [('original','物品：□□□☑✓☑'),('accepted_view','物品：□□□☑✓□')]:
+        assert list(docx_style_fallback(path.read_bytes(),mode))[0][0]==expected
+        store=MaterialStore(tmp_path)
+        store.register(path.name)
+        parse(store,path.name,revision_mode=mode)
+        assert store.read(path.name)['chunks'][0]['text']==expected
+
+
+def test_reparse_with_word_marks_keeps_preexisting_note_text_and_read_receipt(tmp_path,monkeypatch):
+    from business_store import CaseStore
+    from cn_contract.documents import docx_adapter
+    doc=Document()
+    p=doc.add_paragraph()
+    ET.SubElement(p.add_run()._r,f'{{{W}}}sym',{f'{{{W}}}font':'Wingdings',f'{{{W}}}char':'F06F'})
+    p.add_run(' 交付后选用')
+    path=tmp_path/'约定.docx'
+    doc.save(path)
+    cases=CaseStore(tmp_path)
+    cid=cases.create('快照迁移')['id']
+    cases.store.register(path.name)
+    with monkeypatch.context() as old:
+        old.setattr(docx_adapter,'word_form_symbol',lambda node:None)
+        parse(cases.store,path.name)
+    cases.link_materials(cid,[path.name])
+    def read():
+        return cases.read_material(cid,path.name,revision_mode='original',issue_receipts=True)['chunks'][0]
+    prior=read()
+    assert '□' not in prior['text']
+    note=cases.add_note(cid,'contract_review','原快照',citations=[{'path':path.name,'quote':'交付后选用',
+                        'read_id':prior['read_id'],'revision_mode':'original'}])
+    assert note['citations'][0]['status']=='matched'
+    parse(cases.store,path.name)
+    assert '□' in cases.store.read(path.name)['chunks'][0]['text']
+    assert read()==prior
+    assert CaseStore(tmp_path).read_note(cid,note['id'])['citations']==note['citations']

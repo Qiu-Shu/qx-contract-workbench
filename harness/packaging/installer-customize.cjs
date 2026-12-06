@@ -38,16 +38,29 @@ async function customizeInstaller({output,templates,incremental,additionalIncrem
       '!define QX_OLD_NODE_SHA "'+plan.bootstrapNode.oldSha256+'"','!define QX_NEW_NODE_SHA "'+plan.bootstrapNode.newSha256+'"',
       '!define QX_PATCH_PLAN '+quoted(incremental.planFile),'!define QX_PATCH_FILE '+quoted(incremental.patchFile),
       '!define QX_PATCH_ENGINE '+quoted(incremental.hpatchz),'!define QX_PATCH_RUNNER '+quoted(path.join(__dirname,'incremental-install.cjs')));
-    const versions=new Set();
+    const versions=new Map();
     lines.push('!macro qxSelectPatch','  StrCpy $qxPatchFrom ""','  ${StdUtils.HashFile} $R8 "SHA2-256" "$INSTDIR\\resources\\app.asar"');
     for(const [index,item] of [incremental,...additionalIncrementals].entries()){
       const other=JSON.parse(await fs.readFile(item.planFile,'utf8'));
-      if(!/^\d+\.\d+\.\d+$/.test(other.fromVersion)||versions.has(other.fromVersion)||other.toVersion!==plan.toVersion||other.targetMarker.sha256!==plan.targetMarker.sha256||other.bootstrapNode.oldSha256!==plan.bootstrapNode.oldSha256)throw Error('Incompatible upgrade baseline');
-      versions.add(other.fromVersion);
+      // Recovery accepts the two verified Node digests embedded in installer-bootstrap.nsh.
+      const supportedNode=[plan.bootstrapNode.oldSha256,plan.bootstrapNode.newSha256].includes(other.bootstrapNode.oldSha256);
+      if(!/^\d+\.\d+\.\d+$/.test(other.fromVersion)||(item.deployedFiles ? versions.get(other.fromVersion)!==other.baseMarker.sha256 : versions.has(other.fromVersion))||other.toVersion!==plan.toVersion||other.targetMarker.sha256!==plan.targetMarker.sha256||!supportedNode||other.bootstrapNode.newSha256!==plan.bootstrapNode.newSha256)throw Error('Incompatible upgrade baseline');
+      versions.set(other.fromVersion,other.baseMarker.sha256);
       if(!/^[a-f0-9]{64}$/.test(other.baseMarker.sha256))throw Error('Invalid baseline marker');
       // Recovery can roll files back before NSIS repairs DisplayVersion; select by bytes.
       lines.push('  ${If} $R8 == "'+other.baseMarker.sha256+'"');
       if(index===0)lines.push('  ${OrIf} $R8 == "'+plan.targetMarker.sha256+'"');
+      if(item.deployedFiles){
+        const members=Object.entries(item.deployedFiles);
+        if(!members.length)throw Error('Empty deployed program baseline');
+        lines.push('    StrCpy $R9 "1"');
+        for(const [name,info] of members){
+          if(!/^resources\/workbench\/[A-Za-z0-9_@.\/-]+$/.test(name)||name.split('/').some(part=>!part||part==='.'||part==='..')||!/^[a-f0-9]{64}$/.test(info.sha256))throw Error('Invalid deployed program member');
+          lines.push('    ${StdUtils.HashFile} $R7 "SHA2-256" "$INSTDIR\\'+name.replaceAll('/','\\')+'"',
+            '    ${If} $R7 != "'+info.sha256+'"','      StrCpy $R9 "0"','    ${EndIf}');
+        }
+        lines.push('    ${If} $R9 == "1"');
+      }
       lines.push('    StrCpy $qxPatchFrom "'+other.fromVersion+'"',
         '    ${If} $R8 == "'+plan.targetMarker.sha256+'"',
         '      StrCpy $qxPatchFrom "'+plan.toVersion+'"',
@@ -55,6 +68,7 @@ async function customizeInstaller({output,templates,incremental,additionalIncrem
         '    File "/oname=$PLUGINSDIR\\qx-plan.json" '+quoted(item.planFile),
         '    File "/oname=$PLUGINSDIR\\qx-changes.hdiff" '+quoted(item.patchFile),
         '  ${EndIf}');
+      if(item.deployedFiles)lines.push('  ${EndIf}');
     }
     lines.push('!macroend');
   }

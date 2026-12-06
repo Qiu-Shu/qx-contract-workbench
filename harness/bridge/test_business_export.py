@@ -124,3 +124,16 @@ def test_concurrent_same_filename_exports_each_keep_their_own_receipt(cases):
     for note, receipt in zip(notes, receipts):
         assert note['content'] in word_text(receipt)
         assert receipt['sha256'] == sha256(Path(receipt['path']).read_bytes()).hexdigest()
+
+def test_knowledge_reference_export_requires_current_case_and_unchanged_note_proof(cases):
+    from types import SimpleNamespace
+    case_id=cases.create('合成来源范围')['id']
+    content='“逐字合成原句。” LAW:'+'e'*64
+    note=cases.add_note(case_id,'fact',content)
+    args=(case_id,'evidence.docx','internal',[note['id']])
+    for project,digest in [('different',note['content_sha256']),(case_id,'0'*64)]:
+        ctx=SimpleNamespace(request_context=SimpleNamespace(meta={'qxExportEvidence':{'project':project,'notes':{note['id']:digest}}}))
+        with pytest.raises(Exception,match='本地引用'):api.export_case(*args,ctx=ctx)
+    with pytest.raises(Exception,match='本地引用'):api.export_case(*args)
+    ctx=SimpleNamespace(request_context=SimpleNamespace(meta={'qxExportEvidence':{'project':case_id,'notes':{note['id']:note['content_sha256']}}}))
+    assert content in word_text(api.export_case(*args,ctx=ctx))

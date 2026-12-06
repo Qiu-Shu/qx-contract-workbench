@@ -6,10 +6,14 @@ test('serialized UTF-8 budgets count Chinese, emoji, escapes and duplicates',()=
   const item={text:'甲😀\n"'.repeat(200)};const output=takeKnowledge(b,item);assert.equal(b.used,Buffer.byteLength(output));
   assert.equal(JSON.parse(takeKnowledge(b,item)).alreadyReturned,true);assert.equal(b.used,Buffer.byteLength(output));
   assert.throws(()=>takeKnowledge(b,{text:'汉'.repeat(2000)}),/分层读取上限/);
-  while(b.used+jsonBytes({text:'汉'.repeat(900),id:b.used})<=knowledgeLimits.turn)takeKnowledge(b,{text:'汉'.repeat(900),id:b.used});
-  assert.throws(()=>takeKnowledge(b,{text:'汉'.repeat(900),id:b.used}),/16 KiB/);
+  let expected=Buffer.byteLength(output);
+  for(let id=0;id<8;id++){
+    const page=takeKnowledge(b,{text:'汉'.repeat(900),id});
+    expected+=Buffer.byteLength(page);assert.ok(Buffer.byteLength(page)<=knowledgeLimits.read);
+  }
+  assert.ok(expected>16384);assert.equal(b.used,expected);
 });
-test('native compaction preserves confirmations, attachment indexes and the actual user turn budget',async()=>{
+test('native compaction preserves confirmations and attachment indexes while later reads in the same turn continue',async()=>{
   let compact=false;const ref={attachmentId:'sha256:'+'e'.repeat(64),name:'虚构合同.pdf',bytes:20};
   const source=createSessionSource({sessionQuery:{listSessions:async()=>[{header:{id:'a'}}],listEvents:async()=>[{seq:1,type:'user/message',surface:compact?'shadowed':'current'},...(compact?[{seq:2,type:'user/message',surface:'current'}]:[])],traceEvent:async()=>({replacementChain:[2]}),readEvent:async({seq})=>({target:{seq,type:'user/message',data:{source:{kind:seq===1?'user':'compact-checkpoint'},content:[{type:'text',text:seq===1?'虚构合同验收资料':'自动压缩'},{type:'file',attachment:ref}]}}})}});
   const f=fixture({source});try{await f.call('knowledge_start',{query:'合同'},'a');const project=f.store.binding('a'),entry=f.store.list(project)[0];f.store.review(entry.id,{project,revision:entry.revision,action:'confirm'});
@@ -18,21 +22,22 @@ test('native compaction preserves confirmations, attachment indexes and the actu
     const post=f.listeners.get('tools/post-execute'),exec={name:'mcp__qx_knowledge__read_knowledge',agent:{session:{id:'a'}}},payload=n=>({content:[{type:'text',text:'A'.repeat(n)}],value:{content:[{type:'text',text:'A'.repeat(n)}]}});
     assert.equal((await post(exec,payload(9000),async()=>({kind:'accept'}))).kind,'accept');
     compact=true;assert.equal(await f.service.runner.fresh('a'),true);assert.equal(f.store.entry(entry.id,project).state,'confirmed');assert.equal(f.store.materials(project).length,1);
-    assert.equal((await post(exec,payload(9001),async()=>({kind:'accept'}))).kind,'block');assert.equal(await source.userTurn('a'),1);
+    assert.equal((await post(exec,payload(9001),async()=>({kind:'accept'}))).kind,'accept');assert.equal(await source.userTurn('a'),1);
   }finally{f.service.dispose();}
 });
-test('old library tool outputs share the turn ceiling and preserve downstream blocks',async()=>{
+test('large native library outputs retain downstream access decisions',async()=>{
   const f=fixture();try{f.add('a');const post=f.listeners.get('tools/post-execute'),exec={name:'mcp__qx_knowledge__read_knowledge_citation',agent:{session:{id:'a'}}};
-    const decision=await post(exec,{content:[{type:'text',text:'原文'}],value:{structuredContent:{text:'中'.repeat(20000)}}},async()=>({kind:'accept'}));assert.equal(decision.kind,'block');assert.ok(jsonBytes(decision)<1000);assert.equal(decision.value,undefined);
+    const accepted={kind:'accept'},large={content:[{type:'text',text:'原文'}],value:{structuredContent:{text:'中'.repeat(20000)}}};
+    assert.equal(await post(exec,large,async()=>accepted),accepted);
     const denied={kind:'block',feedback:[{type:'text',text:'下游明确拒绝'}]};assert.equal(await post(exec,{},async()=>denied),denied);
   }finally{f.service.dispose();}
 });
 
-test('synthetic user messages cannot reset the last known real user turn budget',async()=>{
+test('later reads pass after synthetic messages and keep the last known real user turn',async()=>{
   let count=1;const source=createSessionSource({sessionQuery:{listSessions:async()=>[{header:{id:'a'}}],listEvents:async()=>Array.from({length:count},(_,i)=>({seq:i+1,type:'user/message',surface:'current'})),readEvent:async({seq})=>({target:{seq,type:'user/message',data:{source:{kind:seq===1?'user':'ptc-mode'},content:[]}}})}});
   const f=fixture({source});try{const post=f.listeners.get('tools/post-execute'),exec={name:'mcp__qx_knowledge__read_knowledge',agent:{session:{id:'a'}}},payload={content:[{type:'text',text:'A'.repeat(9000)}]};
     assert.equal((await post(exec,payload,async()=>({kind:'accept'}))).kind,'accept');count=65;
-    assert.equal((await post(exec,payload,async()=>({kind:'accept'}))).kind,'block');
+    assert.equal((await post(exec,payload,async()=>({kind:'accept'}))).kind,'accept');assert.equal(await source.userTurn('a'),null);
   }finally{f.service.dispose();}
 });
 test('three layers return small indexes, then matches, then one bounded source segment',async()=>{

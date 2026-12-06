@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     `;
     const states={pending:'待解析',indexing:'解析中',partial:'部分已解析',ready:'可检索',no_text:'未提取到文字',error:'解析未完成',interrupted:'解析中断'};
     async function api(path,options={}){
-      const response=await fetch('/api/qx-knowledge/'+path,{credentials:'same-origin',...options,headers:{'x-qx-knowledge':'1',...options.headers}});
+      const response=await fetch('/api/qx-knowledge/'+path,{credentials:'same-origin',...options,headers:{'x-qx-knowledge':'1','x-qx-session':document.documentElement.dataset.qxSessionId||'',...options.headers}});
       if(response.status===401||response.status===403)throw new Error('工作台连接已失效，请从“工作台 → 重新连接”恢复。');
       if(!response.headers.get('content-type')?.includes('application/json'))throw new Error(`知识库服务暂时不可用（${response.status}），请稍后重试。`);
       const data=await response.json();if(!response.ok)throw new Error(data.error||'操作未完成');return data;
@@ -91,7 +91,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
       }
       function docActions(d){return h('div',{className:'qx-kb-actions'},
         !archived&&h('button',{disabled:busy||d.busy,onClick:()=>read(d.id)},'查看原文'),
-        h('a',{href:`/api/qx-knowledge/source?id=${d.id}`,download:true},'下载原件'),
+        h('a',{href:`/api/qx-knowledge/source?id=${d.id}&sessionId=${encodeURIComponent(document.documentElement.dataset.qxSessionId||'')}`,download:true},'下载原件'),
         !archived&&d.state!=='ready'&&h('button',{disabled:busy||d.busy,onClick:()=>act(async()=>{await api(`index?id=${d.id}`,{method:'POST'});await load();})},d.busy?'解析中…':'重新解析'),
         h('button',{disabled:busy||d.busy,onClick:()=>act(async()=>{await api(`archive?id=${d.id}${archived?'&restore=1':''}`,{method:'POST'});setSource(null);setResults(null);await load();})},archived?'恢复到库':'归档'));
       }
@@ -100,7 +100,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
         h('header',{className:'qx-kb-head'},h('div',null,h('h2',{id:'qx-kb-heading'},'资料库'),h('p',{className:'qx-kb-muted'},'本机保存 · 原文可追溯')),h('button',{className:'qx-kb-close',disabled:busy,onClick:onClose,'aria-label':'关闭知识库'},'×')),
         h('div',{className:'qx-kb-body'},
           h('div',{className:'qx-kb-toolbar'},h('button',{onClick:onGraph},'返回知识库')),
-          h('p',{className:'qx-kb-muted'},'上传律所范本、办案经验、制度与研究资料。上传和检索在本机完成；用于 AI 问答的片段会发送给当前配置的模型。'),
+          h('p',{className:'qx-kb-muted'},'在当前工作上传的资料仅供该工作使用。无工作会话时上传的资料全所共享。用于 AI 问答的片段会发送给当前配置的模型。'),
           h('div',{className:'qx-kb-toolbar'},
             h('input',{ref:file,type:'file',multiple:true,hidden:true,accept:'.txt,.md,.csv,.tsv,.json,.html,.htm,.rtf,.doc,.docx,.pdf,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff',onChange:e=>{void upload(e.target.files);e.target.value='';}}),
             h('button',{className:'qx-kb-primary',disabled:busy,onClick:()=>file.current.click()},busy?'正在处理…':'上传资料'),h('span',{className:'qx-kb-muted'},'自动分类，并关联当前工作。')),
@@ -131,12 +131,19 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
   }
   const LibraryPanel=createKnowledgeView(React);
   function KnowledgePanel({onClose,onMemory,initialProject='',onScopeChange}){
+    const [scopeGeneration,setScopeGeneration]=React.useState(0);
+    React.useEffect(()=>{
+      const reset=()=>setScopeGeneration(value=>value+1);
+      window.addEventListener('qx-knowledge-binding-changed',reset);
+      window.addEventListener('blur',reset);
+      return ()=>{window.removeEventListener('qx-knowledge-binding-changed',reset);window.removeEventListener('blur',reset)};
+    },[]);
     const [graph,setGraph]=React.useState(true),[ready,setReady]=React.useState(!!window.qxKnowledgePanel);
     const [scope,setScope]=React.useState(initialProject);
     const changeScope=value=>{setScope(value);onScopeChange?.(value);};
     React.useEffect(()=>{const loaded=()=>setReady(true);window.addEventListener('qx-knowledge-ready',loaded);return()=>window.removeEventListener('qx-knowledge-ready',loaded);},[]);
     if(graph&&ready&&window.qxKnowledgePanel)return h(window.qxKnowledgePanel,{onClose,onMemory,initialProject:scope,onScopeChange:changeScope,onLibrary:()=>setGraph(false)});
-    return h(LibraryPanel,{onClose,onGraph:()=>{if(window.qxKnowledgePanel){setReady(true);setGraph(true);}else window.alert('工作知识组件正在加载，请稍后重试。');}});
+    return h(LibraryPanel,{key:scopeGeneration,onClose,onGraph:()=>{if(window.qxKnowledgePanel){setReady(true);setGraph(true);}else window.alert('工作知识组件正在加载，请稍后重试。');}});
   }
   function createMemoryView(React){
     const h=React.createElement;
@@ -413,17 +420,8 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
   .qx-brand-logo{display:block;width:100%;height:100%;object-fit:contain}
   [data-slot="sidebar"] :has(> span > .qx-brand-compact){min-height:var(--qx-ui-control-height)}
   span:has(> span > [data-slot="sidebar.brand.mark"]){min-height:var(--qx-ui-control-height)}
-    .qx-feishu-fields{display:grid;gap:var(--qx-ui-space-2);margin-bottom:var(--qx-ui-space-4)}.qx-feishu-fields input{width:100%;min-width:0}.qx-feishu-fields .qx-wx-actions{margin-top:var(--qx-ui-space-2)}.qx-feishu-link{grid-column:1 / -1}
+    .qx-feishu-fields{display:grid;gap:var(--qx-ui-space-2);margin-bottom:var(--qx-ui-space-4)}.qx-feishu-fields input{width:100%;min-width:0}.qx-feishu-fields .qx-wx-actions{margin-top:var(--qx-ui-space-2)}
     .qx-sidebar-account{width:100%;min-width:0}
-    /* Harness 0.2.18 SidebarRoot footer host; keep the workspace's flex scroll region intact. */
-    .hHd-Xa_footerActions:has(.qx-sidebar-account){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-    .hHd-Xa_footerActions [data-slot="sidebar.footer.action"]{display:contents}
-    .qx-sidebar-account:not(.qx-sidebar-account-compact){display:contents}
-    .hHd-Xa_footerActions .qx-balance,.hHd-Xa_footerActions .qx-upgrade,.hHd-Xa_footerActions .qx-component-notice{grid-column:1 / -1}
-    .hHd-Xa_footerActions .qx-upgrade{order:-1}
-    .hHd-Xa_footerActions .qx-balance{order:10}
-    .hHd-Xa_footerActions .qx-component-notice{order:9}
-    .hHd-Xa_collapsed .hHd-Xa_footerActions:has(.qx-sidebar-account){display:flex;flex-direction:column;align-items:center}
     .qx-balance-heading>span,.qx-balance-values>span{white-space:nowrap}
     /* Short windows keep the business entries and history reachable by scrolling the sidebar. */
     @media(max-height:620px){
@@ -437,12 +435,22 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     .qx-sidebar-account-compact .qx-upgrade{width:36px;margin:0 0 6px;justify-content:center;padding:var(--qx-ui-space-2)}
     .qx-update-panel{position:fixed;inset:auto auto 100px 250px;width:324px;max-width:calc(100vw - 24px);max-height:calc(100vh - 40px);margin:0;padding:18px;border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-md);background:var(--qx-ui-bg);color:var(--qx-ui-text);font:14px/1.65 var(--qx-ui-font);overflow:auto}
     .qx-update-panel p{margin:var(--qx-ui-space-3) 0}.qx-update-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--qx-ui-space-3)}.qx-update-heading strong{font-size:17px}.qx-update-muted{color:var(--qx-ui-muted);font-size:12px}.qx-update-notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}.qx-update-panel progress{width:100%;height:8px;accent-color:var(--qx-ui-warning)}.qx-update-error{color:var(--qx-ui-danger)}.qx-update-actions{display:flex;flex-wrap:wrap;gap:var(--qx-ui-space-2);margin-top:18px}.qx-update-panel button{font:inherit;padding:6px 10px;min-height:var(--qx-ui-control-height);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);color:inherit;cursor:pointer}.qx-update-panel button:hover:enabled{background:var(--qx-ui-hover)}.qx-update-panel button:disabled{opacity:.55;cursor:default}.qx-update-heading button{border:0;font-size:12px}
-    .qx-wechat-link{box-sizing:border-box;display:flex;align-items:center;gap:10px;min-height:var(--qx-ui-control-height);margin:0 var(--qx-ui-space-1);padding:var(--qx-ui-space-2);border-radius:var(--qx-ui-radius-sm);color:var(--qx-ui-text);font:inherit;font-size:14px;line-height:20px;text-decoration:none;transition:background-color 160ms ease-out}
-    .qx-wechat-link:hover,.qx-wechat-link:active{background:var(--qx-ui-hover)}
-    .qx-wechat-link:focus-visible{outline:2px solid var(--qx-ui-accent);outline-offset:2px}
-    .qx-wechat-link svg{flex:none}
+    .qx-other-functions button{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;min-height:var(--qx-ui-control-height);padding:var(--qx-ui-space-2);border:0;border-radius:var(--qx-ui-radius-sm);background:transparent;color:var(--qx-ui-text);font:14px/20px var(--qx-ui-font);text-align:start;cursor:pointer}
+    .qx-other-functions button:hover:enabled,.qx-other-functions button[aria-expanded=true]{background:var(--qx-ui-hover)}
+    .qx-other-functions button:disabled{color:var(--qx-ui-muted);cursor:default}
+    .qx-other-functions svg{flex:none}
+    .qx-other-functions .qx-more-trigger{width:calc(100% - 8px);margin:0 var(--qx-ui-space-1)}
+    .qx-more-chevron{margin-left:auto;color:var(--qx-ui-muted)}
+    .qx-more-trigger[aria-expanded=true] .qx-more-chevron{transform:rotate(180deg)}
+    .qx-more-popover{
+      position:fixed;inset:auto;margin:0;position-area:top span-right;position-try-fallbacks:flip-block;position-try-order:most-height;align-self:end;justify-self:start;
+      box-sizing:border-box;width:clamp(176px,anchor-size(width),240px);max-width:calc(100vw - 16px);max-height:100%;overflow:auto;padding:var(--qx-ui-space-1);
+      border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-md);background:var(--qx-ui-surface);box-shadow:var(--qx-ui-shadow);color:var(--qx-ui-text)
+    }
+    .qx-more-popover button{padding-inline:var(--qx-ui-space-3)}
+    .qx-more-popover button:focus-visible{outline-offset:-2px}
     .qx-sidebar-account-compact{width:36px}
-    .qx-sidebar-account-compact .qx-wechat-link{justify-content:center;margin:0;padding:var(--qx-ui-space-2)}
+    .qx-sidebar-account-compact .qx-more-trigger{width:36px;justify-content:center;margin:0}
     .qx-balance{box-sizing:border-box;width:100%;padding:10px var(--qx-ui-space-3) var(--qx-ui-space-2);color:var(--qx-ui-text);font-family:inherit}
     .qx-balance-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--qx-ui-space-2);color:var(--qx-ui-muted);font-size:12px;line-height:20px}
     .qx-balance-values{display:flex;flex-wrap:wrap;gap:var(--qx-ui-space-1) var(--qx-ui-space-3);margin-top:2px;font-size:15px;line-height:24px;font-weight:500;font-variant-numeric:tabular-nums}
@@ -452,13 +460,12 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     .qx-balance-refresh:focus-visible{outline:2px solid var(--qx-ui-accent);outline-offset:2px}
     .qx-balance-refresh:disabled{opacity:.45;cursor:wait}
     .qx-balance-compact{width:36px;padding:var(--qx-ui-space-1)}
-    @media(prefers-reduced-motion:reduce){.qx-balance-refresh,.qx-wechat-link{transition:none}}
+    @media(prefers-reduced-motion:reduce){.qx-balance-refresh{transition:none}}
     .qx-wx{box-sizing:border-box;width:min(540px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:0;border:0;border-radius:var(--qx-ui-radius-md);background:var(--qx-ui-bg);color:var(--qx-ui-text);font-family:inherit;font-size:14px;line-height:1.6;box-shadow:var(--qx-ui-shadow);overflow:auto}
     .qx-wx::backdrop{background:var(--qx-ui-backdrop)}.qx-wx *{box-sizing:border-box}.qx-wx p{margin:var(--qx-ui-space-2) 0}.qx-wx h2{font:inherit;font-size:19px;font-weight:600;margin:0}.qx-wx-head{display:flex;align-items:center;justify-content:space-between;padding:22px 26px 14px}.qx-wx-body{padding:0 26px var(--qx-ui-space-5)}.qx-wx button,.qx-wx select,.qx-wx input{font:inherit;color:inherit;min-height:var(--qx-ui-control-height);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);padding:7px var(--qx-ui-space-3)}.qx-wx button{cursor:pointer;white-space:nowrap}.qx-wx button:hover:enabled{background:var(--qx-ui-hover)}.qx-wx button:disabled{opacity:.5;cursor:default}.qx-wx select:disabled{opacity:.65}.qx-wx button:focus-visible,.qx-wx select:focus-visible,.qx-wx input:focus-visible{outline:2px solid var(--qx-ui-accent);outline-offset:2px}.qx-wx .qx-wx-close{display:grid;place-items:center;min-height:32px;width:32px;padding:0;border:0;background:transparent}.qx-wx-status{display:flex;gap:9px;align-items:center}.qx-wx-dot{width:8px;height:8px;border-radius:50%;background:var(--qx-ui-muted)}.qx-wx-dot.connected{background:var(--qx-ui-success)}.qx-wx-muted{color:var(--qx-ui-muted);font-size:13px}.qx-wx-owner{font-size:12px;color:var(--qx-ui-muted);overflow-wrap:anywhere}.qx-wx-section{margin:var(--qx-ui-space-5) 0;padding-top:20px;border-top:1px solid var(--qx-ui-border)}.qx-wx-section label{display:block;font-weight:500;margin-bottom:9px}.qx-wx-session-row{display:flex;gap:var(--qx-ui-space-2)}.qx-wx select{flex:1;min-width:0;width:100%;text-overflow:ellipsis}.qx-wx-session-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--qx-ui-space-3);margin-top:6px}.qx-wx-session-foot span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qx-wx .qx-wx-text{border:0;padding:5px 0;background:transparent;color:var(--qx-ui-accent)}.qx-wx-actions{display:flex;flex-wrap:wrap;gap:10px}.qx-wx p.qx-wx-help{margin-top:var(--qx-ui-space-3)}.qx-wx-scan{text-align:center;padding:var(--qx-ui-space-4) 0;background:var(--qx-ui-hover);border-radius:var(--qx-ui-radius-md)}.qx-wx-scan img{display:block;margin:0 auto;background:#fff;max-width:100%;object-fit:contain}.qx-wx-verify{display:flex;flex-wrap:wrap;gap:var(--qx-ui-space-2);padding:var(--qx-ui-space-2) var(--qx-ui-space-4) var(--qx-ui-space-4);text-align:left}.qx-wx-verify label{width:100%}.qx-wx-verify input{flex:1;min-width:80px;width:150px}.qx-wx-notice{color:var(--qx-ui-muted)}.qx-wx-error{margin-top:var(--qx-ui-space-4);color:var(--qx-ui-danger);overflow-wrap:anywhere}.qx-wx-error p{white-space:pre-wrap}.qx-wx-error button{color:inherit}.qx-wx ::selection{background:var(--qx-ui-selection)}.qx-wx input{caret-color:var(--qx-ui-accent)}
     @media(max-width:500px){.qx-wx-head{padding:18px 18px var(--qx-ui-space-3)}.qx-wx-body{padding:0 18px 20px}.qx-wx-actions{flex-direction:column}.qx-wx{max-height:calc(100dvh - 24px)}}
   `;
   function RefreshIcon(){return h('svg',{width:16,height:16,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,'aria-hidden':true},h('path',{d:'M19 8a8 8 0 1 0 1 7M19 3v5h-5',strokeLinecap:'round',strokeLinejoin:'round'}));}
-  function PhoneIcon(){return h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,'aria-hidden':true},h('rect',{x:6,y:2.5,width:12,height:19,rx:2}),h('path',{d:'M10 18.5h4',strokeLinecap:'round'}));}
   function UpdateEntry({wide}){
     const [state,setState]=React.useState(null),[open,setOpen]=React.useState(false);
     const panel=React.useRef(null),button=React.useRef(null);
@@ -510,10 +517,10 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     const labels={idle:'首次使用时下载',cached:'已下载，使用前校验',checking:'正在检查组件…',connecting:'正在连接下载服务…',downloading:'正在下载组件',verifying:'下载完成，正在校验…',installing:'正在安装组件…',cancelling:'正在取消，请稍候…',cancelled:'已取消准备',ready:'组件已就绪',error:'组件准备未完成',unavailable:'组件暂不可用',external:'自定义环境，调用时检查'};
     const css=`.qx-components{position:fixed;inset:0;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;margin:auto;padding:var(--qx-ui-space-5);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-md);background:var(--qx-ui-bg);color:var(--qx-ui-text);font:14px/1.65 var(--qx-ui-font);box-sizing:border-box}.qx-components::backdrop{background:var(--qx-ui-backdrop)}.qx-components h2{font-size:19px;margin:0}.qx-components p{margin:10px 0;overflow-wrap:anywhere}.qx-components header,.qx-component-actions{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.qx-components button,.qx-component-notice button{font:inherit;min-height:var(--qx-ui-control-height);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);padding:6px var(--qx-ui-space-3);background:var(--qx-ui-bg);color:inherit;cursor:pointer}.qx-components button:disabled{opacity:.6;cursor:default}.qx-components button:focus-visible,.qx-component-notice button:focus-visible{outline:2px solid var(--qx-ui-accent);outline-offset:2px}.qx-components progress{width:100%;height:12px;accent-color:var(--qx-ui-accent)}.qx-component-muted{color:var(--qx-ui-muted)}.qx-component-error{color:var(--qx-ui-danger)}.qx-component-notice{position:fixed;right:16px;bottom:16px;z-index:1000;width:min(360px,calc(100vw - 32px));padding:14px var(--qx-ui-space-4);box-sizing:border-box;border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);color:var(--qx-ui-text);box-shadow:var(--qx-ui-shadow);font:14px/1.6 var(--qx-ui-font)}.qx-component-notice p{margin:0 0 10px;overflow-wrap:anywhere}.qx-component-notice button{min-height:32px}.qx-component-block{border-top:1px solid var(--qx-ui-border);margin:var(--qx-ui-space-4) 0;padding-top:var(--qx-ui-space-4)}`;
     const format=bytes=>(bytes/1024/1024).toFixed(1)+' MB';
-    return function ComponentEntry({wide}){
-      const [state,setState]=React.useState(null),[open,setOpen]=React.useState(false),[problem,setProblem]=React.useState('');
+    return function ComponentEntry({open,onOpen,onClose}){
+      const [state,setState]=React.useState(null),[problem,setProblem]=React.useState('');
       const [offline,setOffline]=React.useState(!navigator.onLine),[restored,setRestored]=React.useState(false),[acting,setActing]=React.useState(false),[dismissed,setDismissed]=React.useState('');
-      const panel=React.useRef(null),entry=React.useRef(null),refresh=React.useRef(()=>{}),alive=React.useRef(false),serial=React.useRef(0),mutating=React.useRef(false);
+      const panel=React.useRef(null),refresh=React.useRef(()=>{}),alive=React.useRef(false),serial=React.useRef(0),mutating=React.useRef(false);
       async function request(action,signal){
         const response=await fetch('/api/qx-components/'+action,{method:action==='status'?'GET':'POST',credentials:'same-origin',signal,headers:{'x-qx-components':'1'}});
         if(response.status===401||response.status===403)throw Error('工作台连接已失效，请在“工作台”菜单中重新连接。');
@@ -537,8 +544,8 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
         return()=>{alive.current=false;controller.abort();clearTimeout(timer);window.removeEventListener('offline',disconnected);window.removeEventListener('online',connected);document.removeEventListener('visibilitychange',visible)};
       },[]);
       React.useEffect(()=>{
-        if(!open)return;const element=panel.current;element.showModal();
-        return()=>{if(element.open)element.close();entry.current?.focus()};
+        if(!open)return;const element=panel.current;element.showModal();void refresh.current();
+        return()=>{if(element.open)element.close()};
       },[open]);
       async function act(action){
         if(mutating.current)return;mutating.current=true;serial.current++;setActing(true);setProblem('');setRestored(false);
@@ -554,12 +561,10 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
       const primary=busy?'取消准备':retry?'重新下载':state?.phase==='cached'?'校验组件':'下载并启用';
       const canPrepare=state?.mode==='on-demand'&&!ready&&state.phase!=='unavailable';
       return h(React.Fragment,null,h('style',null,css),
-        h('button',{ref:entry,type:'button',className:'qx-wechat-link',style:{width:'calc(100% - 8px)',border:0,background:'transparent',cursor:'pointer'},'aria-label':'功能组件','aria-haspopup':'dialog',onClick:()=>{setOpen(true);void refresh.current()}},
-          h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,'aria-hidden':true},h('path',{d:'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z'})),wide&&h('span',null,'功能组件')),
         notice&&!open&&h('aside',{className:'qx-component-notice','aria-label':'组件准备状态'},h('p',{role:'status'},status),
-          h('div',{className:'qx-component-actions'},h('button',{type:'button',onClick:()=>setOpen(true)},busy?'查看进度':retry?'查看并重试':'查看详情'),h('button',{type:'button',onClick:()=>setDismissed(noticeKey)},'收起'))),
-        open&&h('dialog',{ref:panel,className:'qx-components','aria-labelledby':'qx-components-title',onCancel:event=>{event.preventDefault();setOpen(false)}},
-          h('header',null,h('h2',{id:'qx-components-title'},'功能组件'),h('button',{type:'button',onClick:()=>setOpen(false),'aria-label':'关闭功能组件'},'关闭')),
+          h('div',{className:'qx-component-actions'},h('button',{type:'button',onClick:onOpen},busy?'查看进度':retry?'查看并重试':'查看详情'),h('button',{type:'button',onClick:()=>setDismissed(noticeKey)},'收起'))),
+        open&&h('dialog',{ref:panel,className:'qx-components','aria-labelledby':'qx-components-title',onCancel:event=>{event.preventDefault();onClose()}},
+          h('header',null,h('h2',{id:'qx-components-title'},'功能组件'),h('button',{type:'button',onClick:onClose,'aria-label':'关闭功能组件'},'关闭')),
           h('p',{className:'qx-component-muted'},'新安装默认全选、启用全部功能。已主动关闭的功能会保留你的设置。'),
           h('p',null,'合同审查、客户接待、知识库、文档处理和基础桌面操作随程序提供。'),
           h('section',{className:'qx-component-block','aria-label':'Windows 高级自动化'},h('strong',null,'Windows 高级自动化'),
@@ -578,26 +583,219 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     };
   }
   const ComponentEntry=createComponentEntry(React);
-  function AccountFooter({wide}){
-    const [knowledgeOpen,setKnowledgeOpen]=React.useState(false),[knowledgeScope,setKnowledgeScope]=React.useState('');
-    const [memoryOpen,setMemoryOpen]=React.useState(false),[memoryCase,setMemoryCase]=React.useState(null);
-    const [wechatOpen,setWechatOpen]=React.useState(false),[feishuOpen,setFeishuOpen]=React.useState(false);
+  function LawLibraryEntry({open,onClose}) {
+    const [query,setQuery]=React.useState(''), [submitted,setSubmitted]=React.useState('');
+    const [results,setResults]=React.useState(null), [source,setSource]=React.useState(null);
+    const [collection,setCollection]=React.useState('laws');
+    const [busy,setBusy]=React.useState(false), [error,setError]=React.useState('');
+    const panel=React.useRef(null), input=React.useRef(null), active=React.useRef(null);
+    const collectionNames={laws:'法律法规',guiding_cases:'指导性案例',gazette_cases:'公报案例'};
+    const isCase=collection!=='laws';
+    React.useEffect(()=>{
+      if(!open)return;
+      const dialog=panel.current;setBusy(false);dialog.showModal();input.current.focus();
+      return ()=>{active.current?.abort();active.current=null;if(dialog.open)dialog.close()};
+    },[open]);
+    async function request(action,args,update) {
+      active.current?.abort();
+      const controller=new AbortController();active.current=controller;setBusy(true);setError('');
+      try {
+        const response=await fetch('/api/qx-law/'+action,{method:'POST',credentials:'same-origin',signal:controller.signal,
+          headers:{'content-type':'application/json','x-qx-law':'1'},body:JSON.stringify(args)});
+        if(!response.headers.get('content-type')?.includes('application/json'))throw Error('本地法库服务暂时不可用。');
+        const row=await response.json();
+        if(!response.ok)throw Error(row.error||'查询未完成。');
+        if(!controller.signal.aborted)update(row);
+      } catch(e) { if(!controller.signal.aborted)setError(e.message) }
+      finally { if(active.current===controller){active.current=null;setBusy(false)} }
+    }
+    function search(cursor) {
+      const term=cursor?submitted:query.trim();
+      if(!cursor){setSubmitted(term);setResults(null)}
+      setSource(null);
+      void request(isCase?'precedents/search':'search',{query:term,limit:8,...(isCase?{collection}:{}),...(cursor?{cursor}:{})},setResults);
+    }
+    function read(locator,append=false,hit=null) {
+      if(!append)setSource(null);
+      void request(isCase?'precedents/read':'read',isCase?locator:{...locator,continue_document:true},row=>setSource(prior=>{
+        const receipts=isCase?[...(append?prior.receipts:[]),{label:row.citation_label,start:row.coverage.start,end:row.coverage.end}]:null;
+        return {row,locator,receipts,hit:append?prior.hit:hit,first:append?prior.first:row,text:(append?prior.text:'')+(isCase?row.text:row.receipt.native_ref.quote)};
+      }));
+    }
+    function switchCollection(value) {
+      if(value===collection)return;
+      active.current?.abort();active.current=null;
+      setCollection(value);setQuery('');setSubmitted('');setResults(null);setSource(null);setBusy(false);setError('');input.current?.focus();
+    }
+    const result=results?.matches||[], receipt=source?.row.receipt, ref=receipt?.native_ref;
+    function governmentUrl(value) {
+      try {
+        const url=new URL(value);
+        return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&/^(?:[a-z0-9-]+\.)+gov\.cn$/.test(url.hostname);
+      } catch { return false }
+    }
+    const edition=source?.row.quality?.official_edition;
+    const annexes=(edition?.annex_sources||[]).filter(annex=>governmentUrl(annex.url));
+    const upstream=isCase?source?.row:receipt?.provenance;
+    const snapshotLink=/^[0-9a-f]{40}$/.test(upstream?.commit||'')&&/^(?:laws|guiding-cases|gazette-cases)\/[a-z0-9-]+\.json$/.test(upstream?.source_path||'')
+      ?'https://github.com/lttxzmj/chinese-law-dataset/blob/'+upstream.commit+'/'+upstream.source_path:null;
+    function caseUrl(value) {
+      if(governmentUrl(value))return true;
+      try { const url=new URL(value);return !url.username&&!url.password&&!url.port&&
+        ((url.protocol==='https:'&&['github.com','raw.githubusercontent.com'].includes(url.hostname))||
+        (url.protocol==='http:'&&/^(?:[a-z0-9-]+\.)*court\.gov\.cn$/.test(url.hostname))) }
+      catch{return false}
+    }
+    function hitButton(hit) {
+      const version=hit.version_candidate,format=version?.format;
+      return h('button',{type:'button',disabled:busy,'data-law-record':hit.locator.record_id,'data-law-unit':hit.locator.fragment_id||hit.locator.record_id,onClick:()=>read(hit.locator,false,hit)},
+        h('strong',null,hit.title),h('span',null,'　',hit.article||''),h('small',null,'　',isCase?[collectionNames[hit.collection],hit.number?'第'+hit.number+'号':null,hit.case_no].filter(Boolean).join(' · '):
+          hit.source_label?hit.source_label+(hit.published?' · 公布日期 '+hit.published:''):version?.filename_date_candidate?'文件名日期 '+version.filename_date_candidate:format==='upstream_law_json'?'GitHub 结构化法规'+(version?.reported_promulgation_date?' · 来源公布日期 '+version.reported_promulgation_date:''):'原始文本',
+          ['official_docx_paragraphs','official_docx_main_story','official_pdf_text'].includes(format)?' · 国家法律法规数据库 · 官方原件':format?.startsWith('official_html_')?' · 政府公布文本':'',
+          hit.instrument_role==='support'?' · 附属资料':hit.role==='contents_candidate'?' · 目录':hit.role==='quoted_candidate'?' · 引述':''),
+        hit.source_line&&h('div',null,'同号条文 · 原文第'+hit.source_line+'行　'+hit.opening),hit.source_title_note&&h('div',null,hit.source_title_note));
+    }
+    return h(React.Fragment,null,
+      open&&h('dialog',{className:'qx-components qx-law-dialog',ref:panel,'aria-labelledby':'qx-law-title',onCancel:e=>{e.preventDefault();onClose()}},
+        h('style',null,'.qx-law-dialog{width:min(760px,94vw)}.qx-law-dialog form{display:flex;gap:8px;margin:16px 0}.qx-law-dialog input{flex:1;min-width:0;font:inherit;border:1px solid var(--qx-ui-border-strong);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);color:inherit;padding:7px 10px}.qx-law-dialog input:focus-visible{outline:2px solid var(--qx-ui-focus)}.qx-law-dialog ul{list-style:none;padding:0}.qx-law-dialog li{margin:7px 0}.qx-law-dialog li button{width:100%;text-align:left;overflow-wrap:anywhere}.qx-law-dialog pre{font:inherit;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}.qx-law-dialog small{color:var(--qx-ui-muted)}'),
+        h('header',null,h('h2',{id:'qx-law-title'},'本地法库'),h('button',{type:'button',onClick:onClose},'关闭')),
+        h('div',{role:'group','aria-label':'资料类型',style:{display:'flex',gap:6}},Object.entries(collectionNames).map(([key,label])=>h('button',{type:'button',key,'aria-pressed':key===collection,onClick:()=>switchCollection(key),style:{fontWeight:key===collection?700:400,textDecoration:key===collection?'underline':'none',textUnderlineOffset:4}},label))),
+        h('form',{onSubmit:e=>{e.preventDefault();search()}},h('input',{ref:input,type:'search','aria-label':isCase?'案例名称、编号或关键词':'法名、条号或关键词',placeholder:isCase?'案例名称、编号或关键词':'法名、条号或关键词',maxLength:200,value:query,onChange:e=>setQuery(e.target.value)}),
+          h('button',{type:'submit',disabled:busy||!query.trim()},'查询')),
+        busy&&h('p',{role:'status'},'正在读取…'),error&&h('p',{role:'alert'},error),
+        results?.state==='not_configured'||results?.state==='not_ready'?h('p',{role:'status'},'当前工作区尚未接入可查询的本地法库。'):null,
+        results?.state==='timeout'&&h('p',{role:'status'},'查询超时，请缩小关键词范围。'),
+        results?.state==='ready'&&!source&&h('p',{role:'status'},result.length?'':isCase?'没有找到匹配案例。':'没有找到匹配法规。',results.notice||''),
+        !source&&!result.length&&results?.numbering_notes?.filter(note=>/^https:\/\/flk\.npc\.gov\.cn\/detail\?id=[a-f0-9]{32}$/.test(note.official_url)).map(note=>h('p',{key:note.official_url+note.article},
+          h('a',{href:note.official_url,target:'_blank',rel:'noopener noreferrer'},'核对'+note.article+'的官方版本'),note.published&&'（公布日期 '+note.published+'）')),
+        source&&isCase?h('section',{'aria-label':'案例原文','data-source-id':source.locator.record_id},
+          h('button',{type:'button',disabled:busy,onClick:()=>setSource(null)},'返回检索结果'),
+          h('h3',null,source.row.title),h('p',null,[collectionNames[source.row.collection],source.hit?.number?'第'+source.hit.number+'号':null,source.hit?.case_no].filter(Boolean).join(' · ')),
+          h('pre',{'data-case-text':true},source.text),
+          h('details',null,h('summary',null,'来源与引用回执'),
+            caseUrl(source.row.source_url)&&h('a',{href:source.row.source_url,target:'_blank',rel:'noopener noreferrer'},'打开案例来源'),
+            h('p',null,snapshotLink?h('a',{href:snapshotLink,target:'_blank',rel:'noopener noreferrer'},'查看本版结构化数据'):source.row.source_path),h('p',null,source.row.source_path+' · '+source.row.commit),
+            source.receipts.map(r=>h('p',{key:r.label},'原文位置 '+r.start+'–'+r.end+'　'+r.label))),
+          source.row.coverage.next&&h('button',{type:'button',disabled:busy,onClick:()=>read(source.row.coverage.next,true)},'继续读案例')):
+        source?h('section',{'aria-label':'法规原文','data-source-id':ref.record_id},
+          h('button',{type:'button',disabled:busy,onClick:()=>setSource(null)},'返回检索结果'),
+          h('h3',null,source.row.title),h('small',null,source.row.quality.official_text_source?(edition?.format==='html'?'政府公布文本':'国家法律法规数据库 · 官方原件'):receipt.provenance.filename||ref.title,
+            source.row.quality.official_text_source&&edition?.published?' · 公布日期 '+edition.published:'',' · 效力待核'),
+          source.hit?.source_label&&h('p',null,source.hit.source_label,source.hit.published?' · 公布日期 '+source.hit.published:''),
+          snapshotLink&&h('p',null,h('a',{href:snapshotLink,target:'_blank',rel:'noopener noreferrer'},'查看本版结构化数据'),
+            receipt.provenance.reported?.promulgation_date?' · 来源公布日期 '+receipt.provenance.reported.promulgation_date:''),
+          source.row.quality.instrument_role==='support'&&h('p',null,'附属资料'),
+          source.first.quality.flags?.includes('ambiguous_article')&&h('p',null,'原件内有多处相同条号。此处起于原文第'+source.first.receipt.native_ref.line_start+'行。'),
+          (source.row.source_title_note||source.row.quality.source_title_note)&&h('p',null,source.row.source_title_note||source.row.quality.source_title_note),
+          source.row.quality.source_number_note&&h('p',null,source.row.quality.source_number_note,
+            governmentUrl(source.row.quality.numbering_official_url)&&h('a',{href:source.row.quality.numbering_official_url,target:'_blank',rel:'noopener noreferrer'},' 核对官方编号')),
+          source.row.quality.missing_attachment_count>0&&h('p',null,'这份原始资料有缺失或省略的附件。'),
+          /^[0-9a-f]{64}$/.test(edition?.sha256||'')&&['doc','docx','pdf','html'].includes(edition.format)&&h('p',null,h('a',{href:'/api/qx-law/original?sha256='+edition.sha256+'&format='+edition.format,download:true},edition.format==='html'?'下载官方网页源码':'下载本机官方原件')),
+          governmentUrl(edition?.url)&&h('a',{href:edition.url,target:'_blank',rel:'noopener noreferrer'},'查看该版本官方原件'),
+          annexes.map(annex=>h('p',{key:annex.url},h('a',{href:annex.url,title:annex.scope,target:'_blank',rel:'noopener noreferrer'},'查看'+annex.publisher+'的附件'))),
+          h('pre',{'data-law-text':true},source.text),
+          source.row.coverage.next&&h('button',{type:'button',disabled:busy,onClick:()=>read(source.row.coverage.next,true)},'继续读原文')):
+          h(React.Fragment,null,h('ul',{'aria-label':isCase?'案例检索结果':'法规检索结果'},result.map(hit=>h('li',{key:hit.locator.fragment_id||hit.locator.record_id},hitButton(hit),
+            hit.equivalent_sources?.length>1&&h('details',null,h('summary',null,'展开 '+hit.equivalent_sources.length+' 个同版出处'),
+              h('ul',{'aria-label':'同版出处'},hit.equivalent_sources.map(member=>h('li',{key:member.locator.fragment_id||member.locator.record_id},hitButton(member)))))))),
+            results?.next_cursor&&h('button',{type:'button',disabled:busy,onClick:()=>search(results.next_cursor)},'下一页'))));
+  }
+  const otherFunctions=[
+    ['拓客内容','M5 4h14v16H5zM9 8h6m-6 4h6m-6 4h3M2 7h3m-3 5h3m-3 5h3'],
+    ['功能组件','M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z'],
+    ['本地法库','M3 4c3-1 6-1 9 1 3-2 6-2 9-1v15c-3-1-6-1-9 1-3-2-6-2-9-1zM12 5v15'],
+    ['知识库','M4 3h12a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2zM4 16h14M8 7h6M8 11h6'],
+    ['微信连接','M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10 18.5h4'],
+    ['飞书连接','m3 4 18 8-18 8 4-8-4-8zm4 8h14'],
+  ];
+  function sidebarIcon(path,size=18,className){
+    return h('svg',{width:size,height:size,className,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path}));
+  }
+  function OtherFunctions({wide,trigger,contentReady,onSelect}){
+    const id=React.useId(),panel=React.useRef(null),timer=React.useRef(null),pinned=React.useRef(false);
+    const [expanded,setExpanded]=React.useState(false);
+    React.useEffect(()=>{
+      const element=panel.current;
+      const sync=()=>{
+        const open=element.matches(':popover-open');
+        setExpanded(open);
+        if(!open)pinned.current=false;
+      };
+      element.addEventListener('toggle',sync);
+      return()=>{clearTimeout(timer.current);element.removeEventListener('toggle',sync)};
+    },[]);
+    function show(){
+      if(!panel.current.matches(':popover-open'))panel.current.showPopover({source:trigger.current});
+    }
+    function hide(){
+      clearTimeout(timer.current);
+      pinned.current=false;
+      panel.current.hidePopover();
+    }
+    function enter(event){
+      if(event.pointerType!=='mouse')return;
+      clearTimeout(timer.current);
+      if(!panel.current.matches(':popover-open'))timer.current=setTimeout(show,150);
+    }
+    function leave(event){
+      if(event.pointerType!=='mouse')return;
+      clearTimeout(timer.current);
+      if(!pinned.current&&!panel.current.contains(document.activeElement))timer.current=setTimeout(hide,220);
+    }
+    function toggle(event){
+      event.preventDefault();
+      clearTimeout(timer.current);
+      if(pinned.current&&panel.current.matches(':popover-open'))hide();
+      else{pinned.current=true;show()}
+    }
+    function select(label){
+      hide();
+      trigger.current.focus();
+      onSelect(label);
+    }
+    return h('div',{className:'qx-other-functions','data-qx-ui':'',onPointerEnter:enter,onPointerLeave:leave,
+      onBlur:event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))hide()}},
+      h('button',{ref:trigger,type:'button',className:'qx-more-trigger',popoverTarget:id,'aria-label':'其他功能','aria-controls':id,'aria-expanded':expanded,onClick:toggle},
+        sidebarIcon('M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4'),wide&&h('span',null,'其他功能'),wide&&sidebarIcon('m6 15 6-6 6 6',14,'qx-more-chevron')),
+      h('div',{id,ref:panel,className:'qx-more-popover',popover:'auto',role:'group','aria-label':'其他功能'},
+        otherFunctions.map(([label,icon])=>{
+          const disabled=label==='拓客内容'&&!contentReady;
+          return h('button',{key:label,type:'button','aria-label':label,'aria-haspopup':'dialog',disabled,title:disabled?'拓客内容暂未加载，请刷新工作台后重试。':undefined,onClick:()=>select(label)},sidebarIcon(icon),label);
+        })));
+  }
+  function AccountFooter({wide,ctx}){
+    const trigger=React.useRef(null),[active,setActive]=React.useState('');
+    const [knowledgeScope,setKnowledgeScope]=React.useState(''),[memoryCase,setMemoryCase]=React.useState(null);
+    const [wechatOpen,setWechatOpen]=React.useState(false),[ContentPanel,setContentPanel]=React.useState(null);
+    React.useEffect(()=>{
+      let dispose,stopped=false;
+      const script=document.createElement('script');script.src='/api/qx-content-watch/client.js';
+      script.onload=()=>{if(!stopped&&typeof window.qxInstallContentWatch==='function')
+        dispose=window.qxInstallContentWatch(ctx,React,Panel=>{if(!stopped)setContentPanel(()=>Panel)})};
+      script.onerror=()=>console.warn('拓客内容暂未加载，请刷新工作台后重试。');
+      document.head.append(script);
+      return()=>{stopped=true;dispose?.();script.remove()};
+    },[ctx]);
     React.useEffect(()=>{
       const open=()=>{window.__qxOpenWechatRequested=false;setWechatOpen(true)};
       window.addEventListener('qx-open-wechat',open);
       if(window.__qxOpenWechatRequested)open();
       return()=>window.removeEventListener('qx-open-wechat',open);
     },[]);
+    function close(){
+      setActive('');
+      requestAnimationFrame(()=>{if(document.activeElement===document.body)trigger.current?.focus()});
+    }
     return h('div',{className:'qx-sidebar-account'+(wide?'':' qx-sidebar-account-compact')},
       h(UpdateEntry,{wide}),
-      h(ComponentEntry,{wide}),
-      h('button',{type:'button',className:'qx-wechat-link',style:{width:'calc(100% - 8px)',border:0,background:'transparent',cursor:'pointer'},'aria-label':'知识库',title:'知识库',onClick:()=>setKnowledgeOpen(true)},h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,'aria-hidden':true},h('path',{d:'M4 3h12a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V3zm0 13h14M8 7h6M8 11h6'})),wide&&h('span',null,'知识库')),
-      knowledgeOpen&&h(KnowledgeBoundary,{onClose:()=>setKnowledgeOpen(false)},h(KnowledgePanel,{initialProject:knowledgeScope,onScopeChange:setKnowledgeScope,onClose:()=>{setKnowledgeOpen(false);setKnowledgeScope('');},onMemory:chosen=>{setMemoryCase(chosen);setKnowledgeOpen(false);setMemoryOpen(true);}})),
-      memoryOpen&&h(MemoryPanel,{initialCase:memoryCase,onClose:()=>{setMemoryOpen(false);setKnowledgeOpen(true);}}),
-      h('button',{type:'button',className:'qx-wechat-link',style:{width:'calc(100% - 8px)',border:0,background:'transparent',cursor:'pointer'},'aria-label':'微信连接',title:'微信连接','aria-haspopup':'dialog',onClick:()=>setWechatOpen(true)},h(PhoneIcon),wide&&h('span',null,'微信连接')),
+      h(OtherFunctions,{wide,trigger,contentReady:!!ContentPanel,onSelect:label=>label==='微信连接'?setWechatOpen(true):setActive(label)}),
+      h(ComponentEntry,{open:active==='功能组件',onOpen:()=>setActive('功能组件'),onClose:close}),
+      h(LawLibraryEntry,{open:active==='本地法库',onClose:close}),
+      active==='拓客内容'&&ContentPanel&&h(ContentPanel,{onClose:close}),
+      active==='知识库'&&h(KnowledgeBoundary,{onClose:close},h(KnowledgePanel,{initialProject:knowledgeScope,onScopeChange:setKnowledgeScope,onClose:()=>{close();setKnowledgeScope('');},onMemory:chosen=>{setMemoryCase(chosen);setActive('案件记忆');}})),
+      active==='案件记忆'&&h(MemoryPanel,{initialCase:memoryCase,onClose:()=>setActive('知识库')}),
       wechatOpen&&h(WechatPanel,{onClose:()=>setWechatOpen(false)}),
-      h('button',{type:'button',className:'qx-wechat-link qx-feishu-link',style:{width:'calc(100% - 8px)',border:0,background:'transparent',cursor:'pointer'},'aria-label':'飞书连接',title:'飞书连接','aria-haspopup':'dialog',onClick:()=>setFeishuOpen(true)},h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,'aria-hidden':true},h('path',{d:'m3 4 18 8-18 8 4-8-4-8zm4 8h14',strokeLinejoin:'round'})),wide&&h('span',null,'飞书连接')),
-      feishuOpen&&h(FeishuPanel,{onClose:()=>setFeishuOpen(false)}),
+      active==='飞书连接'&&h(FeishuPanel,{onClose:close}),
       h(Balance,{wide}));
   }
   function Balance({wide}){
@@ -740,13 +938,6 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
       document.head.append(script);
       return()=>{stopped=true;dispose?.();script.remove();};
     },'qunxing: real-name Word export');
-    ctx.effect(()=>{
-      let dispose,stopped=false;const script=document.createElement('script');script.src='/api/qx-content-watch/client.js';
-      script.onload=()=>{if(!stopped&&typeof window.qxInstallContentWatch==='function')dispose=window.qxInstallContentWatch(ctx,React);};
-      script.onerror=()=>console.warn('拓客内容暂未加载，请刷新工作台后重试。');
-      document.head.append(script);
-      return()=>{stopped=true;dispose?.();script.remove();};
-    },'qunxing: content watch');
     ctx.effect(()=>{const style=document.createElement('style');style.dataset.qxChrome='true';style.textContent=styles;document.head.append(style);return()=>style.remove();},'qunxing: concise desktop chrome');
     ctx.slots.inject('sidebar.brand.mark',()=>ctx.slots.register({name:'sidebar.brand.mark',priority:-100},()=>h('span',{className:'qx-brand-compact'},h('img',{className:'qx-brand-logo',src:'/api/qx-brand/logo.png?v=20261103',alt:'群兴律师事务所标识',draggable:false}))));
     ctx.slots.inject('sidebar.brand.name',()=>ctx.slots.register({name:'sidebar.brand.name',priority:-100},()=>h('span',{className:'qx-wordmark'},'庭序 律师 AI')));
@@ -765,14 +956,17 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
       document.head.append(script);return()=>{stopped=true;dispose?.();script.remove();};
     },'qunxing: layered knowledge');
     ctx.slots.inject('settings.launcher',()=>ctx.slots.register({name:'settings.launcher',priority:-100},()=>null));
-    ctx.slots.inject('sidebar.footer.action',()=>ctx.slots.register({name:'sidebar.footer.action',id:'qx-balance',order:100},AccountFooter));
+    ctx.slots.inject('sidebar.footer.action',()=>ctx.slots.register({name:'sidebar.footer.action',id:'qx-balance',order:100},props=>h(AccountFooter,{...props,ctx})));
     // A plugin hot reload must not move a window the user is already working in.
     let opened=Boolean(document.documentElement.dataset.qxSessionId);
     let shared;
     function synchronize(){
       const rows=Object.values(ctx.sessions.list.getSnapshot().byId);
       const selected=rows.find(row=>(row.retainedBy.mainView||0)>0);
-      document.documentElement.dataset.qxSessionId=selected?.id||'';
+      if(document.documentElement.dataset.qxSessionId!==(selected?.id||'')){
+        document.documentElement.dataset.qxSessionId=selected?.id||'';
+        window.dispatchEvent(new Event('qx-knowledge-binding-changed'));
+      }
       if(!opened&&shared&&rows.some(row=>row.id===shared)){
         opened=true;
         ctx.uiWorkspace.openSession(shared);

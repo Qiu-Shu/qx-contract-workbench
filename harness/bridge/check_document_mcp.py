@@ -17,7 +17,7 @@ async def main():
         async with client('server.py',workspace) as session:
             names=[t.name for t in (await session.list_tools()).tools]
             assert {'inspect_word_document','write_review_word','write_contract_opinion',
-                    'generate_document_from_template','inspect_custom_word_template',
+                    'list_document_templates','generate_document_from_template','inspect_custom_word_template',
                     'render_custom_word_template'} <= set(names),names
             view=await call(session,'inspect_word_document',path=source.name)
             paragraph=next(p for p in view['paragraphs'] if '交货当天' in p['text'])
@@ -35,9 +35,38 @@ async def main():
             opinion=await call(session,'write_contract_opinion',filename='合成审查意见',title='合成合同审查意见',subtitle='虚构验收 · 买方立场',sections=[{'heading':'审查结论','paragraphs':['先明确验收条件，再协商付款节点。']},{'heading':'逐条意见','table':{'headers':['优先级','位置及原文','问题与影响','我方建议'],'rows':[['优先协商','付款条款：交货当天','验收完成前支付全部价款。','建议验收合格后付款，期限由双方确认。']]}}])
             assert Path(opinion['html_path']).exists() and Path(opinion['word_path']).exists()
             catalog=await call(session,'list_document_templates')
+            contracts=await call(session,'list_document_templates',kind='contract')
+            practice=await call(session,'list_document_templates',kind='practice')
+            assert practice['templates'] and len(catalog['templates'])==15+len(practice['templates']) and len(contracts['templates'])==8
+            agreement=next(t for t in contracts['templates'] if t['id']=='contract-arbitration-agreement')
+            draft=await call(session,'generate_document_from_template',template_id=agreement['id'],filename='合成仲裁协议.docx',
+                             data={k:'合成字段'+str(i) for i,k in enumerate(agreement['input_fields'])})
+            assert Path(draft['path']).is_file() and draft['source_sha256']==agreement['source']['sha256']
+            task_catalog = await call(session,'list_document_templates',task='对方还没有履行，想请法院执行仲裁裁决')
+            assert task_catalog['count']==138
+            from business_store import CaseStore
+            cases = CaseStore(workspace)
+            owners = [cases.create('合成案件'+label)['id'] for label in ('甲','乙')]
+            arguments = dict(template_id=agreement['id'], filename='本案[草稿]#1%.docx',
+                             data={k:'合成约定' for k in agreement['input_fields'] if k not in agreement['deferrable_fields']},
+                             defer_formalities=True)
+            for owner in owners:
+                receipt = await session.call_tool('generate_document_from_template',arguments,meta={'qxProject':owner})
+                assert not receipt.is_error,receipt
+                saved = receipt.structured_content or json.loads(next(c.text for c in receipt.content if c.type=='text'))
+                assert saved['relative_path']==f'drafts/{owner}/本案[草稿]#1%.docx'
+                assert saved['file_link']==rf'[本案\[草稿\]#1%.docx](<drafts/{owner}/本案[草稿]%231%25.docx>)'
+                assert saved['case_id']==saved['delivery']['case_id']==owner and saved['deferred_fields']
+                document, = saved['delivery']['documents']
+                assert hashlib.sha256(Path(document['path']).read_bytes()).hexdigest()==document['sha256']==saved['sha256']
+                with cases.db() as db:
+                    note=db.execute('SELECT case_id,content FROM legal_notes WHERE id=?',(saved['id'],)).fetchone()
+                    assert note['case_id']==owner and saved['relative_path'] in note['content']
+            invalid = await session.call_tool('generate_document_from_template',arguments,meta={'qxProject':'unknown'})
+            assert invalid.is_error and not (workspace/'drafts/unknown').exists()
             result=await call(session,'generate_document_from_template',template_id='evidence-table',filename='证据目录.docx',data={'title':'虚构案件证据目录','evidence':[{'name':'合同','content':'价款与付款条件','purpose':'证明双方付款约定','page_range':'待编页','source':'本次合成附件'}]})
             assert Path(result['path']).exists(),result
             assert hashlib.sha256(source.read_bytes()).hexdigest()==digest
-    print(json.dumps({'passed':True,'tools':names,'checks':['real stdio schemas','paragraph readback','default comments preserve body','explicit tracked revision','HTML + Word opinion','template catalog','evidence Word','original unchanged']},ensure_ascii=False))
+    print(json.dumps({'passed':True,'tools':names,'checks':['real stdio schemas','paragraph readback','default comments preserve body','explicit tracked revision','HTML + Word opinion','legacy and practice template catalog entries','8 built-in contracts','contract Word and source digest','138 natural-language choices','two bound cases, separate Word paths and delivery receipts','absent case rejected before writing','evidence Word','original unchanged']},ensure_ascii=False))
 
 if __name__=='__main__':asyncio.run(main())

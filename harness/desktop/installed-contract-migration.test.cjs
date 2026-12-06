@@ -37,3 +37,23 @@ test('interrupted replacement has no success marker and safely resumes from back
   assert.equal(fs.existsSync(path.join(f.data,'.local/migrations/contract-delivery-v1.json')),false);
   assert.equal(f.run().status,'applied');assert.equal(fs.readFileSync(path.join(f.data,'workspace',files[1]),'utf8'),'new default');
 });
+test('auto drafting ships to new workspaces and adds its workflow once to upgraded user instructions',t=>{
+  const {migrateInstalledTemplateDrafting}=require('./installed-migrations.cjs');
+  const f=fixture(t),root=path.resolve(__dirname,'..');
+  const seed=fs.readFileSync(path.join(root,'workspace-seed/AGENTS.md'),'utf8');
+  const heading='## 按办事目标自动起草 Word';
+  const section=text=>text.replaceAll('\r\n','\n').split(heading)[1].split('\n## ')[0].trim();
+  assert.equal(section(seed),section(fs.readFileSync(path.join(root,'config/workspace-AGENTS.md'),'utf8')));
+  for(const needle of ['list_document_templates(task=','current_case_id','read_case_material','defer_formalities=true','deferrable_fields','present'])assert.ok(section(seed).includes(needle),needle);
+  const current=path.join(f.data,'workspace/AGENTS.md'),custom='我的律师自定规则。\r\n';
+  fs.writeFileSync(current,custom);
+  const cfg=path.join(f.data,'.local/dsh-home/profiles/web/cordis.patch.yml');
+  fs.mkdirSync(path.dirname(cfg),{recursive:true});fs.writeFileSync(cfg,'[]');
+  const run=text=>migrateInstalledTemplateDrafting({data:f.data,payload:f.payload,portableConfig:[],seedInstructions:text});
+  assert.equal(run('# older package').status,'deferred');
+  assert.equal(run(seed).status,'applied');
+  const installed=fs.readFileSync(current,'utf8');
+  assert.ok(installed.startsWith(custom));assert.equal(section(installed),section(seed));
+  assert.equal(run(seed).status,'already-applied');
+  assert.equal(fs.readFileSync(current,'utf8').split(heading).length,2);
+});

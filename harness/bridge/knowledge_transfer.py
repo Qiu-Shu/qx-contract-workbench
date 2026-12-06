@@ -78,13 +78,34 @@ def _filename(value):
 def _validate(manifest):
     _keys(manifest, {'format', 'version', 'documents'})
     _require(manifest['format'] == 'qx-knowledge' and type(manifest['version']) is int
-             and manifest['version'] == 1, '不支持此知识库备份版本。')
+             and manifest['version'] in (1, 2), '不支持此知识库备份版本。')
     records = manifest['documents']
     _require(isinstance(records, list) and len(records) <= MAX_DOCUMENTS,
              f'备份资料数量上限为 {MAX_DOCUMENTS} 份。')
     ids, members, chunk_count, total = set(), set(), 0, 0
     for record in records:
-        _keys(record, {'document', 'material', 'chunks', 'member'})
+        _keys(record, {'document', 'material', 'chunks', 'member'} | ({'projects'} | ({'archive_metadata','archive_origins'} & record.keys()) if manifest['version'] == 2 else set()))
+        if manifest['version'] == 2:
+            projects = record['projects']
+            _require(isinstance(projects, list) and len(projects) <= 256 and
+                     all(isinstance(p,str) and (p == '*' or re.fullmatch(r'[A-Za-z0-9_-]{1,160}',p)) for p in projects)
+                     and len(set(projects)) == len(projects), '备份资料范围无效。')
+        if 'archive_metadata' in record:
+            metadata=record['archive_metadata']
+            _require(isinstance(metadata,dict) and len(json.dumps(metadata))<=1024*1024)
+            _require(isinstance(metadata.get('markers',{}),dict) and isinstance(metadata.get('warnings',[]),list))
+            for key in ('type_candidates','article_references'):
+                _require(isinstance(metadata.get(key,[]),list))
+            _require(all(isinstance(t,str) for t in metadata.get('type_candidates',[])))
+            _require(all(isinstance(r,dict) and isinstance(r.get('law'),str) and isinstance(r.get('article'),str)
+                         for r in metadata.get('article_references',[])))
+        if 'archive_origins' in record:
+            origins = record['archive_origins']
+            _require(isinstance(origins,list) and len(origins)<=10000)
+            for origin in origins:
+                _keys(origin,{'batch','member','scope'})
+                _text(origin['batch'],200,1); _text(origin['member'],2048,1)
+                _require(origin['scope'] in record['projects'])
         doc, material, chunks = record['document'], record['material'], record['chunks']
         _keys(doc, DOC_FIELDS)
         _keys(material, MATERIAL_FIELDS)
@@ -162,12 +183,13 @@ def export_backup(kb, destination):
     records = []
     with kb.store.db() as db:
         db.execute('BEGIN')
-        _require(db.execute('SELECT count(*) FROM kb_documents').fetchone()[0] <= MAX_DOCUMENTS,
+        visible, params = kb.visible()
+        _require(db.execute('SELECT count(*) FROM kb_documents d WHERE '+visible, params).fetchone()[0] <= MAX_DOCUMENTS,
                  f'备份资料数量上限为 {MAX_DOCUMENTS} 份。')
         count, text_bytes, max_text, max_location = db.execute('''SELECT count(*),
             coalesce(sum(length(cast(c.text AS BLOB))+length(cast(c.location AS BLOB))),0),
             coalesce(max(length(c.text)),0),coalesce(max(length(c.location)),0)
-            FROM chunks c JOIN kb_documents d ON d.path=c.path''').fetchone()
+            FROM chunks c JOIN kb_documents d ON d.path=c.path WHERE '''+visible, params).fetchone()
         _require(count <= MAX_CHUNKS, f'备份片段数量上限为 {MAX_CHUNKS} 条。')
         _require(max_text <= MAX_CHUNK_TEXT and max_location <= MAX_CHUNK_TEXT,
                  f'备份单个片段或位置说明上限为 {MAX_CHUNK_TEXT} 字。')
@@ -175,16 +197,26 @@ def export_backup(kb, destination):
             length(cast(d.id AS BLOB))+length(cast(d.path AS BLOB))+length(cast(d.title AS BLOB))+
             length(cast(d.category AS BLOB))+length(cast(d.error AS BLOB))+length(cast(d.created_at AS BLOB))+
             length(cast(m.warnings AS BLOB))),0)
-            FROM kb_documents d JOIN materials m ON m.path=d.path''').fetchone()[0]
+            FROM kb_documents d JOIN materials m ON m.path=d.path WHERE '''+visible, params).fetchone()[0]
         _require(text_bytes + metadata_bytes <= MAX_MANIFEST_BYTES,
                  f'备份清单上限为 {MAX_MANIFEST_BYTES} 字节（默认 64 MiB）。')
         # Count serialized bytes incrementally, before retaining the full library.
-        manifest_bytes = len(json.dumps({'format': 'qx-knowledge', 'version': 1, 'documents': []}).encode())
-        for row in db.execute('SELECT * FROM kb_documents ORDER BY created_at,id'):
+        manifest_bytes = len(json.dumps({'format': 'qx-knowledge', 'version': 2, 'documents': []}).encode())
+        for row in db.execute('SELECT * FROM kb_documents d WHERE '+visible+' ORDER BY created_at,id', params):
             doc = dict(row)
             _, material = kb._current(db, doc)
             record = {'document': doc, 'material': dict(material), 'chunks': [],
                       'member': 'originals/' + doc['id'] + Path(doc['path']).suffix.lower()}
+            record['projects'] = [r[0] for r in db.execute(
+                'SELECT project FROM kb_access WHERE document_id=? ORDER BY project',(doc['id'],))
+                if kb.project is None or r[0] in ('*',kb.project)]
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_qualities'").fetchone():
+                metadata=db.execute('SELECT metadata_json FROM archive_qualities WHERE document_id=?',(doc['id'],)).fetchone()
+                if metadata:record['archive_metadata']=json.loads(metadata[0])
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_origins'").fetchone():
+                record['archive_origins']=[dict(r) for r in db.execute(
+                    'SELECT batch,member,scope FROM archive_origins WHERE document_id=? AND sha256=? ORDER BY batch,member',
+                    (doc['id'],doc['sha256'])) if r['scope'] in record['projects']]
             manifest_bytes += len(json.dumps(record, ensure_ascii=False).encode('utf-8')) + (2 if records else 0)
             _require(manifest_bytes <= MAX_MANIFEST_BYTES, '备份清单超过 64 MiB 上限。')
             for row in db.execute('SELECT * FROM chunks WHERE path=? ORDER BY ordinal', (doc['path'],)):
@@ -193,7 +225,8 @@ def export_backup(kb, destination):
                 _require(manifest_bytes <= MAX_MANIFEST_BYTES, '备份清单超过 64 MiB 上限。')
                 record['chunks'].append(chunk)
             records.append(record)
-        manifest = {'format': 'qx-knowledge', 'version': 1, 'documents': records}
+        manifest = {'format': 'qx-knowledge', 'version': 2, 'documents': records}
+        scope_hash = hashlib.sha256(''.join(sorted(r['document']['id'] for r in records)).encode()).hexdigest()
         _, _, chunks, size = _validate(manifest)
         data = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
         _require(len(data) <= MAX_MANIFEST_BYTES, f'备份清单上限为 {MAX_MANIFEST_BYTES} 字节（默认 64 MiB）。')
@@ -215,7 +248,7 @@ def export_backup(kb, destination):
             output.close()
             destination.unlink(missing_ok=True)
             raise
-    return {'path': str(destination.absolute()), 'documents': len(records), 'chunks': chunks, 'bytes': size}
+    return {'path': str(destination.absolute()), 'documents': len(records), 'chunks': chunks, 'bytes': size, 'scope_fingerprint':scope_hash}
 
 
 def _entries(archive):
@@ -309,6 +342,8 @@ def restore_backup(kb, archive):
                         existing, _ = kb._current(db, old)
                         with existing.open('rb') as stream:
                             _require(hashlib.file_digest(stream, 'sha256').hexdigest() == old['sha256'], '现有原件校验冲突；未导入任何资料。')
+                        if kb.project is not None:
+                            kb._document(db, doc['id'], allow_archived=True)
                         skipped += 1
                         continue
                     directory = kb.store.safe(kb.store.root / 'documents' / doc['id'], internal=True, must_exist=False)
@@ -334,6 +369,17 @@ def restore_backup(kb, archive):
                                tuple(doc[key] for key in ('id', 'path', 'title', 'category', 'sha256', 'created_at', 'state', 'error', 'archived')))
                     db.executemany('INSERT INTO chunks(path,ordinal,page,location,text) VALUES(?,?,?,?,?)',
                                    [tuple(c[key] for key in ('path', 'ordinal', 'page', 'location', 'text')) for c in record['chunks']])
+                    projects = record.get('projects', [])
+                    if kb.project is not None and any(p not in ('*',kb.project) for p in projects):
+                        raise ValueError('备份包含当前项目以外的资料。')
+                    db.executemany('INSERT INTO kb_access VALUES(?,?)', [(doc['id'], p) for p in projects])
+                    if 'archive_metadata' in record:
+                        db.execute('CREATE TABLE IF NOT EXISTS archive_qualities(document_id TEXT PRIMARY KEY,metadata_json TEXT NOT NULL)')
+                        db.execute('INSERT INTO archive_qualities VALUES(?,?)',(doc['id'],json.dumps(record['archive_metadata'],ensure_ascii=False)))
+                    if record.get('archive_origins'):
+                        db.execute('CREATE TABLE IF NOT EXISTS archive_origins(batch TEXT,member TEXT,sha256 TEXT,document_id TEXT,scope TEXT,PRIMARY KEY(batch,member))')
+                        db.executemany('INSERT INTO archive_origins VALUES(?,?,?,?,?)',
+                            [(o['batch'],o['member'],doc['sha256'],doc['id'],o['scope']) for o in record['archive_origins']])
                     imported += 1
                     chunks += len(record['chunks'])
         except BaseException:

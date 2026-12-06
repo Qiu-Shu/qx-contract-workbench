@@ -19,7 +19,7 @@
   .qx-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.qx-review button{font:inherit;line-height:1.4;min-height:36px;padding:7px 12px;border:1px solid var(--qx-ui-border-strong);border-radius:var(--qx-ui-radius-sm);color:inherit;background:var(--qx-ui-bg);cursor:pointer}
   .qx-review button:hover{background:var(--qx-ui-hover)}.qx-review button:disabled{opacity:.55;cursor:default}.qx-review :focus-visible{outline:2px solid var(--qx-ui-focus);outline-offset:3px}
   .qx-review mark{background:var(--qx-ui-highlight);color:var(--qx-ui-text)}.qx-review [role=status]{min-height:24px;color:var(--qx-ui-muted)}.qx-review [data-error=true]{color:var(--qx-ui-danger)}
-  .qx-review footer{padding:12px 24px 18px;border-top:1px solid var(--qx-ui-border);background:var(--qx-ui-bg)}.qx-review footer button{width:100%;background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);border-color:var(--qx-ui-primary)}.qx-review footer button:hover{background:var(--qx-ui-primary-hover)}
+  .qx-review footer{padding:12px 24px 18px;border-top:1px solid var(--qx-ui-border);background:var(--qx-ui-bg)}.qx-review footer .qx-review-actions{margin:0}.qx-review footer button{flex:1 1 auto}.qx-review footer [data-confirm]{background:var(--qx-ui-primary);color:var(--qx-ui-on-primary);border-color:var(--qx-ui-primary)}.qx-review footer [data-confirm]:hover{background:var(--qx-ui-primary-hover)}
   .qx-review ::selection{background:var(--qx-ui-selection);color:var(--qx-ui-text)}.qx-review input{accent-color:var(--qx-ui-accent)}.qx-review footer small{display:block;margin-bottom:10px}
   @media(max-width:760px){.qx-review{inset:0;width:100vw}.qx-review header,.qx-review-body,.qx-review footer{padding-left:16px;padding-right:16px}.qx-review-comparison{grid-template-columns:minmax(0,1fr)}.qx-review .qx-review-text,.qx-review-editor{height:240px}.qx-review-editor .qx-review-text{height:100%}}
   @media(forced-colors:active){.qx-review-highlight{display:none!important}.qx-review-editor textarea.qx-review-text{color:CanvasText;background:Canvas}.qx-review-editor textarea::selection{background:Highlight;color:HighlightText}}
@@ -46,9 +46,14 @@
       const actions=node('div',undefined,{class:'qx-review-actions'}),mask=node('button','脱敏选中文字',{type:'button'}),restore=node('button','恢复所选原文',{type:'button'}),undo=node('button','撤销上一步',{type:'button'});
       actions.append(mask,restore,undo);body.append(actions);
       const allLabel=node('label'),all=node('input',undefined,{type:'checkbox'});allLabel.append(all,document.createTextNode('同时处理全部相同文字'));body.append(allLabel);
-      const status=node('p','可直接编辑文字，也可选中文字后点击脱敏。',{role:'status','aria-live':'polite'});body.append(status);
-      const footer=node('footer'),confirm=node('button','确认使用此版本',{type:'button'});
-      footer.append(node('small','以当前文字为准。恢复原文或手动编辑可能重新带入身份信息，请核对后确认。'),confirm);
+      const status=node('p','可直接编辑文字，也可选中文字后点击脱敏。',{role:'status','aria-live':'polite'});
+      const footer=node('footer'),fileActions=node('div',undefined,{class:'qx-review-actions'});
+      const confirm=node('button','确认使用此版本',{type:'button','data-confirm':''});
+      const exportFormat=preview.export_format,formatLabel=exportFormat==='docx'?'Word':exportFormat==='pdf'?'PDF':'';
+      const download=formatLabel?node('button','导出脱敏 '+formatLabel,{type:'button'}):null;
+      if(download)fileActions.append(download);
+      fileActions.append(confirm);
+      footer.append(status,node('small','以当前文字为准。恢复原文或手动编辑可能重新带入身份信息，请核对后确认。'),fileActions);
       panel.append(header,body,footer);document.body.append(panel);
       const focusBefore=document.activeElement;panel.focus();
       let manual=[],history=[],closed=false,saving=false,lastText=editor.value;
@@ -113,23 +118,39 @@
         change(item.original,selection,all.checked);notify('已恢复原文，请核对是否允许发送这些信息。');
       };
       undo.onclick=()=>{const previous=history.pop();if(!previous)return;editor.value=previous.text;manual=previous.manual;paint();notify('已撤销上一步。');};
-      confirm.onclick=async()=>{
+      async function save(format){
         if(saving||closed)return;
         if(!isCurrent())return finish(Error('页面或会话已切换，附件未发送。'));
         if(!editor.value.trim())return notify('最终文字不能为空。',true);
-        const finalText=editor.value;saving=true;editor.readOnly=true;mask.disabled=restore.disabled=undo.disabled=confirm.disabled=true;notify('正在保存复核版本…');
+        const finalText=editor.value;saving=true;editor.readOnly=true;mask.disabled=restore.disabled=undo.disabled=confirm.disabled=true;
+        if(download)download.disabled=true;
+        notify(format?'正在生成脱敏 '+formatLabel+'…':'正在保存复核版本…');
         try{
           const response=await fetch('/api/qx-privacy/confirm',{method:'POST',credentials:'same-origin',signal:requestController.signal,
-            headers:{'content-type':'application/json','x-qx-privacy':'1'},body:JSON.stringify({document_id:preview.document_id,review_token:preview.review_token,text:finalText,manual_replacements:manual})});
+            headers:{'content-type':'application/json','x-qx-privacy':'1'},body:JSON.stringify({document_id:preview.document_id,review_token:preview.review_token,text:finalText,manual_replacements:manual,export_format:format})});
           if(!response.ok||!response.headers.get('x-qx-reviewed')||!response.headers.get('x-qx-safe-name'))throw Error('确认失败');
-          const bytes=await response.text();
-          if(bytes!==finalText)throw Error('复核版本不一致');
+          const filename=decodeURIComponent(response.headers.get('x-qx-safe-name'));
+          const mime=format==='docx'?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':format==='pdf'?'application/pdf':'text/plain';
+          if(response.headers.get('content-type')?.split(';')[0]!==mime||!filename.endsWith('.'+(format||'txt')))throw Error('复核格式不一致');
+          const layout=response.headers.get('x-qx-export-layout');
+          if(format&&!['layout','reflow'].includes(layout))throw Error('缺少导出版式');
+          const content=format?await response.blob():await response.text();
           if(closed)return;
           if(!isCurrent())return finish(Error('页面或会话已切换，附件未发送。'));
-          finish(null,new File([bytes],decodeURIComponent(response.headers.get('x-qx-safe-name')),{type:'text/plain'}));
-        }catch(error){if(!closed)notify('复核版本未能保存，附件未发送。修改仍在此处，请重试。',true);}
-        finally{saving=false;if(!closed){editor.readOnly=false;mask.disabled=restore.disabled=confirm.disabled=false;paint();}}
-      };
+          if(format){
+            const url=URL.createObjectURL(content),link=node('a',undefined,{href:url,download:filename});
+            try{document.body.append(link);link.click();}
+            finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+            notify('已开始下载脱敏 '+formatLabel+'。'+(layout==='reflow'?'文件已按复核文字重新排版。':''));
+          }else{
+            if(content!==finalText)throw Error('复核版本不一致');
+            finish(null,new File([content],filename,{type:mime}));
+          }
+        }catch{if(!closed)notify(format?'脱敏文件导出失败，修改仍在此处，请重试。':'复核版本未能保存，附件未发送。修改仍在此处，请重试。',true);}
+        finally{saving=false;if(!closed){editor.readOnly=false;mask.disabled=restore.disabled=confirm.disabled=false;if(download)download.disabled=false;paint();}}
+      }
+      confirm.onclick=()=>save();
+      if(download)download.onclick=()=>save(exportFormat);
       paint();
     });
   }

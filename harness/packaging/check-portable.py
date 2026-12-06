@@ -47,6 +47,20 @@ async def main():
                     assert not saved.is_error,str(saved)
                     templates=await client.call_tool('list_document_templates',{})
                     assert not templates.is_error and 'complaint-loan' in str(templates),str(templates)
+                    agreements=value(await client.call_tool('list_document_templates',{'kind':'contract'}))['templates']
+                    assert len(agreements)==8
+                    practice=value(await client.call_tool('list_document_templates',{'kind':'practice','query':'共同诉讼代表人'}))['templates']
+                    assert any(row['id']=='practice-representative' for row in practice)
+                    chosen=value(await client.call_tool('list_document_templates',{'template_id':'practice-representative'}))['templates'][0]
+                    proof=value(await client.call_tool('generate_document_from_template',{
+                        'template_id':chosen['id'],'filename':'合成推选证明.docx',
+                        'data':{key:'合成推选字段'+str(i) for i,key in enumerate(chosen['input_fields'])}}))
+                    assert Path(proof['path']).is_file() and proof['source_sha256']==chosen['source']['sha256']
+                    agreement=next(row for row in agreements if row['id']=='contract-pe-confidentiality')
+                    contract=value(await client.call_tool('generate_document_from_template',{
+                        'template_id':agreement['id'],'filename':'合成保密协议.docx',
+                        'data':{key:'合成字段'+str(i) for i,key in enumerate(agreement['input_fields'])}}))
+                    assert Path(contract['path']).is_file() and contract['source_sha256']==agreement['source']['sha256']
                     generated=await client.call_tool('generate_document_from_template',{'template_id':'complaint-loan','filename':'虚构模板验收.docx','data':{'parties':['虚构甲方与乙方'],'claims':['核对虚构款项'],'facts':['仅用于安装包测试。']}})
                     assert not generated.is_error,str(generated)
                     source=WORK/'虚构验收.docx';digest=hashlib.sha256(source.read_bytes()).hexdigest()

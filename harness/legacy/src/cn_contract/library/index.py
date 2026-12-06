@@ -13,6 +13,7 @@ from ..domain import LibraryFragment, LibraryRecord
 from .assets import file_hash
 from .catalog import canonical, checked_path, connection, digest, ensure_root, iter_records, writer_lock
 from .originals import OriginalReader
+from .cleaning import normalize_case
 from .budget import check_budget
 from .text import MAX_QUERY_CHARACTERS, TOKENIZER_VERSION, normalize, tokens
 
@@ -27,7 +28,7 @@ def generation_path(root, generation_id):
 
 
 def _catalog_fingerprint(root, selected):
-    value = hashlib.sha256((TOKENIZER_VERSION + ':' + str(INDEX_FORMAT)).encode('utf-8'))
+    value = hashlib.sha256((TOKENIZER_VERSION + ':' + str(INDEX_FORMAT) + ':instruments-3:precedents-1').encode('utf-8'))
     with connection(root) as db:
         for row in db.execute('SELECT source_id,source_json FROM sources ORDER BY source_id'):
             value.update(canonical(list(row)).encode('utf-8'))
@@ -88,12 +89,18 @@ def build_generation(root: Path, record_ids=None, *, resume=None, batch_size=500
                     core_end INTEGER NOT NULL, fragment_role TEXT
                 );
                 CREATE INDEX IF NOT EXISTS ix_units_case ON units(case_no);
+                CREATE INDEX IF NOT EXISTS ix_units_law_article ON units(article,title) WHERE kind='law_markdown';
                 CREATE INDEX IF NOT EXISTS ix_units_filters ON units(kind,province,decision_date);
                 CREATE INDEX IF NOT EXISTS ix_units_court ON units(court,unit_id);
                 CREATE INDEX IF NOT EXISTS ix_units_cause ON units(cause,unit_id);
                 CREATE INDEX IF NOT EXISTS ix_units_province ON units(province,unit_id);
                 CREATE INDEX IF NOT EXISTS ix_units_type ON units(document_type,unit_id);
                 CREATE INDEX IF NOT EXISTS ix_units_date ON units(decision_date,unit_id);
+                CREATE TABLE IF NOT EXISTS law_instruments (
+                    record_id TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
+                    title TEXT NOT NULL, role TEXT NOT NULL, fragment_id TEXT NOT NULL,
+                    PRIMARY KEY(record_id,start)
+                );
                 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(title_tokens,body_tokens,content='',detail=full,
                     tokenize='unicode61 remove_diacritics 0');
             ''')
@@ -118,9 +125,27 @@ def build_generation(root: Path, record_ids=None, *, resume=None, batch_size=500
                         fragments = [None]
                     title = record.fields.get('title') or record.fields.get('case_no') or '未命名资料'
                     aliases = []
+                    instrument_ends = []
                     if record.kind == 'law_markdown':
                         from .law_sections import law_fields
                         aliases = sorted({law_fields(Path(alias), '')[0]['title'] for alias in source.aliases} - {title})
+                        if record.fields.get('splitter_version') == 'v3':
+                            from .law_sections import law_instruments
+                            parts = law_instruments(original)
+                        elif record.fields.get('json_structure'):
+                            from .json_laws import instrument_spans
+                            parts = instrument_spans(record, fragments)
+                        else:
+                            parts = ()
+                        if parts:
+                            instrument_ends = [part['end'] for part in parts]
+                            starts = {f.start:f.fragment_id for f in fragments if f is not None}
+                            db.executemany('INSERT INTO law_instruments VALUES(?,?,?,?,?,?)',
+                                [(record.record_id,p['start'],p['end'],p['title'],p['role'],starts[p['start']])
+                                 for p in parts])
+                    if record.kind == 'precedent_json':
+                        from .precedents import search_names
+                        aliases = search_names(record.fields)
                     title_tokens = ' b '.join(' '.join(tokens(normalize(name))) for name in [title, *aliases])
                     for fragment in fragments:
                         start, end = (fragment.start, fragment.end) if fragment else (0, len(original))
@@ -135,10 +160,12 @@ def build_generation(root: Path, record_ids=None, *, resume=None, batch_size=500
                             # invisible characters cannot conceal boundary words.
                             overlap_end = bisect_left(original_map, end) + MAX_QUERY_CHARACTERS - 1
                             end = original_map[overlap_end] if overlap_end < len(original_map) else len(original)
+                            if instrument_ends:
+                                end = min(end, instrument_ends[bisect_left(instrument_ends, core_end)])
                         unit_id = fragment.fragment_id if fragment else record.record_id
                         cursor = db.execute('INSERT INTO units(unit_id,record_id,version_id,kind,title,case_no,court,cause,province,decision_date,fragment_id,start,end,article,ambiguous,document_type,title_aliases,core_end,fragment_role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                             (unit_id, record.record_id, record.version_id, record.kind, title,
-                             record.fields.get('case_no'), record.fields.get('court'), record.fields.get('cause'),
+                             normalize_case(record.fields.get('case_no')), record.fields.get('court'), record.fields.get('cause'),
                              record.fields.get('province') or record.fields.get('region_candidate'), record.fields.get('decision_date'),
                              fragment.fragment_id if fragment else None, start, end,
                              fragment.article if fragment else None, int(fragment.ambiguous) if fragment else 0,
@@ -148,7 +175,7 @@ def build_generation(root: Path, record_ids=None, *, resume=None, batch_size=500
                                    (cursor.lastrowid, title_tokens, ' '.join(tokens(normalize(original[start:end])))))
                         counts['units'] += 1
                     counts['records'] += 1
-                    counts[record.kind] += 1
+                    counts[record.kind] = counts.get(record.kind, 0) + 1
                     last_source, last_ordinal = record.source_id, record.ordinal
                     if counts['records'] % batch_size == 0:
                         _checkpoint(db, counts, last_source, last_ordinal)

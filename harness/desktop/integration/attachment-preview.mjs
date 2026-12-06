@@ -11,3 +11,23 @@ export function attachmentPreviewPath(attachments,input){
   if(typeof path!=='string'||!path)throw Error('Attachment preview unavailable');
   return path;
 }
+import {realpath} from 'node:fs/promises';
+import {relative,resolve,sep} from 'node:path';
+
+export async function caseDraftReadGuard(ctx, workspace, sessionId, file){
+  const root=resolve(workspace);
+  const owner=p=>relative(root,p).split(sep).join('/').match(/^drafts\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\//i)?.[1].toLowerCase();
+  const declared=owner(file);
+  let actual;
+  try{actual=owner(await realpath(file));}catch(error){if(declared||error.code!=='ENOENT')throw error;}
+  if(!actual&&!declared)return true;
+  const denied=()=>Object.assign(Error('该 Word 草稿不属于当前案件。'),{status:403});
+  if(declared&&actual!==declared)throw denied();
+  const binding=()=>ctx.serial('qx/knowledge/current-binding',sessionId);
+  const before=await binding();
+  if(!actual||actual!==before?.project||!Number.isSafeInteger(before.revision))throw denied();
+  return async()=>{
+    const after=await binding();
+    if(after?.project!==actual||after?.revision!==before.revision)throw denied();
+  };
+}

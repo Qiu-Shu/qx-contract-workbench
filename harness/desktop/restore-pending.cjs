@@ -97,9 +97,16 @@ async function inspectAll({root,payload,sourceRoot}){
  const cw=record(root,CONTENT);if(cw){
   if(cw.version!==1||typeof cw.enabled!=='boolean'||!(cw.active==null||object(cw.active))||!(cw.lastReport==null||object(cw.lastReport)))fail('RESTORE_PENDING_FORMAT');
   records.set(CONTENT,cw);
-  if(cw.enabled)add('content-watch','automatic','拓客内容定时整理','scheduled',{text:'恢复后保持暂停，需在工作台重新启用。'});
+  if(cw.enabled)add('content-watch','automatic','旧版拓客内容定时整理','scheduled',{text:'恢复后仅在明确请求时搜集。'});
   if(cw.active)add('content-watch','active:'+String(cw.active.id),'拓客内容中断任务',cw.active.phase||'active',{...cw.active,text:cw.lastReport?.content||''});
   if(cw.lastReport?.pending&&!cw.active)add('content-watch','report:'+String(cw.lastReport.id),'拓客内容待核查报告',cw.lastReport.submitted===false?'not-submitted':'submission-uncertain',cw.lastReport);
+  if(cw.cacheEntries!==undefined&&!object(cw.cacheEntries))fail('RESTORE_PENDING_FORMAT');
+  for(const entry of Object.values(cw.cacheEntries||{})){
+   if(!object(entry)||typeof entry.id!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(entry.id))fail('RESTORE_PENDING_FORMAT');
+   if(!entry.pending||entry.id===cw.lastReport?.id||entry.id===cw.active?.id)continue;
+   const report=record(root,'.local/content-watch/reports/'+entry.id+'.json');
+   add('content-watch','report:'+entry.id,'拓客内容待核查报告',entry.submitted===false?'not-submitted':'submission-uncertain',report||{});
+  }
  }
  const schedules=record(root,SCHEDULE);if(schedules){
   if(schedules.unit?.name!=='schedule'||schedules.unit.version!==1||!(schedules.global===null||object(schedules.global))||!object(schedules.tables?.tasks)||Object.keys(schedules.tables).some(k=>k!=='tasks'))fail('RESTORE_PENDING_FORMAT');
@@ -159,7 +166,12 @@ async function prepareRestoredState(options){
  for(const [relative,value] of state.records){
   originals.push(preserve(root,relative));
   if(relative===WECHAT||relative===FEISHU){value.pending=[];value.active=null;}
-  if(relative===CONTENT){value.enabled=false;value.active=null;value.status='paused';value.message='恢复待办已单独保留，自动整理暂停。';if(value.lastReport?.pending)value.lastReport.pending=false;value.lastReport&&(value.lastReport.path=rebind(value.lastReport.path,sourceRoot,destination,'.local/content-watch/reports'));}
+  if(relative===CONTENT){
+   value.enabled=false;value.nextRunAt=null;value.active=null;value.status=value.profile?'ready':'unconfigured';value.message='恢复待办已单独保留，可按需搜集。';
+   for(const cached of Object.values(value.cacheEntries||{}))cached.pending=false;
+   if(value.lastReport?.pending)value.lastReport.pending=false;
+   if(value.lastReport)value.lastReport.path=rebind(value.lastReport.path,sourceRoot,destination,'.local/content-watch/reports');
+  }
   if(relative===SCHEDULE)for(const task of Object.values(value.tables.tasks))task.status='inactive';
   if(relative===WORKSPACE){
    for(const [id,row] of Object.entries(value.tables.workspaces)){

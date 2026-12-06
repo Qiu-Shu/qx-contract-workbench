@@ -1,0 +1,158 @@
+{
+  "resources/workbench/bridge/business_store.py": {
+    "sha256": "0cb141e2bf80aefc15d2d16fe0cc56a0ec53599f36b0ebf07d9edb9644144ec2",
+    "size": 34619
+  },
+  "resources/workbench/bridge/contract_payment_review.py": {
+    "sha256": "896f3234bc83741e29eb7110118c2d4ef4eef8e0395b4204a8e16358b1eeb5fa",
+    "size": 8056
+  },
+  "resources/workbench/bridge/knowledge_server.py": {
+    "sha256": "0dc6fd5857b2307986735ebaf4dac105339aee0f01d17549729cae8c32802db3",
+    "size": 2249
+  },
+  "resources/workbench/bridge/law_tools.py": {
+    "sha256": "2b8e034f70d4c17bf693d3ddfec5c9a21a1167ecf06caf7bb92e15d06d3a41b1",
+    "size": 4263
+  },
+  "resources/workbench/bridge/law_verified_sources.json": {
+    "sha256": "35678f602e89bf71e6474d028d87cf40c5eb9fdb32d8340b805ac0f63fd610d1",
+    "size": 56875
+  },
+  "resources/workbench/bridge/legal_library_adapter.py": {
+    "sha256": "fa92aefd30a483b58ba3869872e012f62dda0a6aa8b654a0d629eb3775fe0816",
+    "size": 48770
+  },
+  "resources/workbench/bridge/precedent_adapter.py": {
+    "sha256": "e3f2f8ae23c70fa787f682e72e1e02e6fd814f26ee6ff2d4704458fd171475a9",
+    "size": 4824
+  },
+  "resources/workbench/desktop/integration/client.js": {
+    "sha256": "fedd34b44f58f959fffdecf7163665a5704ad4657558a9606f33bbe3311c6494",
+    "size": 115240
+  },
+  "resources/workbench/desktop/integration/evidence-client.js": {
+    "sha256": "62a663f06417c12ca77a014cd457d8aa86680f1dca2d233b248903c913880768",
+    "size": 41249
+  },
+  "resources/workbench/desktop/integration/evidence-model.js": {
+    "sha256": "2465ae5af98b085937275b8a7bdbb606416262294a00909c69f5503aafe3b7a9",
+    "size": 52829
+  },
+  "resources/workbench/desktop/integration/evidence.css": {
+    "sha256": "0608f44d7824194a50dd10d167588bc27efb86a116b7c7cd35a891f28fd228bb",
+    "size": 5680
+  },
+  "resources/workbench/legacy/src/cn_contract/assistant/tools/library.py": {
+    "sha256": "1f70f533533eada45480315c668e1b89c01ed2789f385da8382371b86610cd93",
+    "size": 12032
+  },
+  "resources/workbench/legacy/src/cn_contract/domain.py": {
+    "sha256": "3676b422700a3bbad4dba2efdd640feb1f560b60e748ae639215e7b7dbc2fb2f",
+    "size": 244192
+  },
+  "resources/workbench/legacy/src/cn_contract/library/__main__.py": {
+    "sha256": "62dfe9f3b6475fbe13eb89d53809ba2b80ba42fc01d533818732fed4f62d0952",
+    "size": 7863
+  },
+  "resources/workbench/legacy/src/cn_contract/library/assets.py": {
+    "sha256": "00101ec573d18b4f761b8f58b2f71eeb69a8e814d409d03e6d33065720afa42a",
+    "size": 5270
+  },
+  "resources/workbench/legacy/src/cn_contract/library/index.py": {
+    "sha256": "a37d9104f0796deffbbe25c0dfdbe7692b523f98c790019c4e5e6dbeac928055",
+    "size": 15096
+  },
+  "resources/workbench/legacy/src/cn_contract/library/json_laws.py": {
+    "sha256": "ea341814927cc274864e5923bf42b9bb775c1a7b68a7e350c429223c67d07850",
+    "size": 26871
+  },
+  "resources/workbench/legacy/src/cn_contract/library/law_article_text.py": {
+    "sha256": "189525062ab39e23c735e64c46fc8fa030c068ede83964a7904eb3fc1bc295c1",
+    "size": 7062
+  },
+  "resources/workbench/legacy/src/cn_contract/library/law_instruments.py": {
+    "sha256": "e167d52087cd694f537e3aff72c7c1f56339669b822abe42304d933fea78eda9",
+    "size": 13714
+  },
+  "resources/workbench/legacy/src/cn_contract/library/law_json_alignment.py": {
+    "sha256": "c01c61980e0c9f01c20086920e855788b7ca59089b781806c0be01bd58083ea9",
+    "size": 17047
+  },
+  "resources/workbench/legacy/src/cn_contract/library/law_list_articles.py": {
+    "sha256": "812aae7a6366256cd20fe23830f0cb35499281e64818f41ef5fc79b2394838fe",
+    "size": 7658
+  },
+  "resources/workbench/legacy/src/cn_contract/library/law_numbering_verified.py": {
+    "sha256": "0231e75dcf94ba91068b528453278ba3426bd9cf898933620303fdbe3ebdfdbe",
+    "size": 8635
+  },
+  "resources/workbench/legacy/src/cn_contract/library/law_sections.py": {
+    "sha256": "bed26fca8b795cdc22eb318aed481d12899ff6981de66e74a8e350b9fc7069dc",
+    "size": 23738
+  },
+  "resources/workbench/legacy/src/cn_contract/library/originals.py": {
+    "sha256": "a6dc00edee1c820ce4adfe970f3b5ded79213c57bd3fa36f107240ced2d31b2b",
+    "size": 4462
+  },
+  "resources/workbench/legacy/src/cn_contract/library/portability.py": {
+    "sha256": "2cac6eeded0f1179263dbdffc01f2833a8708e6fba960e28903d17a38b452321",
+    "size": 6095
+  },
+  "resources/workbench/legacy/src/cn_contract/library/precedents.py": {
+    "sha256": "cfdbcf872909dbbc55445be591cd6b8edb468f5ae789bd0419742d23d0ffaf3d",
+    "size": 7956
+  },
+  "resources/workbench/legacy/src/cn_contract/library/supplements.py": {
+    "sha256": "6c09107ad31e24d2ff426f3be3cc8295e6eb17eb2b6dceb95f1ba64b63a90228",
+    "size": 10942
+  },
+  "resources/workbench/legacy/src/cn_contract/web/static/library.js": {
+    "sha256": "f7276224335da9742a375bbe148e075b98ca2e7f9ff488fc3e0113d33093feda",
+    "size": 10471
+  },
+  "resources/workbench/legacy/src/cn_contract/web/templates/library.html": {
+    "sha256": "fee249cf0c2856080a23dee7045af19c83ba895696f0e64fad393c1fd76b526f",
+    "size": 4197
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/client.js": {
+    "sha256": "fedd34b44f58f959fffdecf7163665a5704ad4657558a9606f33bbe3311c6494",
+    "size": 115240
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/evidence-client.js": {
+    "sha256": "62a663f06417c12ca77a014cd457d8aa86680f1dca2d233b248903c913880768",
+    "size": 41249
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/evidence-model.js": {
+    "sha256": "2465ae5af98b085937275b8a7bdbb606416262294a00909c69f5503aafe3b7a9",
+    "size": 52829
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/evidence.css": {
+    "sha256": "0608f44d7824194a50dd10d167588bc27efb86a116b7c7cd35a891f28fd228bb",
+    "size": 5680
+  },
+  "resources/workbench/plugins/lazy-mcp/catalogs/qx_knowledge.json": {
+    "sha256": "4c29e3199c47456a53c3f8cae93dd058387ced2aa41e334059628f458815caae",
+    "size": 9437
+  },
+  "resources/workbench/plugins/lazy-mcp/index.mjs": {
+    "sha256": "80461e8cb39d327c3fde3c090eb12f6eb2dfcaba02b8da08fdbdc5e589a539f4",
+    "size": 3240
+  },
+  "resources/workbench/plugins/lazy-mcp/law-routes.mjs": {
+    "sha256": "f4d9ece63d1efe8a946c9f301b14657f8993d4c87049d98e662c5e3b4c789472",
+    "size": 3699
+  },
+  "resources/workbench/plugins/verified-delivery/contract-payment.mjs": {
+    "sha256": "e9ad38d7a7acf1f9e426ff692d47e81b7054ac098cda60f25ccbc1cccb8f8c8d",
+    "size": 13737
+  },
+  "resources/workbench/plugins/verified-delivery/core.mjs": {
+    "sha256": "6bb4d877ea1e093279da7c2d0317a6f4600a61c76ee501eb8104a5d6eb05c92a",
+    "size": 22342
+  },
+  "resources/workbench/plugins/verified-delivery/index.mjs": {
+    "sha256": "a8b79c7f338b88f4d669d84178258005ce3aecd41265443a521b7a3723a10a94",
+    "size": 1175
+  }
+}

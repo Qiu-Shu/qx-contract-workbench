@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal, DecimalException
 from enum import StrEnum
@@ -2448,7 +2449,7 @@ class LibrarySource(DomainModel):
     sha256: SHA256
     size: NonNegativeInt
     asset_key: Annotated[str, StringConstraints(pattern=r'^[a-f0-9]{64}/original$')]
-    kind: Literal['case_csv', 'law_markdown']
+    kind: Literal['case_csv', 'law_markdown', 'law_json', 'precedent_json']
     aliases: tuple[NonEmpty, ...]
     registered_at: UTCDatetime
 
@@ -2466,7 +2467,7 @@ class LibraryReviewEvent(DomainModel):
 class LibraryRecord(DomainModel):
     record_id: SHA256
     source_id: SHA256
-    kind: Literal['case_csv', 'law_markdown']
+    kind: Literal['case_csv', 'law_markdown', 'precedent_json']
     ordinal: PositiveInt
     byte_start: NonNegativeInt
     byte_end: NonNegativeInt
@@ -2509,7 +2510,7 @@ class LibraryFragment(DomainModel):
 
 class LibraryQuery(DomainModel):
     text: Annotated[str, StringConstraints(max_length=200)] = ''
-    kind: Literal['all', 'case_csv', 'law_markdown'] = 'all'
+    kind: Literal['all', 'case_csv', 'law_markdown', 'precedent_json'] = 'all'
     mode: Literal['phrase', 'all'] = 'all'
     case_no: str | None = None
     court: str | None = None
@@ -2534,7 +2535,7 @@ class LibraryHit(DomainModel):
     record_id: SHA256
     version_id: SHA256
     fragment_id: SHA256 | None
-    kind: Literal['case_csv', 'law_markdown']
+    kind: Literal['case_csv', 'law_markdown', 'precedent_json']
     title: str
     snippet: str
     match_start: NonNegativeInt | None
@@ -3440,7 +3441,7 @@ class CitationRef(DomainModel):
     registered_source_sha256: LibraryHash
     raw_sha256: LibraryHash
     body_sha256: LibraryHash
-    kind: Literal['case_csv', 'law_markdown']
+    kind: Literal['case_csv', 'law_markdown', 'precedent_json']
     title: Annotated[str, StringConstraints(strict=True, max_length=2000)]
     metadata: dict[str, Annotated[str, StringConstraints(strict=True, max_length=2000)] | None]
     fragment_id: LibraryHash | None
@@ -3481,6 +3482,10 @@ class CitationRef(DomainModel):
             raise ValueError('CITATION_FRAGMENT_INVALID')
         allowed = {'case_no', 'court', 'cause', 'province', 'decision_date', 'publication_date',
                    'filing_date', 'filename_date_candidate', 'region_candidate', 'legal_status'}
+        if self.kind == 'law_markdown' and 'context_sha256' in self.metadata:
+            if not re.fullmatch(r'[a-f0-9]{64}', self.metadata['context_sha256'] or ''):
+                raise ValueError('CITATION_CONTEXT_INVALID')
+            allowed.add('context_sha256')
         if not set(self.metadata) <= allowed:
             raise ValueError('CITATION_METADATA_INVALID')
         return self
@@ -3664,7 +3669,7 @@ class MainContextSelection(DomainModel):
 
 class MainContextSource(DomainModel):
     saved_citation_id: UUID
-    kind: Literal['case_csv', 'law_markdown']
+    kind: Literal['case_csv', 'law_markdown', 'precedent_json']
     title: Annotated[str, StringConstraints(strict=True, max_length=2000)]
     version_id: LibraryHash
     quote: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=1200)]

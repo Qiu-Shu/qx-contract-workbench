@@ -4,6 +4,8 @@
  */
 (() => {
   'use strict';
+  const {safeUrl,citationText}=window.qxCitationLayout;
+  const explicitReferences=(text,includeMalformed=false)=>window.qxCitationLayout.explicitReferences(text,includeMalformed,true);
   const TYPES = new Set(['regulation', 'case', 'website', 'document']);
   const STATUSES = new Set(['search-summary', 'read-text', 'unresolved']);
   const RANK = {'unresolved':0, 'search-summary':1, 'read-text':2};
@@ -15,20 +17,6 @@
   const integer = value => Number.isSafeInteger(value) && value >= 0;
   const opaque = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$/.test(value);
   const texts = content => Array.isArray(content) ? content.filter(p => object(p) && p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n') : '';
-
-  function safeUrl(value) {
-    if (typeof value !== 'string' || /[\u0000-\u0020\u007f\\]/.test(value.trim())) return null;
-    const input = value.trim();
-    if (!/^https?:\/\//i.test(input) || /[\u0000-\u001f\u007f]/.test(value)) return null;
-    const authority = input.match(/^https?:\/\/([^/?#]*)/i)?.[1];
-    if (!authority || authority.includes('@')) return null;
-    try {
-      const parsed = new URL(input);
-      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) return null;
-      // Query order, duplicate parameters, version parameters and hash routes matter.
-      return parsed.href;
-    } catch { return null; }
-  }
 
   const sourceId = (sessionId, turn, key) => `qx-source:${encodeURIComponent(sessionId)}:${turn}:${encodeURIComponent(key)}`;
   const siteName = url => url ? new URL(url).hostname : '已上传资料';
@@ -167,7 +155,8 @@
     // A file digest does not identify a parsed chunk: OCR/parse changes have their
     // own digest in the citation. Keep those versions (and chunks) separate.
     const key = `${item.citation}:${document.sha256}`;
-    return {key, sourceId:key, url:null, type:'document', sharedLibrary:true, title:document.title, siteName:'已上传资料', status,
+    return {key, sourceId:key, url:null, type:'document', sharedLibrary:(item.receipt?.project??item.access_project??'*')==='*',
+      sourceQuality:item.receipt?.source_quality??item.source_quality,fixedReceipt:item.receipt?.kind==='kb', restricted:!!(item.receipt||item.access_project)&&(item.receipt?.project??item.access_project)!=='*', title:document.title, siteName:'已上传资料', status,
       excerpt:excerptText(item.excerpt), ...(status === 'read-text' ? {text:item.text} : {}),
       citation:item.citation, reference:item.citation, locators, partial:true,
       legacyReference:!match[4], documentId:document.document_id, sha256:document.sha256};
@@ -248,6 +237,31 @@
         });
         if (source) result.push(source);
       }
+    } else if (name === 'mcp__qx_knowledge__read_law') {
+      const receipt=payload.receipt, ref=receipt?.native_ref;
+      if (payload.state==='read' && receipt?.kind==='law' && ref?.kind==='law_markdown' &&
+          /^[a-f0-9]{64}$/.test(ref.citation_id) && nonblank(ref.title) && nonblank(ref.quote) &&
+          integer(ref.start) && integer(ref.end) && ref.end>ref.start) {
+        const reference='LAW:'+ref.citation_id;
+        result.push({key:reference,sourceId:reference,reference,lawReceipt:true,fixedReceipt:true,type:'regulation',
+          title:ref.title,siteName:'本机法规库',status:'read-text',text:ref.quote,partial:true,excerpt:'',
+          sha256:ref.raw_sha256,article:ref.article,coverage:payload.coverage??(payload.coverage_path==='receipt.coverage'?receipt.coverage:undefined),quality:payload.quality??receipt.quality,provenanceDetails:receipt.provenance,
+          editionId:ref.version_id,generation:ref.generation_id,
+          locators:[{label:[ref.article,'字符 '+ref.start+'–'+ref.end].filter(Boolean).join(' · '),reference}]});
+      }
+    } else if (name === 'mcp__qx_knowledge__read_precedent') {
+      const r=payload.receipt, reference=payload.citation_label;
+      const collection={guiding_cases:'指导性案例',gazette_cases:'公报案例'}[payload.collection];
+      if(payload.state==='read'&&collection&&nonblank(payload.title)&&nonblank(payload.text)&&/^CASE:[a-f0-9]{64}$/.test(reference)&&
+          r&&/^[a-f0-9]{64}$/.test(r.record_id)&&r.record_id===args.record_id&&/^[a-f0-9]{64}$/.test(r.version_id)&&r.version_id===args.version_id&&r.collection===payload.collection&&
+          /^[a-f0-9]{64}$/.test(r.source_sha256)&&r.source_sha256===payload.source_sha256&&
+          r.start===(args.start??0)&&integer(r.end)&&r.end-r.start===Array.from(payload.text).length){
+        const url=safeUrl(payload.source_url);
+        result.push({key:reference,sourceId:reference,reference,caseReceipt:true,type:'case',status:'read-text',
+          title:payload.title,siteName:collection,url:url&&/(^|\.)court\.gov\.cn$/.test(new URL(url).hostname)?url:null,
+          text:payload.text,partial:true,sha256:r.source_sha256,editionId:r.version_id,
+          locators:[{label:collection+' · 字符 '+r.start+'–'+r.end,reference}]});
+      }
     } else if (name === 'mcp__qx_knowledge__search_knowledge') {
       for (const item of Array.isArray(payload.matches) ? payload.matches : []) {
         const source = knowledgeSource(item, item, 'search-summary');
@@ -259,7 +273,7 @@
         for (const extra of Array.isArray(item.citations) ? item.citations : []) {
           const parsed = typeof extra?.citation === 'string' ? KB.exec(extra.citation) : null;
           if (!parsed || extra.citation === item.citation) continue;
-          const additional = knowledgeSource({citation:extra.citation, chunk:Number(parsed[2]),
+          const additional = knowledgeSource({citation:extra.citation, chunk:Number(parsed[2]),access_project:item.access_project,
             page:extra.page, location:extra.location, excerpt:item.excerpt}, item, 'search-summary');
           if (additional) result.push(additional);
         }
@@ -277,7 +291,7 @@
   }
 
   function build({sessionId, entries, hasMore = false} = {}) {
-    const model = {sessionId:typeof sessionId === 'string' ? sessionId : '', sources:[], messages:[], latestTurn:0, hasMore:hasMore === true};
+    const model = {sessionId:typeof sessionId === 'string' ? sessionId : '', sources:[], messages:[], localReads:[], latestTurn:0, hasMore:hasMore === true};
     if (!nonblank(model.sessionId) || !Array.isArray(entries)) return model;
     const events = entries.filter(entry => entry?.type === 'event' && object(entry.event) && object(entry.event.data) &&
       Number.isSafeInteger(entry.event.seq) && integer(entry.event.data.turn) &&
@@ -288,6 +302,7 @@
     for (const event of events) {
       const d = event.data;
       if (event.type !== 'tool/call' || !nonblank(d.callId) || !nonblank(d.name)) continue;
+      if(/^mcp__qx_knowledge__(?:search_law|read_law|search_knowledge|read_knowledge|read_knowledge_citation)$/.test(d.name))model.localReads.push({turn:d.turn,seq:event.seq});
       const key = `${d.turn}:${d.callId}`, previous = calls.get(key);
       if (!calls.has(key)) calls.set(key, event);
       else if (previous?.seq !== event.seq) calls.set(key, null);
@@ -328,6 +343,8 @@
         if (!source.provenance.some(item => item.seq === provenance.seq && item.callId === provenance.callId && item.status === provenance.status)) source.provenance.push(provenance);
         source.latestSeq = Math.max(source.latestSeq, event.seq);
         if (RANK[candidate.status] > RANK[source.status]) source.status = candidate.status;
+        if (candidate.fixedReceipt) source.fixedReceipt = true;
+        if (candidate.restricted) {source.restricted=true;source.sharedLibrary=false;}
         if (candidate.excerpt) source.excerpt = candidate.excerpt;
         if (candidate.title !== candidate.siteName && (source.title === source.siteName || !source.title)) source.title = candidate.title;
         if (source.type === 'website' && candidate.type !== 'website') source.type = candidate.type;
@@ -446,6 +463,8 @@
 
   function lawProvision(source, {quote = '', context = ''} = {}) {
     const kb = source?.type==='document' && source.sharedLibrary && !source.legacyReference && KB.test(source.reference);
+    if(source?.lawReceipt)return {title:source.title,article:source.article||'',paragraph:'',text:source.text||'',quote,
+      status:'partial',note:'已保存本次读取的条文范围。请结合行为时间、地域和修正关系核对适用条件。'};
     if (!source || (!kb && !['regulation','website'].includes(source.type))) return null;
     const request = (quote ? context.replaceAll(quote,' ') : context).replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,' ');
     const namedTitles = [...request.matchAll(/《([^《》]+)》/g)].map(m=>m[1]);
@@ -508,38 +527,6 @@
       ].filter(Boolean).join('')};
   }
 
-  function visibleText(text, maskInlineCode = true) {
-    // Preserve positions while masking code, including unfinished streaming fences.
-    let fence = null;
-    let value = text.split('\n').map(line => {
-      const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-      if (fence) {
-        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^ {0,3}(`+|~+)\s*$/.test(line)) fence = null;
-        return ' '.repeat(line.length);
-      }
-      if (marker) { fence = marker[1]; return ' '.repeat(line.length); }
-      if (/^( {4}|\t)/.test(line)) return ' '.repeat(line.length);
-      return line;
-    }).join('\n');
-    value = value.replace(/<!--(?:[\s\S]*?-->|[\s\S]*$)|<(pre|code|script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-      match => match.replace(/[^\n]/g, ' '));
-    if (maskInlineCode) value = value.replace(/(`+)([\s\S]*?)\1(?!`)/g, match => ' '.repeat(match.length));
-    return value;
-  }
-
-  function citationText(before,label,after,hasPrevious=false,hasNext=false) {
-    const introducesQuote = /^\s*[)）】]?\s*(?:规定(?:如下)?|载明|写明|指出|原文(?:为)?)\s*[:：]?\s*[“「"]/;
-    const preceding = !(hasPrevious && introducesQuote.test(before)) && /(?:“([^“”\n]+)”|「([^「」\n]+)」|"([^"\n]+)")\s*[。,，.]?\s*[(（【]?\s*$/.exec(before);
-    const following = (!hasNext || introducesQuote.test(after)) && /^\s*[)）】]?\s*(?:规定(?:如下)?|载明|写明|指出|原文(?:为)?)?\s*[:：]?\s*(?:“([^“”\n]+)”|「([^「」\n]+)」|"([^"\n]+)")/.exec(after);
-    const inLabel = [...new Set([...label.matchAll(/“([^”\n]+)”|「([^」\n]+)」|"([^"\n]+)"/g)].map(m=>m[1]??m[2]??m[3]))];
-    const quotes = [...new Set([...inLabel,...[preceding,following].filter(Boolean).map(m=>m[1]??m[2]??m[3])])];
-    const lead = (preceding ? before.slice(0,preceding.index) : before).trimEnd().replace(/[(（【]$/u,'').trimEnd();
-    const nearby = lead.match(/[^。！？!?；;\n]+[。！？!?]?$/u)?.[0].trim() || '';
-    const context = [nearby,label].filter(Boolean).join(' ');
-    const sentence = [label,nearby].find(s=>s.length>=4 && /^[^“”「」"\n]+[。！？!?]$/u.test(s)) || '';
-    return {quote:quotes.length===1 ? quotes[0] : '',context,sentence:quotes.length>1 ? '' : sentence};
-  }
-
   function hasSentence(text,sentence) {
     if (!text || !sentence || !/[。！？!?]$/.test(sentence)) return false;
     for (let at=text.indexOf(sentence); at>=0; at=text.indexOf(sentence,at+1)) {
@@ -548,132 +535,6 @@
           !lead.replace(articleHeader,'').replace(paragraphHeader,'').trim()) return true;
     }
     return false;
-  }
-
-  function explicitReferences(text) {
-    let value = visibleText(text);
-    const refs = [], boundaries = [], definitions = new Map();
-    const add = (url, at, end, label='') => {
-      const safe = safeUrl(url);
-      const ref = safe ? {url:safe,at} : null;
-      if (ref) refs.push(ref);
-      boundaries.push({at,end,label,ref});
-    };
-    const addKb = (input, offset = 0, inLink = false) => {
-      for (const match of input.matchAll(/\bKB:[0-9a-f-]{36}:\d+:[0-9a-f]{12}:[0-9a-f]{16}(?![A-Za-z0-9_:])/g)) refs.push({reference:match[0], at:offset + match.index, inLink});
-    };
-    value = value.replace(/^ {0,3}\[([^\]\n]+)\]:\s*(<[^>\n]+>|\S+)(?:[^\n]*)$/gm, (match, label, target) => {
-      definitions.set(label.trim().toLowerCase(), target.replace(/^<|>$/g, '')); return ' '.repeat(match.length);
-    });
-    const surrounding = value;
-    // Consume complete balanced Markdown links/images. Titles are hidden metadata;
-    // scanning their leftover text as bare URLs would fabricate answer citations.
-    const masked = value.split('');
-    const brackets = new Map(), openBrackets = [];
-    for (let i=0; i<value.length; i++) {
-      if (value[i] === '\\') i++;
-      else if (value[i] === '[') openBrackets.push(i);
-      else if (value[i] === ']' && openBrackets.length) brackets.set(openBrackets.pop(),i);
-    }
-    const closeBracket = start => brackets.get(start) ?? -1;
-    const closeParenthesis = start => {
-      let depth = 1, quote = '', angle = false;
-      for (let i = start + 1; i < value.length; i++) {
-        const char = value[i];
-        if (char === '\\') { i++; continue; }
-        if (quote) { if (char === quote) quote = ''; continue; }
-        if (angle) { if (char === '>') angle = false; continue; }
-        if ((char === '"' || char === "'") && /\s/.test(value[i - 1])) { quote = char; continue; }
-        if (char === '<') { angle = true; continue; }
-        if (char === '(') depth++;
-        else if (char === ')' && --depth === 0) return i;
-      }
-      return -1;
-    };
-    for (let i = 0; i < value.length; i++) {
-      if (value[i] !== '[' || (i > 0 && value[i - 1] === '\\')) continue;
-      const endLabel = closeBracket(i);
-      if (endLabel < 0) continue;
-      const label = value.slice(i + 1, endLabel), image = i > 0 && value[i - 1] === '!';
-      let end = endLabel, target, isLink = false;
-      if (value[endLabel + 1] === '(') {
-        end = closeParenthesis(endLabel + 1);
-        if (end < 0) {
-          // A malformed link is conservatively excluded, never partially mined.
-          const newline = value.indexOf('\n', endLabel + 1);
-          end = newline < 0 ? value.length - 1 : newline;
-        } else {
-          const destination = value.slice(endLabel + 2, end).trim();
-          target = destination.startsWith('<') ? /^<([^>]*)>/.exec(destination)?.[1] : destination.split(/\s/)[0];
-        }
-        isLink = true;
-      } else if (value[endLabel + 1] === '[') {
-        const endReference = closeBracket(endLabel + 1);
-        if (endReference >= 0) {
-          end = endReference;
-          target = definitions.get((value.slice(endLabel + 2, endReference) || label).trim().toLowerCase());
-          isLink = true;
-        }
-      } else if (definitions.has(label.trim().toLowerCase())) {
-        target = definitions.get(label.trim().toLowerCase()); isLink = true;
-      }
-      if (!isLink) continue;
-      add(!image && target ? target.replace(/\\([!-\/:-@[-`{-~])/g,'$1').replace(/&amp;/gi,'&') : '',i,end+1,label);
-      if (!image) addKb(label, i + 1, true);
-      masked.fill(' ', image ? i - 1 : i, end + 1);
-      i = end;
-    }
-    value = masked.join('');
-    // HTML attributes and unsafe protocol payloads do not constitute visible citations.
-    value = value.replace(/<(?!https?:\/\/)[^>]*>/gi, match => ' '.repeat(match.length));
-    value = value.replace(/\b(?:javascript|data|file|vbscript):[^\s<>]*/gi, match => ' '.repeat(match.length));
-    const withoutUrls = value.split('');
-    for (const match of value.matchAll(/https?:\/\/[^\s<>"'`\u3000。，、；：！？]+/gi)) {
-      let candidate = match[0].replace(/[。，、；：！？,;.!?]+$/u, '');
-      for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}'], ['（', '）']]) {
-        while (candidate.endsWith(close) && candidate.split(close).length > candidate.split(open).length) candidate = candidate.slice(0, -1);
-      }
-      add(candidate, match.index, match.index+candidate.length);
-      withoutUrls.fill(' ',match.index,match.index+match[0].length);
-    }
-    boundaries.sort((a,b)=>a.at-b.at);
-    for (const [i,link] of boundaries.entries()) {
-      if (!link.ref) continue;
-      const lineStart=surrounding.lastIndexOf('\n',link.at-1)+1, nextLine=surrounding.indexOf('\n',link.end);
-      const lineEnd=nextLine<0 ? surrounding.length : nextLine;
-      const previous=boundaries[i-1], next=boundaries[i+1];
-      const hasPrevious=!!previous && previous.end>=lineStart, hasNext=!!next && next.at<=lineEnd;
-      const rendered = s=>s.replace(/\*\*|__/g,'');
-      const details=citationText(rendered(surrounding.slice(hasPrevious ? previous.end : lineStart,link.at)),
-        rendered(link.label),rendered(surrounding.slice(link.end,hasNext ? next.at : lineEnd)),hasPrevious,hasNext);
-      if (details.quote) link.ref.quote=details.quote;
-      else if (details.sentence) link.ref.sentence=details.sentence;
-      if (details.context) link.ref.context=details.context;
-    }
-    // KB references are explicit versioned tokens; never infer them from titles or [1].
-    addKb(withoutUrls.join(''));
-    // Contract/Word quotations use the host's file: quote `location` form, also
-    // in adjacent table cells. Only parse a visible, complete named citation.
-    let offset = 0;
-    for (const line of (text.includes(':chars:') ? visibleText(text, false).split('\n') : [])) {
-      const cells = line.split(/(?<!\\)\|/);
-      let cellOffset = 0;
-      for (const [index, cell] of cells.entries()) {
-        const locator = /`((?:word\/document\.xml:[^`\n]+|page:\d+(?::[^`\n]+)?):chars:\d+-\d+)`\s*$/.exec(cell);
-        if (locator) {
-          const labelText = cell.slice(0,locator.index).trim() || cells[index-1]?.trim() || '';
-          const named = /^(?:>\s*)*(?:(?:[-+*]|\d+[.)])\s+)?(?:\*\*|`|《)?([^<>\[\]|`\n]+?\.(?:pdf|docx))(?:\*\*|`|》)?\s*[:：]\s*(.+)$/iu.exec(labelText);
-          if (named) {
-            const quote = named[2].trim().replace(/^\*\*(.+)\*\*$/, '$1').replace(/^“(.+)”$/, '$1');
-            refs.push({material:true, label:named[1], quote, location:locator[1], at:offset+cellOffset+locator.index,
-              citationContext:labelText+' '+locator[1]});
-          }
-        }
-        cellOffset += cell.length+1;
-      }
-      offset += line.length+1;
-    }
-    return refs.sort((a, b) => a.at - b.at);
   }
 
   function materialCitation(model, message, ref) {

@@ -1,0 +1,60 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -425,8 +425,9 @@
+ 		*/
+ 		async read(workspaceFileScope, path, range, signal) {
+ 			const { offset, limit } = this.resolvePage(range);
+-			const { target, info } = await this.locateFile(workspaceFileScope, path, signal);
++			const { target, info, checkDraft } = await this.locateFile(workspaceFileScope, path, signal);
+ 			const page = await this.cutPage(target, offset, limit, signal, path);
++			await checkDraft?.();
+ 			if (page.text.includes(NUL)) throw new RemoteError("workspace-file/not-text", `"${path}" contains NUL bytes`, { path });
+ 			return {
+ 				...this.statOf(target, info),
+@@ -447,10 +448,11 @@
+ 		async readBytes(workspaceFileScope, path, options, signal) {
+ 			const window = options.range === void 0 ? void 0 : this.resolveWindow(options.range, path);
+ 			const resolved = options.baseFile === void 0 ? path : await this.relativePath(workspaceFileScope, options.baseFile, path, signal);
+-			const { target, info } = await this.locateFile(workspaceFileScope, resolved, signal);
++			const { target, info, checkDraft } = await this.locateFile(workspaceFileScope, resolved, signal);
+ 			if (window !== void 0) {
+ 				const { offset, length } = window;
+ 				const data = await this.ctx.fs.readByteRange(target, window, signal);
++				await checkDraft?.();
+ 				const eof = info.size === void 0 ? data.length < length : offset + data.length >= info.size;
+ 				return {
+ 					...this.statOf(target, info),
+@@ -467,6 +469,7 @@
+ 				}, { cause });
+ 				throw cause;
+ 			});
++			await checkDraft?.();
+ 			return {
+ 				...this.statOf(target, info),
+ 				offset: 0,
+@@ -586,6 +589,14 @@
+ 		* and size. The stat re-checks what `lstat` saw: the file may have gone or
+ 		* changed kind in between.
+ 		*/
++		async caseDraftGuard(scope, absolutePath) {
++			const denied = () => new RemoteError("workspace-file/not-found", "该案件草稿不可在当前会话打开。", {});
++			try {
++				const check = await this.ctx.serial("qx/desktop/case-draft-access", { sessionId: scope.sessionId, path: absolutePath });
++				if (typeof check === "function") return async () => { try { await check(); } catch { throw denied(); } };
++				if (check !== true && /[\\/]drafts[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]/i.test(absolutePath)) throw denied();
++			} catch { throw denied(); }
++		}
+ 		async locateFile(workspaceFileScope, path, signal) {
+ 			const { workspaceRoot, entry } = await this.inspect(workspaceFileScope, path, signal);
+ 			if (entry.type !== "file") throw new RemoteError("workspace-file/not-regular-file", `"${path}" is a ${entry.type}`, {
+@@ -604,7 +615,8 @@
+ 			});
+ 			return {
+ 				target,
+-				info
++				info,
++				checkDraft: await this.caseDraftGuard(workspaceFileScope, this.ctx.fs.processPath(target))
+ 			};
+ 		}
+ 		statOf(target, info) {

@@ -42,13 +42,17 @@ async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,ou
   for(const name of [...new Set([...oldFiles.keys(),...newFiles.keys()])].sort()){
     const previous=oldFiles.get(name),next=newFiles.get(name);
     if(previous?.sha256===next?.sha256){unchangedFiles++;unchangedBytes+=next.size;continue}
-    changes.push({path:name,oldSha256:previous?.sha256||null,newSha256:next?.sha256||null});
+    const change={path:name,oldSha256:previous?.sha256||null,newSha256:next?.sha256||null};
+    // The historical deployment is pinned by hashes. Ship replacement bytes for
+    // its changed members while still verifying each installed original on apply.
+    if(previous?.omitPatchInput)change.omitPatchInput=true;
+    changes.push(change);
   }
   if(!changes.length)throw Error('No changed files');
   const oldChanges=path.join(output,'old-changes'),newChanges=path.join(output,'new-changes');
   await fs.mkdir(oldChanges);await fs.mkdir(newChanges);
   for(const change of changes){
-    for(const [source,target,exists] of [[oldDir,oldChanges,change.oldSha256],[newDir,newChanges,change.newSha256]]){
+    for(const [source,target,exists] of [[oldDir,oldChanges,!change.omitPatchInput&&change.oldSha256],[newDir,newChanges,change.newSha256]]){
       if(!exists)continue;
       const destination=path.join(target,change.path);await fs.mkdir(path.dirname(destination),{recursive:true});
       await fs.copyFile(path.join(source,change.path),destination);

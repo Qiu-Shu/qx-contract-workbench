@@ -82,6 +82,17 @@ class OriginalReader:
             fields = dict(zip(header, parsed[0])) if len(header) == len(parsed[0]) else {'_header': header, '_values': parsed[0]}
             text = fields.get('文书内容', '')
             body_hash = digest(text.encode('utf-8')) if text else None
+        elif source.kind == 'precedent_json':
+            from .precedents import decode_precedent
+            text, fields = decode_precedent(raw, record)
+            body_hash = digest(text.encode('utf-8'))
+        elif source.kind == 'law_json':
+            from .json_laws import load_document, render_view
+            document = load_document(raw)
+            text = render_view(document, record.fields)
+            fields = {'source_format': 'upstream_law_json', 'view_kind': 'derived_article_text',
+                      'sections': document['sections']}
+            body_hash = digest(text.encode('utf-8'))
         else:
             text = raw.decode('utf-8-sig')
             fields = {'原文件名': record.fields.get('filename')}

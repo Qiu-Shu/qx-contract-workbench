@@ -59,6 +59,31 @@ function qxWordQuoteRange(pane, quote) {
   }
   return match;
 }
+// Positions are in the parser's full upright raster, including for overlapping strips.
+function qxOcrRowRegion(reference){
+  const loc=/^page:(\d+):ocr-row:(\d+):layout:(\{.*\}):chars:\d+-\d+$/.exec(reference.location||'');
+  if(!loc||+loc[1]!==reference.page||+loc[2]<1)return null;
+  let data;
+  try{data=JSON.parse(loc[3]);}catch{return null;}
+  const {boxes,image_size:size,flags=[]}=data;
+  if(data.rotation_degrees||!Array.isArray(size)||size.length!==2||!size.every(n=>Number.isSafeInteger(n)&&n>0)||
+      !Array.isArray(boxes)||!boxes.length||boxes.length>128||!Array.isArray(flags)||
+      flags.some(f=>['uncertain_geometry','overlapping_geometry','sideways_geometry'].includes(f)))return null;
+  let left=size[0],top=size[1],right=0,bottom=0;
+  for(const box of boxes){
+    if(!Array.isArray(box)||box.length!==4)return null;
+    for(const pt of box){
+      if(!Array.isArray(pt)||pt.length!==2||!pt.every(Number.isFinite))return null;
+      const [x,y]=pt;
+      if(x<0||x>size[0]||y<0||y>size[1])return null;
+      left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+    }
+  }
+  if(right<=left||bottom<=top||bottom-top>192)return null;
+  return {left:left/size[0],right:right/size[0],top:top/size[1],bottom:bottom/size[1],
+    aspect:size[0]/size[1],row:+loc[2]};
+}
+
 // Called only after the host has revalidated the source hash and exact anchor.
 window.qxContractPreview=function(ctx,sessionId,source){
   window.qxContractPreview.cancel?.();
@@ -69,9 +94,10 @@ window.qxContractPreview=function(ctx,sessionId,source){
   const wordQuote=source.reference.location?.startsWith('word/document.xml:')&&source.text&&window.CSS?.highlights&&window.Highlight;
   if(!source.reference.page&&!wordQuote)return;
   // The resident PDF renderer exposes page DOM, but no public page navigation method.
-  let timer,observer;
+  const region=qxOcrRowRegion(source.reference);
+  let timer,observer,marker,waitingPage;
   const stop=()=>{observer?.disconnect();clearTimeout(timer);};
-  window.qxContractPreview.cancel=()=>{stop();window.CSS?.highlights?.delete('qx-contract-quote');};
+  window.qxContractPreview.cancel=()=>{stop();marker?.remove();window.CSS?.highlights?.delete('qx-contract-quote');};
   const locate=()=>{
     if(document.documentElement.dataset.qxSessionId!==sessionId){stop();return;}
     for(const pane of document.querySelectorAll('[data-document-preview]')){
@@ -87,10 +113,31 @@ window.qxContractPreview=function(ctx,sessionId,source){
         return;
       }
       const page=pane.querySelector('[data-pdf-page="'+source.reference.page+'"]');
-      if(page){page.scrollIntoView({block:'start',behavior:'instant'});stop();return;}
+      if(!page)continue;
+      if(region){
+        const surface=page.querySelector('[data-document-zoom-surface]:not([hidden])');
+        const canvas=surface?.querySelector('canvas'),bounds=canvas?.getBoundingClientRect();
+        if(!bounds?.height||!bounds.width){
+          if(waitingPage!==page){waitingPage=page;page.scrollIntoView({block:'start',behavior:'instant'});}
+          continue;
+        }
+        if(Math.abs(bounds.width/bounds.height/region.aspect-1)<.015){
+          stop();
+          marker=document.createElement('div');
+          marker.className='qx-ocr-row-marker';
+          marker.setAttribute('role','img');
+          marker.setAttribute('aria-label','第 '+source.reference.page+' 页，识别行 '+region.row);
+          Object.assign(marker.style,{position:'absolute',left:region.left*100+'%',top:region.top*100+'%',
+            width:(region.right-region.left)*100+'%',height:(region.bottom-region.top)*100+'%'});
+          surface.append(marker);
+          marker.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+          return;
+        }
+      }
+      page.scrollIntoView({block:'start',behavior:'instant'});stop();return;
     }
   };
-  observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true});timer=setTimeout(stop,15000);locate();
+  observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});timer=setTimeout(stop,15000);locate();
 };
 // Use only inline citations actually rendered in this reply. A code example or external link is not a source control.
 function qxReplyCitations(root) {
@@ -166,6 +213,8 @@ window.qxInstallContractComparison=function(ctx,React){
   }
   const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
   const viewLabel=mode=>mode==='original'?'原始稿':mode==='accepted_view'?'接受修订稿':'';
+  const clauseLabels=new Map(Object.entries({price:'价款',payment:'付款',delivery:'履行与交付',acceptance:'验收',
+    term:'期限与生效',termination:'解除与终止',breach:'违约责任',dispute:'争议解决',confidentiality:'保密',extra:'其他约定'}));
   function noteSource(item){
     const quote=item?.quote??item?.exact_quote;
     return item?.status==='matched'&&typeof item.path==='string'&&item.path.trim()&&
@@ -290,18 +339,20 @@ window.qxInstallContractComparison=function(ctx,React){
     const excerpt=source&&h(SourceExcerpt,{source:source.value,citation:source.citation,sectionRef:section,onReturn:back,returnLabel});
     const views=note?new Set(rows.map(item=>viewLabel(item?.revision_mode))):null;
     const singleView=views?.size===1&&views.values().next().value;
-    return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'data-qx-ui':true,'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
-      h('h3',null,note?(singleView?singleView+'审查意见':'合同审查意见'):'开庭提纲 · 判断依据'),
-      note&&receipt.content&&h('p',{className:'qx-review-content'},receipt.content),
-      note&&h('button',{type:'button',className:'qx-review-open',onClick:exportWord,disabled:exporting},exporting?'正在导出…':'导出 Word'),
-      note&&exportNotice&&h('p',{role:'status'},exportNotice),
-      h('ol',null,rows.map((item,row)=>{
+    function citationRow(item,row,shownQuote){
         if(note){
-          if(!noteSource(item))return h('li',{key:row},item.quote||item.exact_quote||item.path||'引用',
+          const check=item.claim_check;
+          const missing=Array.isArray(check?.missing_literals)?check.missing_literals.join('、'):'';
+          const review=typeof item.claim==='string' && ['needs_review','source_unlocated'].includes(check?.status)
+            && (shownQuote===undefined
+              ?h('p',null,'结论待核　',item.claim,missing&&h('small',null,'（引文未包含 '+missing+'）'))
+              :h('small',null,missing?'本段引文未包含 '+missing:'摘要为归纳表述，可核对原文。'));
+          if(!noteSource(item))return h('li',{key:row},review,item.quote||item.exact_quote||item.path||'引用',
             h('p',null,item.status==='matched'?'无法核对这条引文的归档版本或位置。':'此处引文待核。'));
           const view=viewLabel(item.revision_mode),label=view?'查看'+view+'原文':'查看历史归档原文';
           const fileName=item.path.split(/[\\/]/).pop(),expanded=source?.row===row;
-          return h('li',{key:row},h('blockquote',{className:'qx-review-quote'},item.quote||item.exact_quote),
+          const quote=item.quote||item.exact_quote;
+          return h('li',{key:row,'data-citation-row':row},review,shownQuote!==quote&&h('blockquote',{className:'qx-review-quote'},quote),
             h('div',{className:'qx-reply-sources'},
               h('span',{className:'qx-review-file',title:item.path},sourceIcon(fileIcon),
                 h('span',null,fileName),h('small',null,'版本 '+item.version)),
@@ -315,7 +366,46 @@ window.qxInstallContractComparison=function(ctx,React){
             h('div',{className:'qx-reply-sources'},h('span',null,item.path.split(/[\\/]/).pop()+' · 版本 '+item.version),
               h('button',{type:'button',onClick:event=>open(event,row),'aria-label':'查看第 '+(row+1)+' 项原文','aria-busy':busy===row},busy===row?'正在核对…':'查看原文'))):
             item.reason&&h('p',{className:'qx-dossier-note'},item.reason));
-      })),
+    }
+    const groupedIndices=new Set(),groups=new Map();
+    function groupFor(name){
+      if(!groups.has(name))groups.set(name,{summary:[],more:[]});
+      return groups.get(name);
+    }
+    const verified=note&&Array.isArray(receipt.verified_clauses)?receipt.verified_clauses:[];
+    const summary=note&&Array.isArray(receipt.contract_summary)?receipt.contract_summary:null;
+    const summarySources=new Map();
+    if(summary){
+      summary.forEach((item,index)=>groupFor(item.key.split(/[_./-]/u)[0]).summary.push({item,index}));
+      rows.forEach((citation,index)=>{
+        const row=citation.summary_row;
+        if(!Number.isSafeInteger(row)||row<0||row>=summary.length||citation.verified_clause||!noteSource(citation))return;
+        if(!summarySources.has(row))summarySources.set(row,[]);
+        summarySources.get(row).push(index);
+        groupedIndices.add(index);
+      });
+    }
+    for(const clause of verified){
+      if(!Array.isArray(clause.citation_indices)||!clause.citation_indices.length||
+         !clause.citation_indices.every(i=>Number.isSafeInteger(i)&&noteSource(rows[i])&&rows[i].verified_clause?.id===clause.id))continue;
+      groupFor(clause.group).more.push(clause);
+      for(const index of clause.citation_indices)groupedIndices.add(index);
+    }
+    return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'data-qx-ui':true,'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
+      h('h3',null,note?(singleView?singleView+'审查意见':'合同审查意见'):'开庭提纲 · 判断依据'),
+      note&&!summary&&receipt.content&&h('p',{className:'qx-review-content'},receipt.content),
+      Array.from(groups,([group,{summary:entries,more}])=>h('section',{key:group,'aria-label':clauseLabels.get(group)||group},
+        h('h4',null,clauseLabels.get(group)||group),
+        entries.map(({item,index})=>h('div',{key:index,className:'qx-clause-summary','data-summary-row':index},h('p',{className:'qx-review-content'},item.value),
+          h('blockquote',{className:'qx-review-quote'},item.paragraph_id+'　'+item.quote),
+          summarySources.has(index)&&h('ol',null,summarySources.get(index).map(i=>citationRow(rows[i],i,item.quote))))),
+        more.length>0&&h('details',{className:'qx-verified-more','data-clause-group':group},
+          h('summary',null,'更多已核实条款（'+more.length+'）'),
+          more.map(clause=>h('div',{key:clause.id,className:'qx-clause-extra'},h('p',{className:'qx-review-content'},clause.claim),
+            h('ol',null,clause.citation_indices.map(index=>citationRow(rows[index],index)))))))),
+      note&&h('button',{type:'button',className:'qx-review-open',onClick:exportWord,disabled:exporting},exporting?'正在导出…':'导出 Word'),
+      note&&exportNotice&&h('p',{role:'status'},exportNotice),
+      h('ol',null,rows.map((item,row)=>groupedIndices.has(row)?null:citationRow(item,row))),
       !note&&excerpt,
       error&&h('p',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},returnLabel)));
   }
@@ -557,6 +647,7 @@ window.qxInstallContractComparison=function(ctx,React){
   .qx-reply-sources strong {font-size:13px;color:var(--qx-subtle)}
   .qx-reply-sources button,.qx-source-header button {min-height:36px;padding:6px 11px;font-size:13px;line-height:1.45;overflow-wrap:anywhere;scroll-margin-block:16px}
   ::highlight(qx-contract-quote) {background-color:var(--qx-ui-highlight);color:var(--qx-ui-text)}
+  .qx-ocr-row-marker {pointer-events:none;outline:2px solid var(--qx-ui-focus);z-index:1}
   .qx-contract-reply code[data-qx-source-label] {
     display:inline-block;white-space:nowrap;scroll-margin-block-start:16px;font-size:0!important;
     cursor:pointer;color:var(--qx-blue);background:none;padding:0;border-radius:3px;
@@ -661,6 +752,9 @@ window.qxInstallContractComparison=function(ctx,React){
     line-height:1.45;font-weight:650;margin:0;letter-spacing:-.015em;
   }
   .qx-review-note .qx-review-content {font-size:var(--dsh-content-font-size,14px);line-height:1.75;margin:5px 0 0;white-space:pre-wrap}
+  .qx-review-note h4{margin:12px 0 4px;font-size:1em}
+  .qx-verified-more{margin:6px 0 12px}.qx-verified-more summary{cursor:pointer;color:var(--qx-ui-text);width:fit-content}
+  .qx-verified-more .qx-clause-extra{margin:8px 0 12px;padding-inline-start:12px;border-inline-start:2px solid var(--qx-ui-border)}
   .qx-review-note>ol {margin-top:12px}
   .qx-review-note>ol>li {padding:10px 0 0;border-color:var(--qx-line)}
   .qx-review-note>ol>li+li {margin-top:10px}

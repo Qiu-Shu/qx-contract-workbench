@@ -83,7 +83,7 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
         receipt=unpackKnowledgeResult(await exporter.execute({case_id:note.case_id,note_ids:[note.id],
           audience:'internal',filename:'合同审查意见.docx',expected_note:{id:note.id,kind:note.kind,
             content_sha256:expectedDigest,citations:note.citations||[],warnings:note.warnings||[],source:note.source||''}
-        },{signal:AbortSignal.timeout(120000)}));
+        },{signal:AbortSignal.timeout(120000),qxEvidenceSession:args.sessionId}));
       }catch{throw comparisonError('Word 导出未完成。请核对这份意见是否仍为当前记录，并检查磁盘后重试。',409);}
       if(!receipt)throw comparisonError('Word 导出未完成，请核对当前记录及磁盘后重试。',409);
       if(receipt.case_id!==note.case_id||receipt.note_ids?.length!==1||receipt.note_ids[0]!==note.id||

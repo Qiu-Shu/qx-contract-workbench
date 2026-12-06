@@ -69,6 +69,24 @@ def settle_sidebar(page):
       const center=document.querySelector('.pI_x6G_centerCol'),preview=document.querySelector('[data-document-preview]');
       const key=el.className+el.getBoundingClientRect().width+':'+center?.getBoundingClientRect().width+':'+preview?.getBoundingClientRect().x;stable=key===last?stable+1:0;last=key;
     }}''')
+
+def check_comparison_rows(page):
+    layout=page.locator('.qx-compare-body:visible').evaluate('''body=>({
+      width:body.clientWidth,
+      rows:Array.from(body.querySelectorAll('.qx-compare-results .qx-compare-versions'),row=>
+        ['原稿','修改稿'].map(side=>row.querySelector('[data-side="'+side+'"]').getBoundingClientRect().toJSON()))
+    })''')
+    stacked=layout['width']<=490
+    assert layout['rows'],layout
+    for index,(original,revised) in enumerate(layout['rows']):
+        if stacked:
+            edges=[('left','left'),('right','right'),('bottom','top')]
+        else:
+            edges=[('top','top'),('bottom','bottom'),('right','left')]
+        assert all(cell['width']>0 and cell['height']>0 for cell in (original,revised)),(index,original,revised)
+        assert all(abs(original[a]-revised[b])<1 for a,b in edges),(layout['width'],index,original,revised)
+    return {'containerWidth':layout['width'],'layout':'stacked' if stacked else 'side-by-side','rows':len(layout['rows'])}
+
 def pdf(path,amount):
     objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
     for value in ['Synthetic contract first page','Payment '+amount+' CNY']:
@@ -125,8 +143,20 @@ try:
         page.get_by_role('button',name='新建客户接待对话',exact=True).click(timeout=60000)
         expect(page.get_by_role('region',name='客户接待业务引导')).to_be_visible()
         expect(page.get_by_role('button',name='合同对比',exact=True)).to_have_count(0)
-        for title in ['拓客内容','功能组件','知识库','微信连接']:
-            expect(page.get_by_role('button',name=title,exact=True)).to_be_visible()
+        more=page.get_by_role('button',name='其他功能',exact=True)
+        tools=page.get_by_role('group',name='其他功能',exact=True)
+        tool_names=['拓客内容','功能组件','本地法库','知识库','微信连接','飞书连接']
+        expect(more).to_be_visible()
+        for title in tool_names:
+            expect(page.get_by_role('button',name=title,exact=True)).to_be_hidden()
+        def check_menu():
+            more.press('Enter')
+            expect(tools).to_be_visible()
+            for title in tool_names:
+                tools.get_by_role('button',name=title,exact=True).click(trial=True)
+            page.keyboard.press('Escape')
+            expect(tools).to_be_hidden()
+            expect(more).to_be_focused()
         report['layoutMatrix']=[]
         for width,height in [(1280,720),(1366,768),(1920,1080)]:
             for scale in [1,1.25,1.5]:
@@ -137,20 +167,19 @@ try:
                     page.locator('.hHd-Xa_toggle').click()
                     settle_sidebar(page)
                 expect(page.locator('.hHd-Xa_collapsed')).to_have_count(0)
-                for title in ['拓客内容','功能组件','知识库','微信连接']:
-                    page.get_by_role('button',name=title,exact=True).click(trial=True)
+                check_menu()
                 page.locator('.qx-balance').scroll_into_view_if_needed()
                 layout=page.locator('.hHd-Xa_footerActions').evaluate('''el=>{
                     const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}};
                     return {footer:box(el),balance:box(el.querySelector('.qx-balance')),lastBusiness:box(document.querySelector('button[aria-label="新建律师账号运营对话"]')),viewport:{width:innerWidth,height:innerHeight},
-                      actions:[...el.querySelectorAll('button[aria-label]')].filter(e=>['拓客内容','功能组件','知识库','微信连接'].includes(e.ariaLabel)).map(e=>({name:e.ariaLabel,...box(e)}))};
+                      more:box(el.querySelector('button[aria-label="其他功能"]'))};
                 }''')
                 report['layoutMatrix'].append({'physicalSize':[width,height],'scale':scale,**layout})
                 page.screenshot(path=str(folder/f'layout-{width}-{height}-{scale}.png'))
                 assert layout['balance']['bottom']<=layout['viewport']['height']+2,layout
                 assert layout['footer']['y']>=layout['lastBusiness']['bottom'],layout
                 assert layout['balance']['width']>=layout['footer']['width']-4,layout
-                assert len({round(a['y']) for a in layout['actions']})==2,layout
+                assert layout['footer']['y']<=layout['more']['y']<layout['more']['bottom']<=layout['balance']['y']+1,layout
                 page.get_by_role('button',name='新建律师账号运营对话',exact=True).click(trial=True)
         report['scalingMethod']='Equivalent CSS viewport sizes; Windows system DPI itself was not changed.'
         page.set_viewport_size({'width':1440,'height':1000})
@@ -162,8 +191,7 @@ try:
             expect(page.locator('.qx-balance')).to_contain_text(expected_text)
         page.locator('.hHd-Xa_toggle').click();settle_sidebar(page)
         expect(page.locator('.hHd-Xa_collapsed')).to_have_count(1)
-        for title in ['拓客内容','功能组件','知识库','微信连接']:
-            page.get_by_role('button',name=title,exact=True).click(trial=True)
+        check_menu()
         page.get_by_role('button',name='刷新 DeepSeek 余额',exact=True).click(trial=True)
         page.screenshot(path=str(folder/'after-collapsed.png'))
         page.locator('.hHd-Xa_toggle').click();settle_sidebar(page)
@@ -314,8 +342,16 @@ try:
         expect(page.locator('.qx-compare-current')).to_have_attribute('data-change-index','1')
         page.get_by_role('button',name='上一处',exact=True).click()
         expect(page.locator('.qx-compare-current')).to_have_attribute('data-change-index','0')
-        assert page.locator('.qx-compare-results .qx-compare-versions').evaluate_all('''rows=>rows.every(row=>{const [a,b]=row.querySelectorAll('.qx-compare-cell');const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return Math.abs(x.y-y.y)<1&&Math.abs(x.height-y.height)<1})''')
-        page.screenshot(path=str(folder/'purchase-side-by-side.png'))
+        report['comparisonRowLayouts']=[]
+        for viewport_width in (1440,1920):
+            page.set_viewport_size({'width':viewport_width,'height':1000})
+            settle_sidebar(page)
+            layout=check_comparison_rows(page)
+            report['comparisonRowLayouts'].append({'viewportWidth':viewport_width,**layout})
+            page.screenshot(path=str(folder/('purchase-'+layout['layout']+'.png')))
+        assert {item['layout'] for item in report['comparisonRowLayouts']}=={'stacked','side-by-side'},report['comparisonRowLayouts']
+        page.set_viewport_size({'width':1440,'height':1000})
+        settle_sidebar(page)
         expect(page.get_by_role('dialog')).to_have_count(0)
         expect(page.locator('.qx-compare input')).to_have_count(0)
         expect(page.get_by_role('button',name='AI分析修改影响',exact=True)).to_be_visible()

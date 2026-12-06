@@ -228,8 +228,10 @@ def all_text(path):
 
 
 def test_every_template_keeps_all_long_items_without_source_examples(tmp_path):
-    templates = api.list_templates()['templates']
-    assert len(templates) == 7
+    templates = [t for t in api.list_templates()['templates'] if t['kind'] in ('complaint', 'evidence')]
+    assert {t['id'] for t in templates} == {
+        'complaint-loan', 'complaint-inheritance', 'complaint-sales', 'complaint-service',
+        'evidence-table', 'evidence-sales', 'evidence-construction'}
     claims = [f'第{i}项诉请：' + '长项仍应完整保留。'*40 for i in range(1, 9)]
     facts = [f'事实第{i}项：' + '根据测试材料记录事实。'*30 for i in range(1, 9)]
     evidence = [{'name': f'合成证据{i}', 'content': '逐项证据内容。'*35,
@@ -251,3 +253,192 @@ def test_every_template_keeps_all_long_items_without_source_examples(tmp_path):
             assert all(row._tr.find(f'{{{W}}}trPr/{{{W}}}cantSplit') is not None for row in doc.tables[0].rows[1:])
     with pytest.raises(ValueError): api.generate_template_document(tmp_path, 'complaint-sales', 'missing.docx', {'claims': []})
     with pytest.raises(ValueError): api.generate_template_document(tmp_path, 'evidence-table', 'bad.docx', {'evidence': [{'name': '甲'}, None]})
+
+
+def test_contract_catalog_and_rendering_for_a_new_workspace(tmp_path):
+    expected = {'finance-special', 'finance-engagement', 'diligence-mandate', 'diligence-service',
+                'pe-confidentiality', 'diligence-agreement', 'corporate-joint-venture', 'arbitration-agreement'}
+    templates = api.list_templates(kind='contract')['templates']
+    assert {t['id'] for t in templates} == {'contract-' + name for name in expected}
+    for item in templates:
+        assert api.list_templates(template_id=item['id'])['templates'] == [item]
+        data = {key: f'合成{i}项 & 确认' for i, key in enumerate(item['input_fields'])}
+        result = api.generate_template_document(tmp_path, item['id'], '文书.docx', data, author='合成承办人')
+        doc = Document(result['path'])
+        assert doc.core_properties.author == '合成承办人'
+        assert result['source_sha256'] == item['source']['sha256'] and result['status'] == 'draft'
+        body = all_text(result['path'])
+        assert all(value in body for value in data.values()) and '{{' not in body
+        for invalid in [{}, {**data, next(iter(data)): '   '}, {**data, '额外字段': '测试'}]:
+            with pytest.raises(ValueError, match='字段'):
+                api.generate_template_document(tmp_path, item['id'], '无效.docx', invalid)
+    assert len(list((tmp_path / 'drafts').glob('*.docx'))) == len(templates)
+
+
+def test_confirmed_return_trigger_replaces_template_default_while_duration_only_calls_keep_it(tmp_path):
+    template, = api.list_templates(template_id='contract-pe-confidentiality')['templates']
+    fields={field:'合成确认值' for field in template['input_fields']}
+    default='甲方书面要求或项目洽谈终止后'
+    for i,(term,expected,uses_default) in enumerate((
+        ('七个工作日',default+'七个工作日内',True),
+        ('10日内',default+'10日内',True),
+        ('终止评估之日起七个工作日内','终止评估之日起七个工作日内',False),
+        ('七个工作日（自投资方退出磋商之日起算）','七个工作日（自投资方退出磋商之日起算）',False),
+    )):
+        confidentiality='自资料室关闭之日起三年' if i else '三年'
+        result=api.generate_template_document(tmp_path,template['id'],f'条款{i}.docx',
+                                              {**fields,'退出办理期限':term,'一般保密期间':confidentiality})
+        body=all_text(result['path'])
+        assert expected in body and (default in body)==uses_default
+        assert '内内' not in body
+        assert ('自每次披露之日起' in body)==(i==0)
+        assert (confidentiality if i else '自每次披露之日起三年') in body
+    auto=api.generate_template_document(tmp_path,template['id'],'待发签.docx',
+                                        {**fields,'退出办理期限':'退出磋商后七个工作日内'},defer_formalities=True)
+    assert any('固定条款' in warning and '口头' in warning and '备份' in warning for warning in auto['warnings'])
+
+
+def test_contract_asset_must_match_the_catalog_version(tmp_path, monkeypatch):
+    import json
+    import shutil
+    catalog = tmp_path / 'application' / 'templates'
+    assets = catalog / 'contracts'
+    assets.mkdir(parents=True)
+    original = api.list_templates(kind='contract')['templates'][0]
+    (catalog / 'catalog.json').write_text('{"templates":[]}', encoding='utf-8')
+    (assets / 'catalog.json').write_text(json.dumps({'templates': [original]}), encoding='utf-8')
+    path = assets / original['asset']
+    shutil.copyfile(api.MANIFEST.parent / 'contracts' / original['asset'], path)
+    doc = Document(path)
+    doc.add_paragraph('合成变更')
+    doc.save(path)
+    monkeypatch.setattr(api, 'MANIFEST', catalog / 'catalog.json')
+    workspace = tmp_path / 'case'
+    workspace.mkdir()
+    with pytest.raises(ValueError, match='模板版本变化'):
+        api.generate_template_document(workspace, original['id'], '结果.docx',
+                                       dict.fromkeys(original['input_fields'], '合成内容'))
+    assert not (workspace / 'drafts' / '结果.docx').exists()
+
+
+def test_practice_forms_are_searchable_and_require_confirmed_fields(tmp_path):
+    listing = api.list_templates(kind='practice', query='共同诉讼代表人')['templates']
+    summary = next(t for t in listing if t['id'] == 'practice-representative')
+    assert 'input_fields' not in summary
+    form, = api.list_templates(template_id=summary['id'])['templates']
+    values = {key: '本案值' + str(n) for n, key in enumerate(form['input_fields'])}
+    result = api.generate_template_document(tmp_path, form['id'], '代表人证明.docx', values)
+    assert result['source_sha256'] == form['source']['sha256']
+    assert all(v in all_text(result['path']) for v in values.values())
+    with pytest.raises(ValueError, match='字段'):
+        api.generate_template_document(tmp_path, form['id'], '缺项.docx', {})
+
+
+def test_every_practice_catalog_field_is_renderable():
+    from custom_word_template import _prepare
+    import json
+    directory = api.MANIFEST.parent / 'practice'
+    forms = json.loads((directory / 'catalog.json').read_text(encoding='utf-8'))['templates']
+    for form in forms:
+        assert all(key.isidentifier() for key in form['input_fields']), form['id']
+        _, _, env = _prepare(directory / form['asset'])
+        assert env.variables == set(form['input_fields']), form['id']
+
+@pytest.mark.parametrize('count',[1,3])
+@pytest.mark.parametrize('form_id',['practice-evidence','practice-evidence-map'])
+def test_evidence_detail_rows_keep_their_corresponding_cells(tmp_path, form_id, count):
+    form, = api.list_templates(template_id=form_id)['templates']
+    columns = form['repeat_table']['columns']
+    fields = {k: '本案确认事项' for k in form['repeat_table']['document_fields']}
+    rows = [{col: f'{i}号{col} <核对&登记>' for col in columns} for i in range(count)]
+    data = {**fields, '明细': rows}
+    result = api.generate_template_document(tmp_path,form_id,'清单.docx',data)
+    table = Document(result['path']).tables[0]
+    assert [[c.text for c in row.cells] for row in table.rows] == [columns, *[[r[c] for c in columns] for r in rows]]
+    assert result['counts']['rows'] == count
+    with pytest.raises(ValueError, match='明细'):
+        api.generate_template_document(tmp_path,form_id,'缺项.docx',{**fields,'明细':[{}]})
+
+
+def test_task_lookup_exposes_all_draft_types_without_needing_their_names():
+    task = '对方在仲裁裁决约定的付款期限后仍未履行，请替我方向法院要回裁决确定的钱。'
+    catalog = api.list_templates(task=task)['templates']
+    assert len({item['id'] for item in catalog}) == 138
+    assert 'proc-arbitral-award-enforcement' in [item['id'] for item in catalog[:8]]
+    assert all('input_fields' not in item and 'source' not in item for item in catalog)
+    assert len(api.list_templates(task='整理本案', kind='contract')['templates']) == 8
+    detail, = api.list_templates(template_id='proc-arbitral-award-enforcement')['templates']
+    assert '提交日期' in detail['deferrable_fields']
+    assert '执行余额与计算' not in detail['deferrable_fields']
+    assert any('仲裁机构' in line and '作出' in line and '裁决编号及日期' in line for line in detail['field_layout'])
+
+
+def test_award_field_is_validated_before_writing_a_registered_word(tmp_path):
+    form, = api.list_templates(template_id='proc-arbitral-award-enforcement')['templates']
+    facts = dict.fromkeys(form['input_fields'], '已读案卷事实')
+    facts.update(仲裁机构='栖松仲裁委员会', 裁决编号及日期='（2031）栖仲裁字第179号，栖松仲裁委员会2031年8月25日作出')
+    with pytest.raises(ValueError, match='裁决编号及日期'):
+        api.generate_template_document(tmp_path,form['id'],'草稿.docx',facts,defer_formalities=True)
+    assert not list(tmp_path.rglob('*.docx'))
+    facts['裁决编号及日期']='（2031）栖仲裁字第179号裁决（2031年8月25日）'
+    result=api.generate_template_document(tmp_path,form['id'],'草稿.docx',facts,defer_formalities=True,
+                                          draft_origin_date='2031年12月5日')
+    assert '栖松仲裁委员会作出（2031）栖仲裁字第179号裁决' in all_text(result['path'])
+    assert '经办底稿日期：2031年12月5日' in Document(result['path']).core_properties.comments
+    with ZipFile(result['path']) as archive:
+        assert '2031年12月5日' not in archive.read('word/document.xml').decode('utf-8')
+
+
+def test_lazy_server_advertises_the_drafting_workflow_in_the_model_system_context():
+    import json
+    from server import mcp
+    catalog = api.MANIFEST.parents[2] / 'plugins/lazy-mcp/catalogs/qx_materials.json'
+    advertised = json.loads(catalog.read_text(encoding='utf8'))['instructions']
+    assert advertised == mcp.instructions
+    for operation in ('list_document_templates(task=', 'current_case_id', 'read_case_material',
+                      'generate_document_from_template(defer_formalities=true)', 'present'):
+        assert operation in advertised
+
+
+def test_field_visit_word_provides_printable_item_rows_and_unsigned_dates_only_for_the_requested_workflow(tmp_path):
+    from docx import Document
+    form, = api.list_templates(template_id='dd-solar')['templates']
+    fields = {k:'本案核对事项' for k in form['input_fields']}
+    fields['现场记录及补件'] = ('【待补件】1.权证复印件；2.结构核验意见；3.配电室资料。核实结论填写区及签名日期。\n'
+                         '需补交的资料（逐项勾注）\n□ 承租人书面施工同意　□ 工程单位承载核验意见\n'
+                         '□ 电网接入意见　□ 其他：＿＿＿＿')
+    def render(name, auto, purpose, fmt=form, data=fields):
+        receipt=api.generate_template_document(tmp_path,fmt['id'],name+'.docx',data,defer_formalities=auto,field_record=purpose)
+        return Document(receipt['path'])
+    doc=render('现场核查',True,'legal_engineering')
+    records=[t for t in doc.tables if t.cell(0,0).text=='核对事项']
+    assert records
+    entries=[r for table in records for r in table.rows[1:]]
+    assert {'权证复印件','结构核验意见','配电室资料','租赁及授权',
+            '承租人书面施工同意','工程单位承载核验意见','电网接入意见'}.issubset({r.cells[0].text for r in entries})
+    assert all(r.height.cm>=1.4 and r.cells[-1].text=='' and '□' in r.cells[1].text for r in entries)
+    assert sum(r.cells[0].text=='' for r in entries)>=2
+    signature=doc.tables[-1]
+    assert [c.text for c in signature.rows[0].cells]==['签署角色','本人签名','实际签署日期']
+    assert [r.cells[0].text for r in signature.rows[1:]]==['法务核对人','总工复核人']
+    assert all(not r.cells[1].text and not r.cells[2].text for r in signature.rows[1:])
+    assert not render('旧严格填写',False,'legal_engineering').tables
+    assert not render('普通自动核查稿',True,None).tables
+    other,=api.list_templates(template_id='proc-arbitration-claim')['templates']
+    assert not render('其他文种',True,'legal_engineering',other,{k:'合成资料' for k in other['input_fields']}).tables
+
+
+def test_automatic_draft_defers_signature_date_but_requires_actual_claim(tmp_path):
+    form, = api.list_templates(template_id='proc-arbitral-award-enforcement')['templates']
+    facts = {k: '本案记录载明的事项' for k in form['input_fields'] if k != '提交日期'}
+    with pytest.raises(ValueError, match='提交日期'):
+        api.generate_template_document(tmp_path,form['id'],'严格.docx',facts)
+    for missing in ('', '【执行余额与计算待补】', '未提供'):
+        with pytest.raises(ValueError, match='执行余额与计算'):
+            api.generate_template_document(tmp_path,form['id'],'缺金额.docx',
+                                           {**facts, '执行余额与计算':missing},defer_formalities=True)
+    assert not list(tmp_path.rglob('*.docx'))
+    result = api.generate_template_document(tmp_path,form['id'],'执行草稿.docx',facts,defer_formalities=True)
+    assert result['deferred_fields'] == ['提交日期'] and result['warnings']
+    assert '【提交日期待补】' in all_text(result['path'])
+    assert '提交日期' not in facts
