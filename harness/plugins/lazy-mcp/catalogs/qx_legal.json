@@ -157,7 +157,7 @@
     },
     {
       "name": "record_case_note",
-      "description": "追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。\n\n    content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。\n    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。\n    合同意见的每处引文请附最终采纳的单项结论claim；保存时重新核对该引文，另记缺少的数值或待核条件。Word引文沿用读取回执的revision_mode。\n    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。\n    未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。\n    ",
+      "description": "追加consultation/fact/inference/timeline/stance/todo/contract_review/client_reply/internal_note等记录。\n\n    content为自然语言，不限制回答格式或业务篇幅。更正用supersedes指向当前同类别笔记；只有用户明确更正才使用。\n    citations每项path、quote，可带读取结果的sha256、chunk及版本号version，或既有引用的link_id。\n    核对结果含quote_ref时优先只传该quote_ref与claim；系统从同案同版本原件复原逐字引文，适合一次保存多条。\n    合同意见的每处引文请附最终采纳的单项结论claim；保存时重新核对该引文，另记缺少的数值或待核条件。Word引文沿用读取回执的revision_mode。\n    同句出现于多个片段时请指定chunk；程序核对原文，不要让模型计算字符偏移。\n    未匹配引用保留正文并标待核，材料陈述不等于事实已证实。客户正文与内部分析必须分两条保存。\n    ",
       "inputSchema": {
         "type": "object",
         "properties": {
