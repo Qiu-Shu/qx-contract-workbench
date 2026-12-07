@@ -21,6 +21,8 @@
 
 ### 安装包核验
 
+0.2.25 的 [Windows x64 安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.25/Qunxing-Workbench-0.2.25-Setup.exe) 大小为 657,119,827 字节，SHA-256 为 `412fc4ee5986920d37d16cf6cae16ecf8ae23b89de22fae0aa580dda50b3e8e1`。[下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.25/SHA256SUMS.txt)
+
 从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
 ```powershell
