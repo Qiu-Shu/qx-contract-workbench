@@ -1,0 +1,62 @@
+{
+  "resources/workbench/desktop-runner/installed-migrations.cjs": {
+    "sha256": "b47f74340768d2a63856b1ac2d2d650334a84763cab3015af84a577a3be1cceb",
+    "size": 43492
+  },
+  "resources/workbench/desktop-runner/installed-runtime.cjs": {
+    "sha256": "a5e426bd08490c72a89ade101d05dbaead4ad36beeb464f1bb9733a668172ea7",
+    "size": 16640
+  },
+  "resources/workbench/desktop/integration/content-knowledge-scope.mjs": {
+    "sha256": "9583f2913369a79253885b796975bdbcd8e08ae02a08dc00cc52f73a920ad763",
+    "size": 173
+  },
+  "resources/workbench/desktop/integration/evidence-client.js": {
+    "sha256": "bc933bd1ed2660023e6a50194f135248eca17eae593148820fa16db245703dd8",
+    "size": 55695
+  },
+  "resources/workbench/desktop/integration/knowledge-api.mjs": {
+    "sha256": "194921dcca9b2aecdafc42045eec94b3ede511ac11e246fbe444173617f122dd",
+    "size": 32984
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/content-knowledge-scope.mjs": {
+    "sha256": "9583f2913369a79253885b796975bdbcd8e08ae02a08dc00cc52f73a920ad763",
+    "size": 173
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/evidence-client.js": {
+    "sha256": "bc933bd1ed2660023e6a50194f135248eca17eae593148820fa16db245703dd8",
+    "size": 55695
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/knowledge-api.mjs": {
+    "sha256": "194921dcca9b2aecdafc42045eec94b3ede511ac11e246fbe444173617f122dd",
+    "size": 32984
+  },
+  "resources/workbench/plugins/content-watch/session.mjs": {
+    "sha256": "e2d05770727a35f3f26d5572048eda02552bbb6e64c531d82d2a94b949953ce3",
+    "size": 10838
+  },
+  "resources/workbench/plugins/knowledge/history.mjs": {
+    "sha256": "f3aba0abc8e28b0adb2f63913143f4f997626047210cb8b9fdb76c3d141f1c31",
+    "size": 45283
+  },
+  "resources/workbench/plugins/knowledge/index.mjs": {
+    "sha256": "9fcf1019a97a4e5a225801e0f5c2aaceddc8294ed7101d86a0ba8cb228c01091",
+    "size": 24949
+  },
+  "resources/workbench/plugins/lazy-mcp/index.mjs": {
+    "sha256": "db4aecac15d3ce6d6f0c344a208b0bf54c3ca72ff7175e2b14d8fdd61d86af91",
+    "size": 7202
+  },
+  "resources/workbench/plugins/legal-search/index.mjs": {
+    "sha256": "06439dd12307702714cd8959200fe85df0cabb1483c94fe3ca1a38f2c1623334",
+    "size": 5369
+  },
+  "resources/workbench/python-tool.py": {
+    "sha256": "5c176e3e5a70cde7e79722f9c2ed53ab472c59c4f97d9b1e71a57035b1e730de",
+    "size": 2090
+  },
+  "resources/workbench/workspace-seed/AGENTS.md": {
+    "sha256": "51b484142758257210c8c9c2371a6acb56632f534fba0c607f27bccae6a6b0a6",
+    "size": 23844
+  }
+}

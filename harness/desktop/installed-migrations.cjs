@@ -457,6 +457,12 @@ function migrateInstalledCaseMemory(options){
   if(!desired.has('qx-case-memory-ui')||!desired.has('qx-case-memory'))return {status:'deferred',changedFiles:[]};
   return migrateInstalled(options,{version:'case-memory-v1',ids:['qx-case-memory-ui','qx-case-memory'],withInstructions:true,sectionHeading:'案件记忆'});
 }
+function migrateInstalledPublicLawInstruction(options){
+  return migrateSkillFiles(options,{version:'public-law-instruction-v1',defaults:{},instruction:{
+    previousSha256:'2cf8281150dc7a118d020c2a2e143be68187e67004e2db47a1e3e386748bea98',
+    sha256:'4a3eb247cb30d9f6685b3e364f024c241c99a4cdf43792089c66f2ec5e70520c'
+  }});
+}
 function migrateInstalledLegalSearch(options){
   // Optional capability: an older/partial payload must not block the workbench.
   if(!findIds(options.portableConfig).has('qx-legal-search'))return {status:'deferred',changedFiles:[]};
@@ -651,4 +657,4 @@ function migrateSkillFiles({data,payload},{version,defaults,targets={},instructi
   return {status:pending.length?'deferred':'applied',backupDirectory,changedFiles,preservedCustom};
 }
 
-module.exports={migrateInstalledWorkspace,migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots};
+module.exports={migrateInstalledWorkspace,migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledPublicLawInstruction,migrateInstalledLegalSearch,migrateInstalledCaseMemory,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots};

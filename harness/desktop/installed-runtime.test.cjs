@@ -32,6 +32,31 @@ test('initialize Chinese/spaced path without overwriting user configuration or m
     assert.equal(fs.readFileSync(path.join(data,'workspace/客户.txt'),'utf8'),'synthetic');
   }finally{fs.rmSync(temp,{recursive:true,force:true})}
 });
+test('a cached installation replaces only the shipped internet-first law instruction once',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-public-law-upgrade-'));t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const payload=path.join(temp,'payload'),data=path.join(temp,'data'),profile=path.join(data,'.local/dsh-home/profiles/web');
+  const seed=fs.readFileSync(path.join(__dirname,'../workspace-seed/AGENTS.md'),'utf8');
+  const current=seed.split(/\r?\n/).find(line=>line.startsWith('- 法条、司法解释优先用本机法库'));
+  assert.ok(current);
+  const previous='- 法条、司法解释、案例等法律资料优先用 `legal_search`（法律资料检索），自动主备切换并本机存档'+current.slice(current.indexOf('；用 `legal_search_read`'));
+  const modified=previous+' 律师自定。',sample=['~~~',previous,'~~~'].join('\r\n');
+  const installed=path.join(data,'workspace/AGENTS.md'),text=['# 我的工作区',modified,previous,sample,'保留结尾。',''].join('\r\n');
+  for(const dir of ['config','workspace-seed','node_modules'])fs.mkdirSync(path.join(payload,dir),{recursive:true});
+  fs.mkdirSync(profile,{recursive:true});fs.mkdirSync(path.dirname(installed),{recursive:true});
+  fs.symlinkSync(path.join(payload,'node_modules'),path.join(profile,'node_modules'),'junction');
+  for(const [key,value] of Object.entries({'package.json':'{}','cordis.yml':'[]','cordis.patch.yml':'[]'}))fs.writeFileSync(path.join(profile,key),value);
+  fs.writeFileSync(path.join(payload,'config/profile-package.json'),'{}');fs.writeFileSync(path.join(payload,'config/profile-cordis.yml'),'[]');
+  fs.writeFileSync(path.join(payload,'config/initialization.json'),JSON.stringify({schema:1,id:'a'.repeat(64)}));
+  fs.writeFileSync(path.join(data,'.local/initialized-payload.json'),JSON.stringify({schema:2,id:'a'.repeat(64),data,payload}));
+  fs.writeFileSync(path.join(payload,'workspace-seed/AGENTS.md'),seed);fs.writeFileSync(installed,text);
+  initialize(payload,data);
+  assert.equal(fs.readFileSync(installed,'utf8'),['# 我的工作区',modified,current,sample,'保留结尾。',''].join('\r\n'));
+  const marker=JSON.parse(fs.readFileSync(path.join(data,'.local/migrations/public-law-instruction-v1.json'),'utf8'));
+  assert.equal(fs.readFileSync(path.join(marker.backupDirectory,'AGENTS.md'),'utf8'),text);
+  fs.writeFileSync(installed,modified);
+  assert.equal(initialize(payload,data).status,'unchanged');assert.equal(fs.readFileSync(installed,'utf8'),modified);
+});
+
 test('missing runtime does not count as running',async()=>assert.equal(await readRuntime(path.join(os.tmpdir(),'qx-missing-runtime')),null));
 
 test('workspace upgrade retains old session cwd, explicit workspaces and a single recoverable registry',t=>{

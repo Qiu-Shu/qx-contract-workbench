@@ -63,7 +63,7 @@ test('selection draft uses only the saved selected item and carries source-bound
   const text=f.messages[0].content[0].text;
   assert.deepEqual(result.provenance,{operation:'draft',reportId:report.id,itemId:item.id,sourceKind:'qx-content-watch'});
   assert.equal(f.messages[0].source.kind,'qx-content-watch');
-  for(const required of ['60–90 秒','手机分镜','标题和发布文案','legal_search','legal_search_read','web_fetch','待律师确认','读取范围','只生成草稿，不发布','不读取客户原文或其他项目'])assert.ok(text.includes(required),required);
+  for(const required of ['60–90 秒','手机分镜','标题和发布文案','mcp__qx_knowledge__search_law','mcp__qx_knowledge__read_law','legal_search','legal_search_read','web_fetch','待律师确认','读取范围','只生成草稿，不发布','不读取客户原文或其他项目'])assert.ok(text.includes(required),required);
   assert.ok(text.includes('劳动合同期限'));assert.ok(!text.includes('不应传递的其他帖子'));assert.ok(!text.includes('伪造正文'));
   assert.ok(text.includes('\\u003c/task_data\\u003e'));assert.equal(text.split('</task_data>').length,2);
   await assert.rejects(f.delivery.draft(selectedReport,{id:'not-saved'}),/已保存的报告/);assert.equal(f.messages.length,1);

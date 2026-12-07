@@ -13,7 +13,7 @@ async def main():
     report = {}
     servers = {
         'bb_browser': ('D:/qx-contract-workbench-20261102/.venv/Scripts/python.exe', [str(ROOT/'bridge/browser.py')]),
-        'scrapling': ('C:/Users/Lenovo/.codex/tools/scrapling/venv/Scripts/scrapling.exe', ['mcp', '--executable-path', 'C:/Program Files/Google/Chrome/Application/chrome.exe']),
+        'scrapling': (str(Path.home()/'.codex/tools/scrapling/venv/Scripts/python.exe'), [str(ROOT/'packaging/python-tool.py'), 'scrapling', 'mcp', '--executable-path', 'C:/Program Files/Google/Chrome/Application/chrome.exe']),
         'windows': ('C:/Users/Lenovo/.codex/tools/windows-mcp/venv/Scripts/windows-mcp.exe', ['serve', '--transport', 'stdio']),
     }
     for name, (command, args) in servers.items():

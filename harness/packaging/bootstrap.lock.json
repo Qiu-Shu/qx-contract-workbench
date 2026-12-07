@@ -48,13 +48,27 @@
       "version": "0.2.22",
       "localArtifact": "Qunxing-Workbench-0.2.22-Setup.exe",
       "sha256": "107ccb0b00dd0b9635e54a1a4ab307349631da0fe0982a8b82fe5e9c4ceb3914",
-      "treeSha256": "f5596a8c709d49e2bcf902431d83d293ec506a472ec962c3fdd9fb4f8f81a2fd"
+      "treeSha256": "f5596a8c709d49e2bcf902431d83d293ec506a472ec962c3fdd9fb4f8f81a2fd",
+      "deployedBaseline": {
+        "id": "law",
+        "file": "deployed-law-0.2.22.json"
+      }
     },
     {
       "version": "0.2.23",
       "localArtifact": "Qunxing-Workbench-0.2.23-Setup.exe",
       "sha256": "9a6dff72e07dcd0efa165771a3ae7b756bae67bfa737ec40840cb34983a6ec48",
       "treeSha256": "d8ff20d77d619890b60b70cd283a94f682442ca327782b22c39a74254476d494"
+    },
+    {
+      "version": "0.2.24",
+      "localArtifact": "Qunxing-Workbench-0.2.24-Setup.exe",
+      "sha256": "e0561686e9cf29615d68a9f9d29e573adc843f9fd674cc72a28869838c3e0c31",
+      "treeSha256": "5978a230592235c871ecc183edc97e2db519d4fc9207cc32a574d0ed013499b5",
+      "deployedBaseline": {
+        "id": "content",
+        "file": "deployed-content-0.2.24.json"
+      }
     }
   ]
 }

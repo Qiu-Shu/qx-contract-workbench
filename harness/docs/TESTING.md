@@ -40,9 +40,9 @@ Node 与 pytest 两组都会执行；任一子进程失败，统一入口返回�
 
 ## 拓客内容安装界面验收
 
-`node tests/content-watch-windows-ui.mjs` 是显式 Windows 验收入口，不由普通离线测试自动启动。设置 `QX_TEST_PACKAGED=1`，并将 `QX_TEST_APP` 指向隔离安装的 `resources/workbench`；`QX_TEST_OUTPUT_ROOT` 使用 D 盘或其他非系统盘的独立证据目录。需要已有 Playwright（可用 `QX_TEST_PLAYWRIGHT_MODULE` 指定模块绝对路径）及 Chrome（可用 `QX_TEST_CHROME` 指定程序）。入口不下载依赖。
+`node tests/content-watch-windows-ui.mjs` 是显式 Windows 验收入口，不由普通离线测试自动启动。设置 `QX_TEST_PACKAGED=1`，并将 `QX_TEST_APP` 指向隔离安装的 `resources/workbench`；`QX_TEST_OUTPUT_ROOT` 可指定独立证据目录。省略 `QX_TEST_PACKAGED` 时使用当前源码与指定安装的运行时。需要已有 Playwright（可用 `QX_TEST_PLAYWRIGHT_MODULE` 指定模块绝对路径）及 Chrome（可用 `QX_TEST_CHROME` 指定程序）。入口不下载依赖。
 
-六组检查通过真实浏览器点击保存连接、配置、立即整理和会话入口，并验证报告、72 小时下次运行状态及重启保留。Node、Harness、桌面集成和拓客模块来自安装载荷，凭据使用真实 Windows DPAPI；外部内容、模型、余额及隔离 profile 明确使用合成夹具，网络限制在本机。回执包含模块摘要、请求计数和截图，失败返回非零。该入口不替代 NSIS 安装升级、`installed-runtime` 配置迁移或 Electron 首次启动检查；这三项单独记录。实际结果见 [2026-11-13 合并验证](2026-11-13-content-watch-merge.md)。
+浏览器验收在工作台中从“其他功能”打开拓客面板，保存连接与画像，手动整理并打开报告会话。重启后再次使用七天内的结果，检查供应商调用数、模型调用数和会话投递数均未增长，再切换抖音验证平台隔离和视频描述的读取范围。凭据使用真实 Windows DPAPI；外部内容、模型、余额及隔离 profile 明确使用合成夹具，网络限制在本机。回执包含模块摘要、请求计数和截图，失败返回非零。该入口不替代 NSIS 安装升级、`installed-runtime` 配置迁移或 Electron 首次启动检查；这三项单独记录。旧版定时方案的历史结果见 [2026-11-13 合并验证](2026-11-13-content-watch-merge.md)。
 
 ## 媒体源与打包回归
 

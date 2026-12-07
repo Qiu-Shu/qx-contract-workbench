@@ -169,6 +169,12 @@ test('a live turn rechecks its actual tool result and scope before returning evi
   const check=(changes={})=>recheckCurrentRead(query,async()=>scope,run,{...request,...changes});
   assert.equal((await check()).reference,ref);
   assert.equal((await check()).text,quote);
+  surface.session.id='qx-content-watch';scope={project:'lawyer-content',revision:2};
+  const publicResult=await recheckCurrentRead(query,async()=>scope,async()=>({state:'historical_read',text:quote,native_ref:data.receipt.native_ref}),
+    {sessionId:surface.session.id,scope,receipt:data.receipt},async()=>scope.project);
+  assert.equal(publicResult.reference,ref);
+  await assert.rejects(check({sessionId:surface.session.id,scope,receipt:{kind:'kb',citation:'KB:private'}}));
+  surface.session.id='live';scope={...request.scope};
   const before=calls;
   await assert.rejects(check({receipt:{...request.receipt,receipt_sha256:'c'.repeat(64)}}));
   assert.equal(calls,before);

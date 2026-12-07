@@ -47,7 +47,7 @@ def install():
 
     servers = [
         ('qx-bb-browser', 'bb_browser', 'D:/qx-contract-workbench-20261102/.venv/Scripts/python.exe', [str(ROOT/'bridge/browser.py')]),
-        ('qx-scrapling', 'scrapling', 'C:/Users/Lenovo/.codex/tools/scrapling/venv/Scripts/scrapling.exe', ['mcp', '--executable-path', 'C:/Program Files/Google/Chrome/Application/chrome.exe']),
+        ('qx-scrapling', 'scrapling', str(Path.home()/'.codex/tools/scrapling/venv/Scripts/python.exe'), [str(ROOT/'packaging/python-tool.py'), 'scrapling', 'mcp', '--executable-path', 'C:/Program Files/Google/Chrome/Application/chrome.exe']),
         ('qx-windows', 'windows', 'C:/Users/Lenovo/.codex/tools/windows-mcp/venv/Scripts/windows-mcp.exe', ['serve', '--transport', 'stdio']),
     ]
     entries = []

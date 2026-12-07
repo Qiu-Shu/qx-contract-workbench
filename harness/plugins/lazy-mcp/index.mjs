@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {bridge,scopeOf} from './dependencies.mjs';
 import {createLazyConnection} from './runtime.mjs';
 import {registerLawRoutes} from './law-routes.mjs';
+import {CONTENT_SESSION,CONTENT_PROJECT,publicLawTools} from '../../desktop/integration/content-knowledge-scope.mjs';
 import {createComponentManager,registerComponentRoutes} from './component-state.mjs';
 export const name='qx-lazy-mcp';
 export const inject=['tools'];
@@ -35,6 +36,15 @@ export function publicToolName(server,raw){
   if(normalized===joined&&normalized.length<=64)return normalized;
   return normalized.slice(0,51)+'_'+createHash('sha256').update(server+'\0'+raw).digest('hex').slice(0,12);
 }
+function modelInputSchema(tool){
+  // Keep the catalog intact for the runtime handshake. Pydantic repeats names as display titles.
+  const schema=structuredClone(tool.inputSchema);
+  if(schema.title===tool.name+'Arguments')delete schema.title;
+  for(const [name,field] of Object.entries(schema.properties||{})){
+    if(typeof field?.title==='string'&&field.title.toLowerCase()===name.replaceAll('_',' ').toLowerCase())delete field.title;
+  }
+  return schema;
+}
 export async function apply(ctx,config){
   if(config.transport!=='stdio'||!/^[A-Za-z0-9_-]{1,32}$/.test(config.serverName))throw Error('按需启动仅适用于已登记的本机工具。');
   const catalog=JSON.parse(await readFile(new URL(`./catalogs/${config.serverName}.json`,import.meta.url),'utf8'));
@@ -60,7 +70,7 @@ export async function apply(ctx,config){
     const registrations=[];
     try{for(const tool of catalog.tools){
     registrations.push(ctx.tools.register(bridge.createMcpToolDefinition(ctx,{
-      name:publicToolName(server,tool.name),rawName:tool.name,description:tool.description||'',inputSchema:tool.inputSchema,
+      name:publicToolName(server,tool.name),rawName:tool.name,description:tool.description||'',inputSchema:modelInputSchema(tool),
       outputSchema:tool.outputSchema,taskRequired:tool.execution?.taskSupport==='required',
       call:async(args,exec)=>{
         if((server==='qx_materials'&&(tool.name==='generate_document_from_template'||tool.name==='list_document_templates'&&args.task))||
@@ -78,7 +88,7 @@ export async function apply(ctx,config){
         if(!session)return connection.call(tool.name,args,exec,{qxProject:'*'});
         const binding=()=>ctx.serial('qx/knowledge/resolve-session',session);
         const before=await binding();
-        if(!before?.project||session==='qx-content-watch')throw Error('当前工作不能读取律所资料。');
+        if(!before?.project||session===CONTENT_SESSION&&(before.project!==CONTENT_PROJECT||!publicLawTools.includes(tool.name)))throw Error('当前工作不能读取律所资料。');
         const value=await connection.call(tool.name,args,exec,{qxProject:before.project});
         const after=await binding();
         if(after?.project!==before.project||after.revision!==before.revision)throw Error('案件归属已变化，请重新检索。');

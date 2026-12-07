@@ -253,10 +253,15 @@ test('内容工具不读取附件或案件记忆，直接私有资料结果不�
     for(const entryId of ['attachment-private','memory-private'])assert.match(await f.tools.get('knowledge_read').execute({entryId},exec),/先检索|仅可读取/);
     assert.equal(caseReads,0);assert.equal(materials,0);
     const post=f.hooks.get('tools/post-execute');
-    for(const name of ['mcp__qx_knowledge__list_knowledge','mcp__qx_knowledge__search_knowledge','mcp__qx_knowledge__read_knowledge','mcp__qx_knowledge__read_knowledge_citation','mcp__qx_knowledge__search_law','mcp__qx_knowledge__read_law','mcp__qx_case_memory__list_case_memories','mcp__qx_case_memory__recall_case_memory','mcp__qx_case_memory__read_case_memory']){
+    for(const name of ['mcp__qx_knowledge__list_knowledge','mcp__qx_knowledge__search_knowledge','mcp__qx_knowledge__read_knowledge','mcp__qx_knowledge__read_knowledge_citation','mcp__qx_case_memory__list_case_memories','mcp__qx_case_memory__recall_case_memory','mcp__qx_case_memory__read_case_memory']){
       const result=await post({...exec,name},{content:[{type:'text',text:'不可泄露私有正文'}]},async()=>({kind:'accept'}));
       assert.equal(result.kind,'block');assert.ok(!JSON.stringify(result).includes('不可泄露私有正文'));
     }
+    for(const tool of ['search_law','read_law','search_precedent','read_precedent']){
+      const result=await post({...exec,name:'mcp__qx_knowledge__'+tool},{content:[{type:'text',text:'公开法库的结果'}]},async()=>({kind:'accept'}));
+      assert.equal(result.kind,'accept',tool);
+    }
+    assert.match(f.ctx.prompt.text(exec),/mcp__qx_knowledge__search_law.*mcp__qx_knowledge__read_law/);
   }finally{f.close();}
 });
 

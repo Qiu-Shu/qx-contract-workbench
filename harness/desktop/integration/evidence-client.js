@@ -612,7 +612,7 @@ window.qxInstallEvidence=function(ctx,React){
       model.hasMore&&h('div',{className:'qx-evidence-history'},h('p',null,'当前仅包含已加载的对话记录。'),h('button',{type:'button',disabled:loading,onClick:()=>void older()},loading?'正在加载…':'加载较早来源')),
       notice&&h('p',{className:'qx-evidence-notice',role:'status'},notice));
   }
-  function CheckedAnswer({sessionId,seq,lawHidden,children}){
+  function CitationCheck({sessionId,seq,lawHidden}){
     const [check,setCheck]=React.useState(null);
     React.useEffect(()=>{
       let controller;
@@ -635,10 +635,9 @@ window.qxInstallEvidence=function(ctx,React){
     },[sessionId,seq]);
     if(!check)return h('p',{role:'status'},'正在核对本回答的本地引用…');
     const missing=lawHidden?[{reason:'当前回答的资料范围或读取记录无法核对。'}]:check.missing;
-    if(missing.length)return h('section',{'aria-label':'缺失或损坏的依据'},h('strong',null,'本回答有引用未通过原文核验'),
-      h('p',null,'回答原稿已保存在当前会话，其余判断待复核。'),
+    if(missing.length)return h('section',{'aria-label':'引用待核对'},h('strong',null,'本回答有引用待核对'),
       h('ul',null,missing.map((r,i)=>h('li',{key:i},r.reference&&r.reference+' · ',r.reason))));
-    return h(React.Fragment,null,children,h('p',{className:'qx-evidence-hint'},'已核对固定版本原文。结论支持度与法律适用仍需复核。'));
+    return h('p',{className:'qx-evidence-hint'},'已核对固定版本原文。结论支持度与法律适用仍需复核。');
   }
   function ReplyBoundary({sessionId,messageId,messageSeq,turn,children}){
     const {model}=useEvidence(sessionId),root=React.useRef(null);
@@ -696,7 +695,7 @@ window.qxInstallEvidence=function(ctx,React){
     const local=message?.text&&(modelApi.explicitReferences?.(message.text,true).some(ref=>ref.reference)||
       model.localReads?.some(read=>read.turn===message.turn&&read.seq<message.seq));
     return h('div',{ref:root,className:'qx-evidence-answer',tabIndex:-1,'data-qx-evidence-message':messageId,onClickCapture:clicked},
-      local?h(CheckedAnswer,{key:sessionId+':'+message.seq,sessionId,seq:message.seq,lawHidden:model.hiddenLawTurns?.has(message.turn)},body):body);
+      body,local?h(CitationCheck,{key:sessionId+':'+message.seq,sessionId,seq:message.seq,lawHidden:model.hiddenLawTurns?.has(message.turn)}):null);
   }
   function TurnSources(props){
     const sessionId=props.useSession(session=>session.sessionId||session.id),{model}=useEvidence(sessionId);

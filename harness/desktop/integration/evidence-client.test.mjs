@@ -161,6 +161,37 @@ test('a document original is revalidated through the existing citation API and c
   assert.equal(calls,1);
 });
 
+test('a saved reply remains visible exactly once throughout citation checking and focus rechecks',async()=>{
+  const w=await load({Event,URLSearchParams,AbortController}),bus=new EventTarget(),pending=[];
+  w.addEventListener=bus.addEventListener.bind(bus);w.removeEventListener=bus.removeEventListener.bind(bus);w.dispatchEvent=bus.dispatchEvent.bind(bus);
+  w.fetch=()=>new Promise(resolve=>pending.push(resolve));
+  const message={id:'answer',turn:1,seq:7,text:'合成原稿'};
+  w.qxEvidenceModel={build:()=>({messages:[message],sources:[]}),explicitReferences:()=>[{reference:'local'}]};
+  const ctx={sessions:{list:observable({}),binding:()=>null},sidebarRight:{mounted:observable('s')},
+    sidebarRightTabs:{register:()=>()=>{}},slots:{inject:(_name,register)=>register(),register:()=>()=>{}}};
+  let state=null,effect,cleanup;
+  const React={createElement:(type,props,...children)=>typeof type==='function'?type({...props,children}):children,
+    useMemo:fn=>fn(),useSyncExternalStore:(_subscribe,get)=>get(),useRef:()=>({}),useLayoutEffect(){},
+    useEffect:fn=>{effect=fn},useState:()=>[state,next=>{state=next}]};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  function read(){
+    const parts=w.qxEvidenceReply({sessionId:'s',messageId:'answer',messageSeq:7,turn:1,children:()=>message.text}).flat(Infinity);
+    assert.equal(parts.filter(value=>value===message.text).length,1,'the saved answer must remain readable');
+    return parts.join('');
+  }
+  try{
+    assert.match(read(),/正在核对/);cleanup=effect();
+    pending.shift()({ok:false});await new Promise(setImmediate);
+    assert.match(read(),/读取记录无法核对/);
+    bus.dispatchEvent(new Event('focus'));assert.match(read(),/正在核对/);
+    pending.shift()({ok:true,json:async()=>({messageSeq:7,missing:[{reason:'未找到引文'}],matched:[]})});
+    await new Promise(setImmediate);assert.match(read(),/未找到引文/);
+    bus.dispatchEvent(new Event('focus'));
+    pending.shift()({ok:true,json:async()=>({messageSeq:7,missing:[],matched:[{}]})});
+    await new Promise(setImmediate);assert.match(read(),/已核对固定版本原文/);
+  }finally{cleanup?.();dispose()}
+});
+
 test('clicking a reused URL opens the answer-bound edition even when both cards contain the same quotation',async()=>{
   const w=await load({Event}),url='https://example.org/law',quote='收到后应当登记。',message={id:'m',turn:1,seq:9};
   const byEdition=['old','recent'].map(id=>({id,url,turn:1,citedQuotes:[quote]}));

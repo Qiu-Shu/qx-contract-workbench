@@ -8,6 +8,7 @@ import {resolve,join,extname,basename,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Readable,Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {CONTENT_SESSION,CONTENT_PROJECT} from '../../desktop/integration/content-knowledge-scope.mjs';
 import {materialCategory} from '../../desktop/integration/knowledge-materials.mjs';
 
 export const name='qx-local-knowledge';
@@ -77,7 +78,8 @@ export function apply(ctx,config={}){
         const session=request.headers.get('x-qx-session')||new URL(request.url).searchParams.get('sessionId')||'';
         const scope=()=>session?ctx.serial('qx/knowledge/resolve-session',session):{project:'*',revision:0};
         const before=await scope();
-        if(!before?.project||session==='qx-content-watch')return json({error:'资料不在当前工作范围内。'},403);
+        const lawReview=path==='law-turn-access'||path==='answer-check'||path==='answer-evidence'&&new URL(request.url).searchParams.get('reference')?.startsWith('LAW:');
+        if(!before?.project||session===CONTENT_SESSION&&(before.project!==CONTENT_PROJECT||!lawReview))return json({error:'资料不在当前工作范围内。'},403);
         const result=await handler(request,(action,args)=>run(action,args,before.project,request.method==='GET'?request.signal:undefined),before,session);
         const after=await scope();
         if(before.project!==after?.project||before.revision!==after?.revision)return json({error:'案件归属已变化。'},409);
@@ -99,6 +101,7 @@ export function apply(ctx,config={}){
   route('read',['GET'],async (request,run)=>{const u=new URL(request.url);return json(await run('read',{document_id:idFrom(u),start:integer(u,'start',0)}));});
   route('citation',['GET'],async (request,run)=>json(await run('citation',{reference:new URL(request.url).searchParams.get('reference')||'',preview:new URL(request.url).searchParams.get('preview')==='row'})));
   async function checkEvidence(events,session,seq,reference,run,sameTurn=false,preview=false){
+    if(session===CONTENT_SESSION&&!reference.startsWith('LAW:'))throw Error('内容运营会话只可核对公开法库引文。');
     const saved=savedEvidence(events,session,seq,reference,{sameTurn});
     const args=saved.action==='history'?{receipt:saved.receipt,text:saved.text,preview}:{receipt:saved.receipt};
     const result=await run(saved.action,args);

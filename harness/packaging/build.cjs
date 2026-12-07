@@ -76,12 +76,12 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
         fromVersion:base.version,toVersion:packageInfo.version,toolsDir,verifiedNew:verifiedCandidate};
       additionalIncrementals.push(await prepareIncrementalPackage({...options,verifiedOld:original,
         output:path.join(output,'from-'+base.version,'incremental')}));
-      if(base.version==='0.2.22'){
-        const deployedFiles=require('./deployed-law-0.2.22.json');
+      if(base.deployedBaseline){
+        const deployedFiles=require('./'+base.deployedBaseline.file);
         const deployed=new Map(original);
         for(const [name,info] of Object.entries(deployedFiles))deployed.set(name,{...info,omitPatchInput:true});
         const alternative=await prepareIncrementalPackage({...options,verifiedOld:deployed,
-          output:path.join(output,'from-0.2.22-law','incremental')});
+          output:path.join(output,'from-'+base.version+'-'+base.deployedBaseline.id,'incremental')});
         additionalIncrementals.push({...alternative,deployedFiles});
       }
     }

@@ -9,7 +9,7 @@ const {createSupervisor,createEventLog,observeHarnessOutput}=require('./host-rec
 const {createCaseMemoryRuntime}=require('./case-memory-runtime.cjs');
 const {confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,launcherOwnsPipe,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
 const {migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
-const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
+const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledPublicLawInstruction,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
 
 const PREPARED_RESTORE=Symbol('prepared restore initialization');
 function initialize(payload,data,capability){
@@ -17,6 +17,9 @@ function initialize(payload,data,capability){
   else if(['backup-manifest.json','.qx-restore-review'].some(name=>fs.existsSync(path.join(data,name))))throw Object.assign(Error('BACKUP_RESTORE_REVIEW_REQUIRED'),{code:'BACKUP_RESTORE_REVIEW_REQUIRED'});
   const local=path.join(data,'.local'),profile=path.join(local,'dsh-home/profiles/web');
   const marker=path.join(local,'initialized-payload.json');
+  const instructions=path.join(data,'workspace/AGENTS.md'),hadInstructions=fs.existsSync(instructions);
+  // Repair an existing stock instruction even when a cached profile already matches the installed payload.
+  const lawInstruction=hadInstructions&&migrateInstalledPublicLawInstruction({data,payload});
   let identity=null,previous=null;
   try{previous=JSON.parse(fs.readFileSync(marker,'utf8'))}catch{}
   try{
@@ -31,13 +34,11 @@ function initialize(payload,data,capability){
         required.every(file=>fs.existsSync(path.join(profile,file)))&&fs.existsSync(path.join(data,'workspace/AGENTS.md'))&&
         JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile,'package.json'),'utf8')))===JSON.stringify(JSON.parse(fs.readFileSync(path.join(payload,'config/profile-package.json'),'utf8')))&&
         fs.readFileSync(path.join(profile,'cordis.yml')).equals(fs.readFileSync(path.join(payload,'config/profile-cordis.yml')))&&
-        fs.realpathSync(path.join(profile,'node_modules'))===fs.realpathSync(path.join(payload,'node_modules')))return {status:'unchanged'};
+        fs.realpathSync(path.join(profile,'node_modules'))===fs.realpathSync(path.join(payload,'node_modules')))return {status:lawInstruction?.changedFiles?.length?'initialized':'unchanged'};
     }catch{/* An incomplete initialization is retried, never marked successful. */}
   }
   fs.mkdirSync(profile,{recursive:true});
   fs.mkdirSync(path.join(data,'workspace'),{recursive:true});
-  const instructions=path.join(data,'workspace/AGENTS.md');
-  const hadInstructions=fs.existsSync(instructions);
   // Seed only application-owned skills and empty instructions, never user history.
   fs.cpSync(path.join(payload,'workspace-seed'),path.join(data,'workspace'),{recursive:true,force:false,errorOnExist:false});
   const replacements={'@APP@':payload.replaceAll('\\','/'),'@DATA@':data.replaceAll('\\','/')};

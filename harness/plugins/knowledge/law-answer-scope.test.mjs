@@ -43,21 +43,21 @@ test('registered history, check, and export resolve the saved LAW answer owner b
   const events=[user,notice(2,cases[0]),{seq:3,type:'tool/call',data:{turn:1,step:2,name:'mcp__qx_knowledge__read_law',arguments:JSON.stringify(locator),callId:'law'}},
     {seq:4,type:'tool/result',sourceEventSeqs:[3],data:{turn:1,step:2,message:{id:'result',role:'tool',toolCallId:'law',source:{kind:'tool',callId:'law'},content:[{type:'text',text:JSON.stringify(read)}]}}},
     {seq:5,type:'assistant/message',data:{turn:1,message:{id:'saved-id',role:'assistant',content:[{type:'text',text}]}}}];
-  let i=0,revision=1,storedAudit,livePinned;
+  let i=0,revision=1,storedAudit,livePinned,session='s';
   const routes=new Map(),hooks=new Map(),disposers=[];
   apply({connection:{fetch:{register:r=>routes.set(r.path,r)}},on:(n,f)=>hooks.set(n,f),effect:f=>disposers.push(f()),
     sessionQuery:{readSurface:async()=>({events}),readEvent:async({seq})=>({target:events.find(e=>e.seq===seq)}),
-      readSession:async()=>({session:{id:'s'},inheritedEventCount:0,events:[{type:'turn/start',seq:0,data:{turn:1}},...events]}),
+      readSession:async()=>({session:{id:session},inheritedEventCount:0,events:[{type:'turn/start',seq:0,data:{turn:1}},...events]}),
       listEvents:async()=>[{type:'turn/start',seq:0},...events.map(({type,seq})=>({type,seq}))]},
     serial:async(name,arg)=>{
-      if(name==='qx/knowledge/resolve-session')return {project:cases[i],revision};
-      if(name==='qx/knowledge/load-answer-check'){assert.deepEqual(arg,{session:'s',messageSeq:5});return storedAudit;}
+      if(name==='qx/knowledge/resolve-session')return {project:session==='qx-content-watch'&&i===0?'lawyer-content':cases[i],revision};
+      if(name==='qx/knowledge/load-answer-check'){assert.deepEqual(arg,{session,messageSeq:5});return storedAudit;}
       if(name==='qx/knowledge/save-answer-check')storedAudit=arg;
       if(name==='qx/knowledge/current-turn-audit')return {binding:livePinned};
     }},{workspace,python});
   t.after(()=>{for(const dispose of disposers)dispose();});
-  const get=(name)=>routes.get('/api/qx-knowledge/'+name).fetch(new Request('http://local/?sessionId=s&messageSeq=5&reference='+read.citation_label));
-  const turnAccess=(turn=1)=>routes.get('/api/qx-knowledge/law-turn-access').fetch(new Request('http://local/?sessionId=s&turn='+turn));
+  const get=(name)=>routes.get('/api/qx-knowledge/'+name).fetch(new Request('http://local/?sessionId='+session+'&messageSeq=5&reference='+read.citation_label));
+  const turnAccess=(turn=1)=>routes.get('/api/qx-knowledge/law-turn-access').fetch(new Request('http://local/?sessionId='+session+'&turn='+turn));
   const proof=()=>hooks.get('qx/knowledge/export-proof')({session:'s',args:{case_id:cases[i],note_ids:[notes[i]]}});
   assert.equal((await (await get('answer-evidence')).json()).text,read.receipt.native_ref.quote);
   assert.equal((await (await get('answer-check')).json()).matched.length,1);
@@ -89,4 +89,29 @@ test('registered history, check, and export resolve the saved LAW answer owner b
   i=0;revision++;
   assert.equal((await (await get('answer-check')).json()).matched.length,1);
   assert.ok((await proof()).notes[notes[0]]);
+  session='qx-content-watch';storedAudit=undefined;livePinned=undefined;
+  events.splice(1,0,notice(2,'lawyer-content'));
+  assert.equal((await get('answer-check')).status,200);
+  assert.equal((await (await get('answer-evidence')).json()).text,read.receipt.native_ref.quote);
+  assert.deepEqual(await (await turnAccess()).json(),{turn:1,allowed:true});
+  for(const route of ['documents','read','citation','source'])assert.equal((await get(route)).status,403,route);
+  i=1;assert.equal((await get('answer-evidence')).status,403);
+
+  const {apply:registerMcp}=await import('../lazy-mcp/index.mjs');
+  const tools=new Map(),cleanups=[];
+  const host={root:{},on(){},inject(){},effect:f=>cleanups.push(f()),
+    tools:{register:t=>{tools.set(t.name,t);return ()=>tools.delete(t.name);}},
+    serial:async()=>({project:i===0?'lawyer-content':cases[1],revision})};
+  const exec={agent:{session:{id:session}}},invoke=(name,args)=>tools.get('mcp__qx_knowledge__'+name).execute(args,exec);
+  try{
+    await registerMcp(host,{transport:'stdio',serverName:'qx_knowledge',command:python,args:[join(bridge,'knowledge_server.py'),'--workspace',workspace],
+      env:{PYTHONIOENCODING:'utf-8',PYTHONPATH:process.env.PYTHONPATH||''}});
+    await assert.rejects(invoke('search_law',{query:'合成诉讼法'}),/不能读取/);
+    i=0;await assert.rejects(invoke('search_knowledge',{query:'客户'}),/不能读取/);
+    const searched=await invoke('search_law',{query:'合成诉讼法第一条'});
+    const hit=JSON.parse(searched.content[0].text).matches[0];
+    const actual=JSON.parse((await invoke('read_law',hit.locator)).content[0].text);
+    assert.equal(actual.receipt.native_ref.quote,read.receipt.native_ref.quote);
+    assert.match(actual.citation_label,/^LAW:[0-9a-f]{64}$/);
+  }finally{for(const release of cleanups.reverse())await release?.();}
 });

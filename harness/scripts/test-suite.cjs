@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const windows=new Set([
-  'packaging/incremental-install.test.cjs','packaging/incremental-package.test.cjs',
+  'packaging/incremental-install.test.cjs','packaging/incremental-package.test.cjs','packaging/test_scrapling_charset.py',
   'tests/audit-upgrade.test.cjs','tests/audit-spec-root.test.mjs','tests/audit-standards-provider.test.mjs',
   'tests/unified-portability.test.mjs',
   'plugins/case-memory/mcp-env.test.mjs',

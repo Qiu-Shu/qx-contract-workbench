@@ -1,4 +1,5 @@
 import {isDeepStrictEqual as equal} from 'node:util';
+import {CONTENT_SESSION,CONTENT_PROJECT} from '../../desktop/integration/content-knowledge-scope.mjs';
 import layout from '../../desktop/integration/citation-layout.cjs';
 import {receiptFactIssues,receiptStatements} from './receipt-facts.mjs';
 import {citedAmendments,restoredLawLines} from './law-print-layout.mjs';
@@ -393,7 +394,8 @@ async function currentRead(query,sessionId,reference,receipt,signal){
 }
 
 export async function recheckCurrentRead(query,resolveScope,run,{sessionId,scope,receipt,signal},lawOwner){
-  if(typeof sessionId!=='string'||!sessionId||sessionId==='qx-content-watch'||!scope?.project||!Number.isSafeInteger(scope.revision))
+  if(typeof sessionId!=='string'||!sessionId||!scope?.project||
+      sessionId===CONTENT_SESSION&&(scope.project!==CONTENT_PROJECT||receipt?.kind!=='law')||!Number.isSafeInteger(scope.revision))
     reject('缺少可信的当前会话范围。');
   const {project,revision}=scope;
   const reference=receipt?.kind==='law'?'LAW:'+receipt.native_ref?.citation_id:receipt?.kind==='kb'?receipt.citation:'';
