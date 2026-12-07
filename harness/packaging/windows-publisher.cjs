@@ -3,8 +3,8 @@ const {execFileSync} = require('node:child_process');
 function publisher(env = process.env) {
   const thumbprint = env.QX_WINDOWS_CERT_SHA1?.toUpperCase();
   if (thumbprint && !/^[A-F0-9]{40}$/.test(thumbprint)) throw Error('Invalid Windows certificate thumbprint');
-  if (env.QX_RELEASE_CHANNEL === 'production' && (!thumbprint || !env.QX_UPDATE_SIGNING_KEY))
-    throw Error('Production requires the Windows publisher certificate and original update signing key');
+  if (env.QX_RELEASE_CHANNEL === 'production' && !env.QX_UPDATE_SIGNING_KEY)
+    throw Error('Production requires the original update signing key');
   return thumbprint;
 }
 

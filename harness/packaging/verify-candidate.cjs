@@ -20,6 +20,8 @@ async function verifyCandidate(directory, commit, publisherThumbprint) {
     if (!/^[0-9A-F]{40}$/.test(publisherThumbprint) || evidence.windowsPublisherThumbprint !== publisherThumbprint ||
         evidence.updateManifestSigned !== true) throw Error('Both production signatures are required');
     verifyPublisher(installer, publisherThumbprint);
+  }
+  if (evidence.updateManifestSigned === true) {
     const {createRequire} = require('node:module');
     const yaml = createRequire(require('./toolchain.cjs').load.resolve('app-builder-lib'))('js-yaml');
     const manifest = yaml.load(await fs.readFile(path.join(directory, 'latest.yml'), 'utf8'));

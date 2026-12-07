@@ -2,7 +2,7 @@
 
 庭序是面向律师的 Windows 桌面工作台。在案件对话中添加合同或卷宗，可以审查条款、回看引文对应的原件、整理材料，也可以起草 Word 文书并保留修改前的版本。
 
-当前源码版本为 **0.2.25（Windows x64 候选版）**。正式自动更新渠道当前提供 **0.2.19**。安装前请核对下载页上的版本号。[正式版下载](https://github.com/Qiu-Shu/qx-contract-workbench/releases/latest) · [桌面使用说明](harness/README.md)
+本版为 **庭序 律师 AI 0.2.25**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.25-Setup.exe`。[0.2.25 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.25) · [桌面使用说明](harness/README.md)
 
 ## 0.2.25 更新
 
@@ -15,19 +15,19 @@
 
 ## 安装与升级
 
-适用于 Windows 10/11 x64。新装时从发布页下载 `Qunxing-Workbench-<版本>-Setup.exe` 并选择空目录。安装器自带运行环境，首次启动后填写自己的模型 API 配置。用户资料默认保存在 `%APPDATA%/QunxingHarness`，也可使用工作台内已确认的数据目录。
+新装时打开安装器并选择空目录。安装器自带运行环境，首次启动后填写自己的模型 API 配置。用户资料默认保存在 `%APPDATA%/QunxingHarness`，也可使用工作台内已确认的数据目录。
 
 升级可在工作台内检查更新，或关闭程序，使用对应安装器沿原程序目录安装。每版安装器接受的旧版本有明确范围，手动升级前请核对起始版本。程序目录和用户资料分开保存，升级和卸载保留资料及加密配置。[构建与升级基线](harness/packaging/README.md) · [早期版本升级顺序](harness/packaging/UPDATES.md)
 
 ### 安装包核验
 
-从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。以 0.2.25 候选安装器为例：
+从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
 ```powershell
 Get-FileHash .\Qunxing-Workbench-0.2.25-Setup.exe -Algorithm SHA256
 ```
 
-正式更新还会由客户端核验更新清单签名。候选包的签名状态和适用升级路径见对应版本说明。[版本说明](harness/packaging/release-notes.md)
+工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.25 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
 
 ## 源码与文档
 

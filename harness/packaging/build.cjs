@@ -99,10 +99,14 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
   nsis:{oneClick:false,allowToChangeInstallationDirectory:true,allowElevation:false,perMachine:false,deleteAppDataOnUninstall:false,runAfterFinish:true,createDesktopShortcut:true,createStartMenuShortcut:true,include:installerInclude,differentialPackage:true,useZip:false},
   npmRebuild:false,
 }}).then(async paths=>{
-  const updateSigned=Boolean(certificate&&process.env.QX_UPDATE_SIGNING_KEY);
+  const updateSigned=Boolean(process.env.QX_UPDATE_SIGNING_KEY);
+  fs.renameSync(path.join(output,'latest.yml'),path.join(output,'latest.unsigned.yml'));
   if(certificate&&!updateSigned)verifyPublisher(path.join(output,`Qunxing-Workbench-${packageInfo.version}-Setup.exe`),certificate);
-  if(updateSigned)await require('./update-release.cjs').signManifest(output,fs.readFileSync(path.join(__dirname,'update-notes.txt'),'utf8'));
-  else {fs.renameSync(path.join(output,'latest.yml'),path.join(output,'latest.unsigned.yml'));console.log('Internal build: both the Windows publisher and original update signatures are required for distribution.');}
+  if(updateSigned){
+    await require('./update-release.cjs').signManifest(output,fs.readFileSync(path.join(__dirname,'update-notes.txt'),'utf8'));
+    fs.unlinkSync(path.join(output,'latest.unsigned.yml'));
+  }
+  else console.log('Internal build: update manifest is unsigned.');
   await writeEvidence({stage,output,version:packageInfo.version,source,inventoryJSON:finalInputs,publisher:certificate,
     updateSigned});
   console.log(JSON.stringify(paths));

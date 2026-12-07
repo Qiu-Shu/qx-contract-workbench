@@ -21,6 +21,10 @@ test('preserved binaries trace to the approved commit and refuse unsigned promot
   assert.equal(await verifyCandidate(directory, commit), digest('exe'));
   await assert.rejects(verifyCandidate(directory, 'b'.repeat(40)), /source commit/);
   await assert.rejects(verifyCandidate(directory, commit, '0'.repeat(40)), /production signatures/);
+  evidence.updateManifestSigned = true;
+  await writeEvidence();
+  await assert.rejects(verifyCandidate(directory, commit), /latest.yml/);
+  evidence.updateManifestSigned = false;
   evidence.source.clean = false;
   await writeEvidence();
   await assert.rejects(verifyCandidate(directory, commit), /source commit/);

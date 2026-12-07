@@ -1,12 +1,12 @@
-# Windows x64 安装与候选构建
+# Windows x64 安装与发行构建
 
-当前源码生成 0.2.25 Windows x64 候选。安装器支持空目录新装，以及沿原目录升级已锁定的 0.2.14～0.2.20、0.2.22、0.2.23 D11 和 0.2.24。构建时在 QX_RELEASE_CACHE 提供 0.2.20、0.2.22、0.2.23 和 0.2.24 的原安装器，文件名与摘要见 bootstrap.lock.json。0.2.22 的日用法库补丁和 0.2.24 的日用检索修复通过已登记的程序文件摘要识别。各安装路径的实测范围和安装器 SHA-256 见[本版安装包核验](../../README.md#安装包核验)。
+本版构建目标为 Windows x64 0.2.25。安装器支持空目录新装，以及沿原目录升级已锁定的 0.2.14～0.2.20、0.2.22、0.2.23 D11 和 0.2.24。构建时在 QX_RELEASE_CACHE 提供 0.2.20、0.2.22、0.2.23 和 0.2.24 的原安装器，文件名与摘要见 bootstrap.lock.json。0.2.22 的日用法库补丁和 0.2.24 的日用检索修复通过已登记的程序文件摘要识别。[核验手动下载的安装器](../../README.md#安装包核验)
 
-0.2.19 已发布，完成本机升级与公开下载核验，沿用原更新签名身份。[下载页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.19) · [发布记录](../docs/2026-11-15-0.2.19发布.md)。
+0.2.25 更新沿用 0.2.19 的 Ed25519 签名身份。[0.2.25 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.25) · [0.2.19 发布记录](../docs/2026-11-15-0.2.19发布.md)
 
 Windows 10/11 x64，当前 Windows 用户安装；自带 Node、Python、文档与浏览器工具运行环境。首次运行填写自己的模型配置。资料与加密设置位于 `%APPDATA%/QunxingHarness`，程序目录可自选；业务代码从运行配置取得根目录。
 
-安装流程：新用户选择空文件夹；已有固定的官方 0.2.14、0.2.15、0.2.16 、已验收的 0.2.17 候选版或官方 0.2.18沿原目录升级，只替换变化的程序文件；更早版本按 0.2.6 → 0.2.7 → 0.2.9 → 0.2.10 → 0.2.14 → 0.2.19 顺序继续升级，0.2.5 及以前先手动安装 0.2.6。若程序文件曾被手工修改，严格基线核验会拒绝覆盖。当前安装器不是任意旧版本的全量修复器。
+新用户选择空文件夹。已有用户从上方列出的版本沿原目录升级，安装器根据旧程序的文件摘要选择增量计划。如果旧版文件不匹配已登记的基线，安装会停止并保留现有文件。更早版本请按[历史升级顺序](UPDATES.md)先升至 0.2.14。
 
 旧版增量下载失败时，可手动下载本版安装器并沿原目录安装一次，无需卸载。新下载器支持有限重试与完整包接续；完整包校验和资料隔离继续有效。
 
@@ -34,9 +34,9 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 ## 签名与发布
 
-内部候选允许无签名构建。正式分发构建设置 `QX_RELEASE_CHANNEL=production`、`QX_WINDOWS_CERT_SHA1`（当前 Windows 证书存储区签名证书指纹）和 `QX_UPDATE_SIGNING_KEY`，并提供 Windows SDK 的 `signtool.exe`（可用 `QX_SIGNTOOL_PATH` 指定）。制作包和差分前签署桌面 EXE，安装器由 electron-builder 签署。签名后用 Windows 验证证书状态及指纹，然后生成更新元数据。如签名构建中断，先用 `stage.cjs <stage> --refresh` 还原干净候选，再指定新输出目录。
+正式构建使用干净的源码提交，设置 `QX_RELEASE_CHANNEL=production`，并将 `QX_UPDATE_SIGNING_KEY` 指向与 `desktop/update-config.json` 公钥匹配的原 Ed25519 私钥。发布者保管私钥，客户端只需内置公钥即可验证更新清单。内部构建可生成 `latest.unsigned.yml` 供隔离测试。
 
-正式发布者设置 `QX_UPDATE_SIGNING_KEY` 为原更新私钥的位置，再构建或运行 `node packaging/update-release.cjs sign <output> packaging/update-notes.txt`。私钥必须匹配 `desktop/update-config.json` 公钥，不能提交或上传。缺任一签名条件时只生成 `latest.unsigned.yml`。事后签发会重新验证同一安装器的 Authenticode 签名、大小和 SHA-512。这里的 Ed25519 更新签名不是 Windows Authenticode 证书。
+0.2.25 沿用 0.2.19 的签名方式。更新清单绑定安装器的大小和 SHA-512，下载后由客户端复核。本版安装器未加 Windows Authenticode 发布者签名，Windows 可能显示「未知发布者」。如后续使用 Windows 证书，可设置 `QX_WINDOWS_CERT_SHA1` 并提供 Windows SDK 的 `signtool.exe`，在生成差分和更新清单前完成应用与安装器签名。
 
 正式附件为安装器、`.blockmap`、已签名 `latest.yml` 与 `SHA256SUMS.txt`；Git 标签必须指向对应源码。发布前核对附件摘要、公钥验证和发布标签。
 

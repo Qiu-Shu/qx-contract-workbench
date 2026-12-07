@@ -23,7 +23,7 @@ async function signManifest(directory,notes){
   info.releaseNotes=notes;
   const payload=releasePayload(info);
   const installer=path.join(directory,info.files[0].url);
-  verifyPublisher(installer,thumbprint);
+  if(thumbprint)verifyPublisher(installer,thumbprint);
   const config=JSON.parse(fs.readFileSync(configPath,'utf8')),key=fs.readFileSync(keyPath,'utf8');
   if(createPublicKey(key).export({type:'spki',format:'pem'})!==config.publicKey)throw Error('Signing key does not match bundled public key');
   info.qxSignature=sign(null,payload,key).toString('base64');
