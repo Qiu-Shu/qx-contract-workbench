@@ -1,8 +1,8 @@
 # Windows x64 安装与发行构建
 
-本版构建目标为 Windows x64 0.2.26。安装器支持空目录新装，以及沿原目录升级已锁定的 0.2.14～0.2.20、0.2.22、0.2.23 D11、0.2.24 和 0.2.25。构建时在 QX_RELEASE_CACHE 提供 0.2.20、0.2.22、0.2.23、0.2.24 和 0.2.25 的原安装器，文件名与摘要见 bootstrap.lock.json。0.2.22 的日用法库补丁、0.2.24 的日用检索修复及 0.2.25 日用修复通过程序文件摘要识别。[核验手动下载的安装器](../../README.md#安装包核验)
+本版构建目标为 Windows x64 0.2.27。安装器支持空目录新装，以及沿原目录升级已锁定的 0.2.14～0.2.20、0.2.22、0.2.23 D11、0.2.24、0.2.25 和 0.2.26。构建时在 QX_RELEASE_CACHE 提供 0.2.20、0.2.22、0.2.23、0.2.24、0.2.25 和 0.2.26 的原安装器，文件名与摘要见 bootstrap.lock.json。0.2.22 的日用法库补丁、0.2.24 的日用检索修复及 0.2.25 日用修复通过程序文件摘要识别。[核验手动下载的安装器](../../README.md#安装包核验)
 
-0.2.26 更新沿用 0.2.19 的 Ed25519 签名身份。[0.2.26 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.26) · [0.2.19 发布记录](../docs/2026-11-15-0.2.19发布.md)
+0.2.27 更新沿用 0.2.19 的 Ed25519 签名身份。[0.2.27 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.27) · [0.2.19 发布记录](../docs/2026-11-15-0.2.19发布.md)
 
 Windows 10/11 x64，当前 Windows 用户安装；自带 Node、Python、文档与浏览器工具运行环境。首次运行填写自己的模型配置。资料与加密设置位于 `%APPDATA%/QunxingHarness`，程序目录可自选；业务代码从运行配置取得根目录。
 
@@ -36,7 +36,7 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 正式构建使用干净的源码提交，设置 `QX_RELEASE_CHANNEL=production`，并将 `QX_UPDATE_SIGNING_KEY` 指向与 `desktop/update-config.json` 公钥匹配的原 Ed25519 私钥。发布者保管私钥，客户端只需内置公钥即可验证更新清单。内部构建可生成 `latest.unsigned.yml` 供隔离测试。
 
-0.2.26 沿用 0.2.19 的签名方式。更新清单绑定安装器的大小和 SHA-512，下载后由客户端复核。本版安装器未加 Windows Authenticode 发布者签名，Windows 可能显示「未知发布者」。如后续使用 Windows 证书，可设置 `QX_WINDOWS_CERT_SHA1` 并提供 Windows SDK 的 `signtool.exe`，在生成差分和更新清单前完成应用与安装器签名。
+0.2.27 沿用 0.2.19 的签名方式。更新清单绑定安装器的大小和 SHA-512，下载后由客户端复核。本版安装器未加 Windows Authenticode 发布者签名，Windows 可能显示「未知发布者」。如后续使用 Windows 证书，可设置 `QX_WINDOWS_CERT_SHA1` 并提供 Windows SDK 的 `signtool.exe`，在生成差分和更新清单前完成应用与安装器签名。
 
 正式附件为安装器、`.blockmap`、已签名 `latest.yml` 与 `SHA256SUMS.txt`；Git 标签必须指向对应源码。发布前核对附件摘要、公钥验证和发布标签。
 

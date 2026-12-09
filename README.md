@@ -2,7 +2,11 @@
 
 庭序是面向律师的 Windows 桌面工作台。在案件对话中添加合同或卷宗，可以审查条款、回看引文对应的原件、整理材料，也可以起草 Word 文书并保留修改前的版本。
 
-本版为 **庭序 律师 AI 0.2.26**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.26-Setup.exe`。[0.2.26 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.26) · [桌面使用说明](harness/README.md)
+本版为 **庭序 律师 AI 0.2.27**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.27-Setup.exe`。[0.2.27 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.27) · [桌面使用说明](harness/README.md)
+
+## 0.2.27 更新
+
+Windows 意外关机后，重新打开庭序即可自动恢复后台，无需手动清理文件。如果 Windows 已把原进程号和端口分给其他程序，庭序会重新连接自己的后台。
 
 ## 0.2.26 更新
 
@@ -21,15 +25,15 @@
 
 ### 安装包核验
 
-0.2.26 的 Windows x64 安装器大小为 657,431,475 字节，SHA-256 为 `a6be9e8b992bdd10f33d5fcc9ba0c80e103ecfaf78ad7a960c68a0eaf4a29f57`。[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.26/Qunxing-Workbench-0.2.26-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.26/SHA256SUMS.txt)
+0.2.27 的 Windows x64 安装器可使用随附的 SHA-256 校验清单核对。[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.27/Qunxing-Workbench-0.2.27-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.27/SHA256SUMS.txt)
 
 从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
 ```powershell
-Get-FileHash .\Qunxing-Workbench-0.2.26-Setup.exe -Algorithm SHA256
+Get-FileHash .\Qunxing-Workbench-0.2.27-Setup.exe -Algorithm SHA256
 ```
 
-工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.26 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
+工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.27 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
 
 ## 源码与文档
 

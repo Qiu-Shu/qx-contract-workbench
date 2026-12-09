@@ -3,6 +3,78 @@ const {claimPipes}=require('./directory-lease.cjs');
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net');
 const {createHash}=require('node:crypto');
 const execFile=require('node:util').promisify(require('node:child_process').execFile);
+const jobIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// Use the kernel's recorded startup event. Its time and record number stay fixed
+// across suspend, launcher restarts and changes to the system clock.
+async function readWindowsBoot(){
+  if(process.platform!=='win32')return null;
+  const command=`
+    $ErrorActionPreference='Stop'
+    $event=Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-General';Id=12} -MaxEvents 1
+    $start=([xml]$event.ToXml()).Event.EventData.Data | Where-Object Name -eq 'StartTime'
+    $started=[datetimeoffset]::Parse($start.InnerText).ToUnixTimeMilliseconds()
+    $boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()
+    $machine=(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' -Name MachineGuid).MachineGuid
+    [pscustomobject]@{machine=$machine;record=$event.RecordId;started=$started;systemStart=([datetimeoffset]$boot).ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress`;
+  try{
+    const {stdout}=await execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:10000});
+    const {machine,record,started,systemStart}=JSON.parse(stdout);
+    // A delayed event log must not label a new process with the previous boot.
+    if(!jobIdPattern.test(machine)||!Number.isSafeInteger(record)||record<=0||!Number.isSafeInteger(started)||
+       started<=0||!Number.isSafeInteger(systemStart)||Math.abs(systemStart-started)>2000)return null;
+    return {machine:createHash('sha256').update(machine.toLowerCase()).digest('hex'),record,started};
+  }catch{return null;}
+}
+
+function earlierWindowsBoot(prior,current){
+  return Boolean(current&&prior?.machine===current.machine&&Number.isSafeInteger(prior.record)&&prior.record>0&&
+    prior.record!==current.record&&Number.isSafeInteger(prior.started)&&prior.started>0&&prior.started!==current.started&&
+    (prior.record<current.record||prior.started<current.started));
+}
+
+// A reboot can explain a stale probe or allow its replacement under the workspace
+// lease. It cannot supply a clean backup/profile-switch receipt.
+function previousBootJob(data,boot,expectedPid){
+  if(!boot)return false;
+  const local=path.join(data,'.local'),file=path.join(local,'host-job.json');
+  try{
+    const stat=fs.lstatSync(file);
+    if(!stat.isFile()||stat.nlink!==1||stat.size>4096)return false;
+    const job=JSON.parse(fs.readFileSync(file,'utf8'));
+    if(!jobIdPattern.test(job?.id)||!(job.wrapperPid===null||(Number.isSafeInteger(job.wrapperPid)&&job.wrapperPid>0))||
+       (expectedPid!==undefined&&job.wrapperPid!==expectedPid))return false;
+    if(Object.hasOwn(job,'boot'))return job.schema===2&&earlierWindowsBoot(job.boot,boot);
+    // Legacy records lack a boot identity. NTFS change time also detects a recent
+    // copy that preserved the original creation and last-write times.
+    const times=[stat.birthtimeMs,stat.mtimeMs,stat.ctimeMs];
+    if(Object.keys(job).length!==2||!times.every(t=>Number.isFinite(t)&&t>0&&t<boot.started))return false;
+    // A PID can be reused after a reboot. If power failed between the two
+    // descriptor writes the PID is null, so check all possible Python wrappers.
+    const filter=job.wrapperPid?'ProcessId='+job.wrapperPid:"Name='python.exe'";
+    const command=`$ErrorActionPreference='Stop'
+      $query=[System.Diagnostics.Eventing.Reader.EventLogQuery]::new('System','LogName',
+        "*[System[Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=1 and EventRecordID > ${boot.record}]]")
+      $reader=[System.Diagnostics.Eventing.Reader.EventLogReader]::new($query)
+      $oldest=[long]${boot.started}
+      try {
+        while($change=$reader.ReadEvent()){
+          try {
+            $fields=([xml]$change.ToXml()).Event.EventData.Data
+            foreach($name in 'OldTime','NewTime'){
+              $value=($fields | Where-Object Name -eq $name).InnerText
+              $oldest=[Math]::Min($oldest,[datetimeoffset]::Parse($value).ToUnixTimeMilliseconds())
+            }
+          } finally {$change.Dispose()}
+        }
+      } finally {$reader.Dispose()}
+      $p=Get-CimInstance Win32_Process -Filter "${filter}"
+      $matches=@($p | Where-Object { $_.Name -eq 'python.exe' -and (!$_.CommandLine -or $_.CommandLine -like '*host-job-${job.id}.json*') })
+      if($matches.Count -eq 0){$oldest}`;
+    return require('node:child_process').execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],
+      {encoding:'utf8',windowsHide:true,timeout:10000,stdio:['ignore','pipe','pipe']}).trim()===String(boot.started);
+  }catch{return false;}
+}
 function assertRestoreReviewed(data){
   for(const name of ['backup-manifest.json','.qx-restore-review']){
     try{fs.lstatSync(path.join(data,name));}
@@ -37,7 +109,7 @@ async function hostProcessAlive(record){
     if(!info.ExecutablePath||!info.CommandLine)return true;
     const args=Array.from(info.CommandLine.matchAll(/"([^"]*)"|(\S+)/g),match=>match[1]??match[2]);
     if(path.basename(info.ExecutablePath).toLowerCase()==='python.exe')
-      return args[1]==='-u' && args[2]?.replaceAll('\\\\','/').endsWith('/bridge/host_job.py');
+      return args[1]==='-u' && args[2]?.replaceAll('\\','/').endsWith('/bridge/host_job.py');
     return path.basename(info.ExecutablePath).toLowerCase()==='node.exe'&&
       args[1]?.replaceAll('\\','/').toLowerCase().endsWith('/@deepseek-ai/dsh/lib/bin.js')&&
       JSON.stringify(args.slice(2))===JSON.stringify(['web','--no-open','--host','127.0.0.1','--port',String(port)]);
@@ -55,32 +127,76 @@ function hostPipes(data){
   const legacy='\\\\.\\pipe\\qx-host-'+createHash('sha256').update(data.toLowerCase()).digest('hex').slice(0,24);
   return [...new Set([hostPipe(data),legacy])];
 }
-function claimLauncher(data){return claimPipes(hostPipes(data));}
-function pipeOwned(pipe){
+function claimLauncher(data){return claimPipes(hostPipes(data),require('node:crypto').randomUUID());}
+async function launcherOwnsPipe(data){
+  for(const pipe of hostPipes(data))if((await pipeGeneration(pipe)).alive)return true;
+  return false;
+}
+function pipeGeneration(pipe){
   return new Promise(resolve=>{
-    const socket=net.createConnection(pipe);
-    const done=value=>{socket.destroy();resolve(value)};
-    socket.once('connect',()=>done(true));
-    socket.once('error',error=>done(!['ENOENT','ECONNREFUSED'].includes(error.code)));
-    socket.setTimeout(1200,()=>done(true));
+    const socket=net.createConnection(pipe);let reply='';
+    const done=value=>{socket.destroy();resolve(value);};
+    socket.setEncoding('utf8');
+    socket.on('data',chunk=>{reply+=chunk;if(reply.length>36)done({alive:true});});
+    socket.once('end',()=>done({alive:true,generation:reply}));
+    socket.once('error',error=>done({alive:!['ENOENT','ECONNREFUSED'].includes(error.code)}));
+    socket.setTimeout(1200,()=>done({alive:true}));
   });
 }
-async function launcherOwnsPipe(data){
-  for(const pipe of hostPipes(data))if(await pipeOwned(pipe))return true;
-  return false;
+async function legacyWindowsOwner(pipe,record){
+  if(process.platform!=='win32'||!Number.isSafeInteger(record?.launcherPid)||record.launcherPid<=0)return false;
+  try{
+    const port=Number(controlEndpoint(record).port);
+    if(!port)return false;
+    // Earlier releases closed the pipe without a reply. The kernel can identify
+    // both the pipe server and the process listening on the old control port.
+    const command=`
+      $ErrorActionPreference='Stop'
+      Add-Type -TypeDefinition 'using System; using System.IO.Pipes; using System.Runtime.InteropServices;
+      public class QxPipeOwner {
+        [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
+        public static uint Get(string name) {
+          using (var p = new NamedPipeClientStream(".",name,PipeDirection.In)) {
+            p.Connect(800); uint pid; return GetNamedPipeServerProcessId(p.SafePipeHandle,out pid) ? pid : 0;
+          }
+        }
+      }'
+      if([QxPipeOwner]::Get('${pipe.split('\\').pop()}') -ne ${record.launcherPid}){return}
+      $tcp=Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort ${port}
+      if($tcp.OwningProcess -contains ${record.launcherPid}){'owned'}`;
+    const {stdout}=await execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:5000});
+    return stdout.trim()==='owned';
+  }catch{return false;}
+}
+async function launcherOwnership(data,record){
+  let alive=false;
+  for(const pipe of hostPipes(data)){
+    const peer=await pipeGeneration(pipe);alive ||= peer.alive;
+    if(!record||!peer.alive)continue;
+    if(Object.hasOwn(record,'launcherGeneration')){
+      if(jobIdPattern.test(record.launcherGeneration)&&peer.generation===record.launcherGeneration)
+        return {alive:true,owned:true};
+    }else if(peer.generation===''&&await legacyWindowsOwner(pipe,record))return {alive:true,owned:true};
+  }
+  return {alive,owned:false};
 }
 function controlEndpoint(runtime){
   const url=new URL(runtime.controlUrl);
   if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.pathname!=='/stop'||url.username||url.password||url.search||url.hash||typeof runtime.controlToken!=='string'||!runtime.controlToken)throw Error('Invalid control endpoint');
   return url;
 }
-async function readControl(data){
-  const runtime=readHostRecord(data);
+async function inspectLauncher(data,runtime){
+  const owner=await launcherOwnership(data,runtime);
+  const control=owner.owned?await inspectControl(data,runtime):null;
+  return {...owner,control};
+}
+async function readControl(data){return (await inspectLauncher(data,readHostRecord(data))).control;}
+async function inspectControl(data,runtime){
   try{
     const state=readHostState(data);
     if(state?.phase==='stopped'&&state.launcherPid===runtime.launcherPid&&state.hostPid===null&&runtime.hostPid===null)return null;
     const url=controlEndpoint(runtime);
-    if(!processAlive(runtime.launcherPid)||!await launcherOwnsPipe(data))return null;
+    if(!processAlive(runtime.launcherPid))return null;
     if(runtime.controlProtocol===1){
       url.pathname='/status';
       const response=await fetch(url,{headers:{Authorization:`Bearer ${runtime.controlToken}`},signal:AbortSignal.timeout(1200),redirect:'error'});
@@ -91,19 +207,21 @@ async function readControl(data){
     return runtime;
   }catch{return null}
 }
-async function restartRuntime(runtime){
+async function restartRuntime(runtime,data){
+  if(!(await launcherOwnership(data,runtime)).owned)throw Error('Background control unavailable');
   const url=controlEndpoint(runtime);url.pathname='/restart';
   const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${runtime.controlToken}`},signal:AbortSignal.timeout(5000),redirect:'error'});
   await response.body?.cancel();if(!response.ok)throw Error('Background restart failed');
 }
 async function stopRuntime(runtime,data){
+  if(!(await launcherOwnership(data,runtime)).owned)throw Error('Background control unavailable');
   const url=controlEndpoint(runtime);
   const response=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${runtime.controlToken}`},signal:AbortSignal.timeout(5000),redirect:'error'});
   await response.body?.cancel();if(!response.ok)throw Error('Background stop failed');
   const deadline=Date.now()+45000;
   while(Date.now()<deadline){
     // The OS lock is released on process exit, and cannot be confused with a reused PID.
-    if(data?!await launcherOwnsPipe(data):!processAlive(runtime.launcherPid))return;
+    if(!await launcherOwnsPipe(data))return;
     await new Promise(resolve=>setTimeout(resolve,200));
   }
   throw Error('Background stop timed out');
@@ -134,4 +252,4 @@ async function stopInstalledHost(data,{confirmedTree=false}={}){
     (state?.phase!=='stopped'||state.shutdownConfirmed!==true||(runtime && state.launcherPid!==runtime.launcherPid)))
     throw Error('后台子进程尚未确认全部停止，未切换工作区。');
 }
-module.exports={confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,readControl,restartRuntime,stopRuntime,stopInstalledHost};
+module.exports={readWindowsBoot,earlierWindowsBoot,previousBootJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,inspectLauncher,readControl,restartRuntime,stopRuntime,stopInstalledHost};

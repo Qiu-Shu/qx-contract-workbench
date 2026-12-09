@@ -7,7 +7,7 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {createSupervisor,createEventLog,observeHarnessOutput}=require('./host-recovery.cjs');
 const {createCaseMemoryRuntime}=require('./case-memory-runtime.cjs');
-const {confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,launcherOwnsPipe,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
+const {readWindowsBoot,earlierWindowsBoot,previousBootJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,claimLauncher,inspectLauncher,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
 const {migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
 const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledPublicLawInstruction,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
 
@@ -97,9 +97,8 @@ async function initializePreparedRestore(payload,data){
     return ready;
   }finally{await lease.close();}
 }
-async function readRuntime(data){
+async function probeRuntime(runtime){
   try{
-    const runtime=JSON.parse(fs.readFileSync(path.join(data,'.local/runtime.json'),'utf8'));
     const url=new URL(runtime.url);
     if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!Number.isInteger(runtime.hostPid))return null;
     process.kill(runtime.hostPid,0);
@@ -117,11 +116,24 @@ async function readRuntime(data){
     await response.body?.cancel();return ready?runtime:null;
   }catch{return null}
 }
-async function inspectHost(data){
-  const runtime=await readRuntime(data),record=readHostRecord(data),control=await readControl(data);
-  return {runtime,control,state:readHostState(data),hostAlive:runtime||control?processAlive(record?.hostPid):await hostProcessAlive(record),launcherAlive:await launcherOwnsPipe(data)};
+async function readRuntime(data){
+  const control=await readControl(data);
+  return control?probeRuntime(control):null;
 }
-function writeJson(file,value){const temporary=file+'.tmp';fs.writeFileSync(temporary,JSON.stringify(value));fs.renameSync(temporary,file);}
+let desktopBoot;
+async function inspectHost(data){
+  const record=readHostRecord(data),state=readHostState(data),owner=await inspectLauncher(data,record);
+  const {alive:launcherAlive,control}=owner;
+  if(!owner.owned&&process.platform==='win32'&&processAlive(record?.hostPid)){
+    const boot=desktopBoot??await readWindowsBoot();
+    if(boot)desktopBoot=boot;
+    if(record.boot?earlierWindowsBoot(record.boot,boot):previousBootJob(data,boot,record.hostPid))
+      return {runtime:null,control:null,state,hostAlive:false,launcherAlive};
+  }
+  const runtime=control?await probeRuntime(control):null;
+  return {runtime,control,state,hostAlive:runtime||control?processAlive(record?.hostPid):await hostProcessAlive(record),launcherAlive};
+}
+function writeJson(file,value,options){const temporary=file+'.tmp';fs.writeFileSync(temporary,JSON.stringify(value),options);fs.renameSync(temporary,file);}
 const freePort=(preferred=0)=>new Promise((resolve,reject)=>{
   const requested=Number.isInteger(preferred)&&preferred>0&&preferred<=65535?preferred:0;
   const server=net.createServer();
@@ -130,7 +142,12 @@ const freePort=(preferred=0)=>new Promise((resolve,reject)=>{
   });
   server.listen(requested,'127.0.0.1',()=>{const port=server.address().port;server.close(()=>resolve(port))});
 });
-async function runHost({payload,data,store,app,platform=null}){
+async function runHost(options){
+  const lease=await claimLauncher(options.data);
+  try{return await runOwnedHost(options,lease.generation);}
+  catch(error){await lease.close();throw error;}
+}
+async function runOwnedHost({payload,data,store,app,platform=null},launcherGeneration){
   const events=createEventLog(data,'host'),initializingAt=Date.now();
   events('initialization_start');
   const initialized=initialize(payload,data);
@@ -175,6 +192,7 @@ async function runHost({payload,data,store,app,platform=null}){
     child.stdin.end();
   };
   const result=await store.withSecret(async secret=>{
+    let boot=await readWindowsBoot(),bootQuery=null,waitingForBoot=false;
     let memoryRuntime;
     try{memoryRuntime=await createCaseMemoryRuntime({data,payload,secret});}catch{events('case_memory_unavailable');}
     supervisor=createSupervisor({log:events,kill,onStopped:()=>{void (async()=>{
@@ -186,9 +204,17 @@ async function runHost({payload,data,store,app,platform=null}){
       control.close();app.exit(confirmed?0:1);
     })();},
       onState:state=>{
+        // Early in a Windows logon, the System log or WMI may not yet be ready.
+        // Recheck during the supervisor's existing retry delay.
+        if(state.phase==='recovering'&&waitingForBoot&&!bootQuery){
+          bootQuery=readWindowsBoot().then(value=>{
+            boot=value;
+            if(boot&&waitingForBoot&&supervisor.state().phase==='failed')supervisor.retry();
+          }).finally(()=>{bootQuery=null;});
+        }
         if(state.phase!=='running')readyUrl=null;
         writeJson(path.join(local,'host-state.json'),{...state,shutdownReceiptRequired:true,launcherPid:process.pid,time:new Date().toISOString()});
-        writeJson(runtimePath,{url:readyUrl,hostPid:state.hostPid,launcherPid:process.pid,port,controlUrl,controlToken,controlProtocol:1});
+        writeJson(runtimePath,{url:readyUrl,hostPid:state.hostPid,launcherPid:process.pid,launcherGeneration,port,controlUrl,controlToken,controlProtocol:1,...(boot?{boot}:{})});
       },start:onReady=>{
       const serviceStartedAt=Date.now();
       const runtime=runtimePaths(payload);
@@ -196,10 +222,13 @@ async function runHost({payload,data,store,app,platform=null}){
       const profileArgs=require('./personal-platform-runtime.cjs').platformArgs(payload,data,platform?.model);
       const args=[path.join(payload,'node_modules/@deepseek-ai/dsh/lib/bin.js'),...profileArgs,'--no-open','--host','127.0.0.1','--port',String(port)];
       const descriptor=path.join(local,'host-job.json');
-      const id=randomUUID();
+      const id=randomUUID(),job=boot?{schema:2,id,boot}:{id};
       if(windows){
-        if(!confirmedJob(data,true))throw Error('Previous runtime shutdown is unconfirmed');
-        writeJson(descriptor,{id,wrapperPid:null});
+        const clean=confirmedJob(data,true);
+        waitingForBoot=!clean&&!boot;
+        if(!clean&&!previousBootJob(data,boot))throw Error('Previous runtime shutdown is unconfirmed');
+        writeJson(descriptor,{...job,wrapperPid:null},{flush:true});
+        if(!clean)events('previous_boot_job_recovered');
         args.unshift('-u',path.join(payload,'bridge/host_job.py'),path.join(local,'host-job-'+id+'.json'),runtime.node);
       }
       const child=spawn(windows?runtime.python:runtime.node,args,{
@@ -211,7 +240,7 @@ async function runHost({payload,data,store,app,platform=null}){
           BB_BROWSER_NODE:runtimePaths(payload).node,BB_BROWSER_CLI:path.join(payload,'browser/node_modules/bb-browser/dist/cli.js'),
         }});
       if(windows){
-        if(child.pid)writeJson(descriptor,{id,wrapperPid:child.pid});
+        if(child.pid)writeJson(descriptor,{...job,wrapperPid:child.pid},{flush:true});
         child.stdin.on('error',()=>{}); // The job may have exited just before the stop request.
       }
       if(!windows)child.once('close',()=>{if(child.pid)void stopUnixGroup(child);});

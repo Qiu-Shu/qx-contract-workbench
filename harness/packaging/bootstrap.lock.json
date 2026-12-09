@@ -79,6 +79,12 @@
         "id": "workbench",
         "file": "deployed-workbench-0.2.25.json"
       }
+    },
+    {
+      "version": "0.2.26",
+      "url": "https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.26/Qunxing-Workbench-0.2.26-Setup.exe",
+      "sha256": "a6be9e8b992bdd10f33d5fcc9ba0c80e103ecfaf78ad7a960c68a0eaf4a29f57",
+      "treeSha256": "41407a1b66c84932b6c62e15957692fe2e37ec3b9e72a313c3877f4bd8e2ad3b"
     }
   ]
 }

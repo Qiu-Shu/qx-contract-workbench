@@ -20,6 +20,11 @@ if (process.argv[2] === 'fixture-launcher') {
   // Replace only the optional model-backed memory service. Exercise the actual
   // installed launcher, supervisor, control endpoint, named pipe and taskkill.
   const {QX_INSTALL_DATA: data, STOP_MODE: mode} = process.env;
+  if(mode==='delayed-boot'){
+    const stop=require('./installed-stop.cjs'),read=stop.readWindowsBoot;
+    let first=true;
+    stop.readWindowsBoot=async()=>{if(first){first=false;return null;}return read();};
+  }
   require('./case-memory-runtime.cjs').createCaseMemoryRuntime = async () => ({
     env: {},
     async stop() {
@@ -53,7 +58,7 @@ if (process.argv[2] === 'fixture-launcher') {
     assert.equal(fs.existsSync(missingReceipt),false);
   });
 
-  async function fixture(t, mode) {
+  async function fixture(t, mode, prepare) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tingxu-host-stop-'));
     const payload = path.join(root, 'payload'), data = path.join(root, 'original');
     const profile = path.join(data, '.local/dsh-home/profiles/web');
@@ -99,6 +104,7 @@ if (process.argv[2] === 'fixture-launcher') {
       },25);
       console.log('dsh web: http://127.0.0.1:'+process.argv.at(-1)+'/?token=synthetic');
     `);
+    if(prepare)await prepare(data);
     const launcher=fork(__filename,['fixture-launcher'],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc'],
       env:{...process.env,QX_INSTALL_DATA:data,QX_PAYLOAD_ROOT:payload,DEEPSEEK_API_KEY:'synthetic',STOP_MODE:mode}});
     t.after(async () => {
@@ -123,6 +129,63 @@ if (process.argv[2] === 'fixture-launcher') {
       ()=>stopInstalledHost(data,{confirmedTree:true}),async()=>{});
     return {data,worker,backend,switchToB,signal:name=>write(path.join(data,name),'')};
   }
+
+  test('legacy job recovery refuses a recorded clock rollback, a matching live wrapper, or missing evidence',t=>{
+    const {previousBootJob}=require('./installed-stop.cjs');
+    const data=fs.mkdtempSync(path.join(os.tmpdir(),'tingxu-legacy-job-'));
+    t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+    fs.mkdirSync(path.join(data,'.local'));
+    fs.writeFileSync(path.join(data,'.local/host-job.json'),JSON.stringify({id:require('node:crypto').randomUUID(),wrapperPid:null}));
+    const boot={record:52,started:Date.now()+60000};
+    const query=t.mock.method(require('node:child_process'),'execFileSync',()=>String(boot.started));
+    assert.equal(previousBootJob(data,boot),true);
+    query.mock.mockImplementation(()=>String(boot.started-3600000));
+    assert.equal(previousBootJob(data,boot),false);
+    query.mock.mockImplementation(()=>'');
+    assert.equal(previousBootJob(data,boot),false);
+    query.mock.mockImplementation(()=>{throw Error('System log unavailable');});
+    assert.equal(previousBootJob(data,boot),false);
+    assert.equal(previousBootJob(data,null),false);
+  });
+
+  test('Windows reboot replaces an unfinished job and ignores a reused live PID and HTTP port',
+    {skip:process.platform!=='win32',timeout:30000},async t=>{
+      const {readWindowsBoot,previousBootJob,confirmedJob,claimLauncher}=require('./installed-stop.cjs');
+      const {inspectHost}=require('./installed-runtime.cjs');
+      const boot=await readWindowsBoot();
+      assert.ok(boot);assert.deepEqual(await readWindowsBoot(),boot);
+      const old={...boot,started:boot.started-86400000,record:boot.record-1};
+      const id=require('node:crypto').randomUUID();
+      const f=await fixture(t,'delayed-boot',async data=>{
+        const local=path.join(data,'.local'),file=path.join(local,'host-job.json');
+        const save=(stamp,pid=process.pid)=>fs.writeFileSync(file,JSON.stringify({schema:2,id,boot:stamp,wrapperPid:pid}));
+        save(boot);assert.equal(previousBootJob(data,boot),false);
+        save({...old,machine:'0'.repeat(64)});assert.equal(previousBootJob(data,boot),false);
+        save({...old,record:boot.record});assert.equal(previousBootJob(data,boot),false);
+        save(old);assert.equal(previousBootJob(data,boot),true);assert.equal(previousBootJob(data,null),false);
+        assert.equal(previousBootJob(data,boot,process.pid+1),false);
+        assert.equal(confirmedJob(data),false);
+        await assert.rejects(stopInstalledHost(data,{confirmedTree:true}),/未切换/);
+        let hits=0;
+        const server=require('node:http').createServer((_q,res)=>{hits++;res.writeHead(200,{'content-type':'text/html'}).end('unrelated app');});
+        await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+        try{
+          fs.writeFileSync(path.join(local,'runtime.json'),JSON.stringify({hostPid:process.pid,url:'http://127.0.0.1:'+server.address().port+'/'}));
+          assert.equal((await inspectHost(data)).runtime,null);assert.equal(hits,0);
+          const lease=await claimLauncher(data);
+          try{assert.equal((await inspectHost(data)).launcherAlive,true);}
+          finally{await lease.close();}
+        }finally{await new Promise(resolve=>server.close(resolve));}
+        // A cut between announcing the job and recording its wrapper PID.
+        save(old,null);
+      });
+      const job=JSON.parse(fs.readFileSync(path.join(f.data,'.local/host-job.json')));
+      assert.notEqual(job.id,id);assert.deepEqual(job.boot,boot);
+      assert.ok(readHostState(f.data).attempt>0,'the next automatic attempt must reread boot evidence');
+      f.signal('finish-cleanup');
+      await f.switchToB();
+      assert.equal(processAlive(f.worker),false);assert.equal(processAlive(f.backend),false);
+    });
 
   for (const mode of ['confirmed','failed','incomplete','crashed-child','crashed-wrapper','missing-state']) {
     test('Windows profile switch after native runtime shutdown: '+mode,

@@ -96,7 +96,7 @@ async function ensureHost(manual=false){
     if(host.control&&host.state?.phase==='failed'){
       if(!manual)throw Error('后台连续启动失败，请点击重试恢复。');
       if(retried)break;
-      await restartRuntime(host.control);retried=true;
+      await restartRuntime(host.control,data);retried=true;
     }else if(!host.control&&!host.launcherAlive){
       if(host.hostAlive)throw Error('后台仍在运行但暂时无法连接，请稍后重试，避免打断正在处理的任务。');
       if(failed)break;
