@@ -10,6 +10,7 @@ from uuid import uuid4,UUID
 from zipfile import ZipFile,ZIP_DEFLATED
 
 from word_render import document_from_text
+from case_export_evidence import citation_text
 from . import domain as d
 from .reviews import package_validation,validate_review
 from .store import encoded,safe
@@ -26,14 +27,14 @@ def render_files(store,full,mode):
     values={ref.kind:store.load(ref)['value'] for ref in full if ref.kind in ('project','brief','script','shooting_plan')}
     script=values['script']; plan=values['shooting_plan']; brief=values['brief']
     label='草稿 · 未经最终审阅' if mode=='draft' else '已审阅拍摄稿'
-    speech='\n\n'.join(segment['text'] for segment in script['segments'])
-    text=f'{label}\n\n## 标题候选\n'+'\n'.join(script['titles'])+'\n\n## 口播稿\n'+speech+'\n\n## 发布说明\n'+script['caption']+'\n\n## 封面文字\n'+script['cover_text']
-    word=BytesIO(); document_from_text(values['project']['title'],text).save(word)
+    speech=citation_text('\n\n'.join(segment['text'] for segment in script['segments']))
+    text=citation_text(f'{label}\n\n## 标题候选\n'+'\n'.join(script['titles'])+'\n\n## 口播稿\n'+speech+'\n\n## 发布说明\n'+script['caption']+'\n\n## 封面文字\n'+script['cover_text'])
+    word=BytesIO(); document_from_text(citation_text(values['project']['title']),text).save(word)
     csvout=StringIO(newline=''); writer=csv.writer(csvout)
     columns=['序号','对应台词','景别','机位','建议秒数','动作','运镜','光线','收音','设备','简单替代']
     writer.writerow(columns); segments={s['id']:s['text'] for s in script['segments']}
     for i,shot in enumerate(plan['shots'],1):
-        writer.writerow([csv_cell(v) for v in [i,' / '.join(segments[k] for k in shot['script_segment_ids']),shot['shot_size'],
+        writer.writerow([csv_cell(citation_text(v) if isinstance(v,str) else v) for v in [i,' / '.join(segments[k] for k in shot['script_segment_ids']),shot['shot_size'],
             shot['camera_position'],shot['estimated_duration_ms']/1000,shot['subject_action'],shot['movement_intent'],
             shot['lighting_note'],shot['audio_note'],'、'.join(shot['equipment_required']),shot['simple_alternative']]])
     sources=[]
@@ -44,11 +45,11 @@ def render_files(store,full,mode):
             'fetched_at':source['fetched_at'],'content_origin':source['content_origin'],'content_scope':source['content_scope'],
             'verification':source['verification'],'law_name':claim['law_name'],'law_status':claim['law_status'],
             'applicability':claim['applicability'],'effective_at':claim['effective_at']})
-    return {'brief.md':(label+'\n\n受众：'+brief['audience']+'\n角度：'+brief['angle']+'\n待核：'+'；'.join(brief['pending'])).encode(),
+    return {'brief.md':citation_text(label+'\n\n受众：'+brief['audience']+'\n角度：'+brief['angle']+'\n待核：'+'；'.join(brief['pending'])).encode(),
         'script.docx':word.getvalue(),'script.md':text.encode(),
         'teleprompter.txt':(label+'\n\n'+speech).encode(),
         'shot_list.csv':csvout.getvalue().encode('utf-8-sig'),
-        'shooting_checklist.md':(label+'\n\n'+'\n'.join('- '+item for item in plan['shooting_checklist'])+'\n\n时长为估计；拍摄前试读并试听收音。').encode(),
+        'shooting_checklist.md':citation_text(label+'\n\n'+'\n'.join('- '+item for item in plan['shooting_checklist'])+'\n\n时长为估计；拍摄前试读并试听收音。').encode(),
         'sources.json':encoded(sources).encode()}
 
 

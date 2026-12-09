@@ -264,7 +264,8 @@ def add_source_excerpts(builder, ledger):
     for number, row in enumerate(ledger, 1):
         if row['status'] != 'material':
             continue
-        locator = row['location'] or f"片段 {row['chunk'] + 1}"
+        from material_scan import location_label
+        locator = location_label(row) or f"片段 {row['chunk'] + 1}"
         builder.caption(f"引文 {number}　{row['path']} · 版本 {row['version']} · {locator}")
         paragraph = builder.doc.paragraphs[-1]
         start, end = OxmlElement('w:bookmarkStart'), OxmlElement('w:bookmarkEnd')

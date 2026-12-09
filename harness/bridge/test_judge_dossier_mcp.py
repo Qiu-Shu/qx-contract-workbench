@@ -109,6 +109,7 @@ def test_hearing_sources_require_case_read_and_exact_live_version(tmp_path):
             assert [el.get('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}anchor')
                     for el in doc.element.xpath('.//w:hyperlink')] == ['QxDossierRef1']
             assert len(doc.element.xpath('.//w:bookmarkStart[@w:name="QxDossierRef1"]')) == 1
+            assert all(ledger[0]['location'] not in p.text for p in doc.paragraphs)
             assert doc.tables[0].cell(5, 1).text.startswith('当事人口述')
             assert any(p.text == judgment['quote'] for p in doc.paragraphs)
             assert any(read['sha256'] in p.text for p in doc.paragraphs)

@@ -16441,6 +16441,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "向右滚动附件",
 			"attachment.dropTitle": "文件或图片拖动到此处即可添加",
 			"attachment.dropDesc": "图片限制：最多 {count} 张，每张 {size}",
+			"attachment.dropNoFixedLimit": "图片张数和单张大小不设固定上限",
+			"attachment.dropTotalSize": "每条消息的图片合计不超过 {size}",
 			"attachment.dropBlocked": "当前无法添加文件或图片",
 			"attachment.directoryDesktopOnly": "只有桌面端支持添加文件夹，浏览器里请添加单个文件",
 			"attachment.pathUnavailable": "无法获取文件夹路径，请重新拖入",
@@ -16820,6 +16822,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "Scroll attachments right",
 			"attachment.dropTitle": "Drag files or images here to add them",
 			"attachment.dropDesc": "Image limit: up to {count} images, {size} each",
+			"attachment.dropNoFixedLimit": "No fixed limit on image count or individual image size",
+			"attachment.dropTotalSize": "Up to {size} of images per message",
 			"attachment.dropBlocked": "Files and images cannot be added right now",
 			"attachment.directoryDesktopOnly": "Folders can only be added in the desktop app; add individual files in the browser",
 			"attachment.pathUnavailable": "Could not obtain the folder path; drag it in again",
@@ -17199,6 +17203,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "添付ファイルを右にスクロール",
 			"attachment.dropTitle": "ファイルや画像をここにドラッグして追加",
 			"attachment.dropDesc": "画像の上限: 最大{count}枚、各{size}",
+			"attachment.dropNoFixedLimit": "画像の枚数と1枚あたりのサイズに固定の上限はありません",
+			"attachment.dropTotalSize": "1メッセージの画像は合計{size}まで",
 			"attachment.dropBlocked": "現在ファイルや画像を追加できません",
 			"attachment.directoryDesktopOnly": "フォルダはデスクトップアプリでのみ追加できます。ブラウザでは個別のファイルを追加してください",
 			"attachment.pathUnavailable": "フォルダのパスを取得できませんでした。もう一度ドラッグしてください",
@@ -17578,6 +17584,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "Desplazar archivos adjuntos hacia la derecha",
 			"attachment.dropTitle": "Arrastre archivos o imágenes aquí para agregarlos",
 			"attachment.dropDesc": "Límite de imágenes: hasta imágenes {count}, {size} cada una",
+			"attachment.dropNoFixedLimit": "Sin límite fijo de imágenes ni de tamaño por imagen",
+			"attachment.dropTotalSize": "Hasta {size} de imágenes por mensaje",
 			"attachment.dropBlocked": "No se pueden agregar archivos e imágenes en este momento",
 			"attachment.directoryDesktopOnly": "Las carpetas sólo se pueden agregar en la aplicación de escritorio; agregar archivos individuales en el navegador",
 			"attachment.pathUnavailable": "No se pudo obtener la ruta de la carpeta; arrástralo de nuevo",
@@ -17957,6 +17965,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "Faire défiler les pièces jointes vers la droite",
 			"attachment.dropTitle": "Faites glisser des fichiers ou des images ici pour les ajouter",
 			"attachment.dropDesc": "Limite d'images\xA0: jusqu'à des images {count}, {size} chacune",
+			"attachment.dropNoFixedLimit": "Aucune limite fixe de nombre ou de taille par image",
+			"attachment.dropTotalSize": "Jusqu’à {size} d’images par message",
 			"attachment.dropBlocked": "Les fichiers et les images ne peuvent pas être ajoutés pour le moment",
 			"attachment.directoryDesktopOnly": "Les dossiers ne peuvent être ajoutés que dans l'application de bureau\xA0; ajouter des fichiers individuels dans le navigateur",
 			"attachment.pathUnavailable": "Impossible d'obtenir le chemin du dossier\xA0; fais-le glisser à nouveau",
@@ -18336,6 +18346,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "Anhänge nach rechts scrollen",
 			"attachment.dropTitle": "Ziehen Sie Dateien oder Bilder hierher, um sie hinzuzufügen",
 			"attachment.dropDesc": "Bildbeschränkung: bis zu {count} Bilder, jeweils {size}",
+			"attachment.dropNoFixedLimit": "Keine feste Höchstzahl oder feste Größenbegrenzung pro Bild",
+			"attachment.dropTotalSize": "Insgesamt bis zu {size} an Bildern pro Nachricht",
 			"attachment.dropBlocked": "Dateien und Bilder können derzeit nicht hinzugefügt werden",
 			"attachment.directoryDesktopOnly": "Ordner können nur in der Desktop-App hinzugefügt werden; einzelne Dateien im Browser hinzufügen",
 			"attachment.pathUnavailable": "Der Ordnerpfad konnte nicht abgerufen werden; Ziehen Sie es erneut hinein",
@@ -18715,6 +18727,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "Прокрутить вложения вправо",
 			"attachment.dropTitle": "Перетащите файлы или изображения сюда, чтобы добавить их.",
 			"attachment.dropDesc": "Ограничение изображений: до изображений {count}, по {size} каждое.",
+			"attachment.dropNoFixedLimit": "Нет фиксированного ограничения на число или размер отдельных изображений",
+			"attachment.dropTotalSize": "До {size} изображений в одном сообщении",
 			"attachment.dropBlocked": "Файлы и изображения не могут быть добавлены прямо сейчас.",
 			"attachment.directoryDesktopOnly": "Папки можно добавлять только в настольном приложении; добавлять отдельные файлы в браузере",
 			"attachment.pathUnavailable": "Не удалось получить путь к папке; перетащите это снова",
@@ -19094,6 +19108,8 @@ window.__ModuleLoader__.load({
 			"attachment.scrollRight": "Rolar os anexos para a direita",
 			"attachment.dropTitle": "Arraste arquivos ou imagens aqui para adicioná-los",
 			"attachment.dropDesc": "Limite de imagens: até {count} imagens, {size} cada",
+			"attachment.dropNoFixedLimit": "Sem limite fixo de quantidade ou de tamanho por imagem",
+			"attachment.dropTotalSize": "Até {size} de imagens por mensagem",
 			"attachment.dropBlocked": "Arquivos e imagens não podem ser adicionados no momento",
 			"attachment.directoryDesktopOnly": "As pastas só podem ser adicionadas no aplicativo de desktop; adicione arquivos individuais no navegador",
 			"attachment.pathUnavailable": "Não foi possível obter o caminho da pasta; arraste-o novamente",
@@ -21325,13 +21341,29 @@ window.__ModuleLoader__.load({
 		//#region lib/types/client/image-labels.js
 		/** Attachment error and limit copy owned by the conversation input flow. */
 		/**
-		* Byte count as user-facing megabytes (`10MB`, `2.5MB`).
+		* Show exact byte limits using the largest readable unit.
 		* @param bytes - the byte count.
-		* @returns the rounded megabyte text.
+		* @returns a human-readable size.
 		*/
 		function imageSizeText(bytes) {
-			const mb = bytes / (1024 * 1024);
-			return `${Number.isInteger(mb) ? String(mb) : mb.toFixed(1)}MB`;
+			for (const [unit, suffix] of [[1024 ** 4, "TB"], [1024 ** 3, "GB"], [1024 ** 2, "MB"], [1024, "KB"]]) {
+				if (bytes >= unit && bytes % (unit / 4) === 0) return `${bytes / unit}${suffix}`;
+			}
+			return `${bytes}B`;
+		}
+		function imageDropLimits(t, limits) {
+			if (limits === void 0) return void 0;
+			// The portable and development configurations use these exact sentinels for no product quota.
+			const noByteLimit = Math.floor(Number.MAX_SAFE_INTEGER / 2);
+			const count = limits.maxImagesPerMessage;
+			const size = limits.maxImageBytes;
+			let description;
+			if (count !== Number.MAX_SAFE_INTEGER && size !== noByteLimit) description = t("attachment.dropDesc", { count, size: imageSizeText(size) });
+			else if (count !== Number.MAX_SAFE_INTEGER) description = t("image.tooMany", { count });
+			else if (size !== noByteLimit) description = t("image.fileTooLarge", { size: imageSizeText(size) });
+			else description = t("attachment.dropNoFixedLimit");
+			if (limits.maxMessageImageBytes !== noByteLimit) description += " · " + t("attachment.dropTotalSize", { size: imageSizeText(limits.maxMessageImageBytes) });
+			return { description };
 		}
 		/**
 		* Product copy for a host attachment rejection (the `details.reason` of
@@ -21979,10 +22011,7 @@ window.__ModuleLoader__.load({
 									retryFileUpload?.(id);
 								},
 								uploadFailureText: (reason) => attachmentErrorText(t, reason, imageLimits),
-								dropLimits: imageLimits === void 0 ? void 0 : {
-									count: imageLimits.maxImagesPerMessage,
-									size: imageSizeText(imageLimits.maxImageBytes)
-								}
+								dropLimits: imageDropLimits(t, imageLimits)
 							}),
 							(0, react_jsx_runtime.jsx)(DraftEditor, {
 								classNames: InputBar_module_css_default,

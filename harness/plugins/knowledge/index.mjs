@@ -2,7 +2,7 @@ import {answerEvents,answerOwner,answerReferences,checkContextAccess,consultedTo
 import {lawAuditNotes,savedLawAudit} from '../../desktop/integration/knowledge-budget.mjs';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir,realpath,lstat,rename,rm} from 'node:fs/promises';
+import {mkdir,realpath,lstat,rename,rm,rmdir} from 'node:fs/promises';
 import {createWriteStream,createReadStream} from 'node:fs';
 import {resolve,join,extname,basename,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -90,10 +90,11 @@ export function apply(ctx,config={}){
   }
   const idFrom=url=>{const id=url.searchParams.get('id');if(!identifier.test(id||''))throw new Error('资料编号无效。');return id;};
   const integer=(url,key,fallback)=>{const n=Number(url.searchParams.get(key)??fallback);if(!Number.isSafeInteger(n)||n<0)throw new Error('分页参数无效。');return n;};
-  route('documents',['GET'],async (request,run)=>{
+  const uploadScope=(session,scope)=>encodeURIComponent(JSON.stringify([session,scope.project,scope.revision]));
+  route('documents',['GET'],async (request,run,scope,session)=>{
     const url=new URL(request.url),data=await run('list',{offset:integer(url,'offset',0),limit:50,archived:url.searchParams.get('archived')==='1'});
     data.documents=data.documents.map(d=>({...d,busy:jobs.has(d.id),state:d.state==='indexing'&&!jobs.has(d.id)?'interrupted':d.state}));
-    return json(data);
+    return json({...data,uploadScope:uploadScope(session,scope)});
   });
   route('search',['GET'],async (request,run)=>{
     const u=new URL(request.url);return json(await run('search',{query:u.searchParams.get('q')||'',category:u.searchParams.get('category')||'',offset:integer(u,'offset',0)}));
@@ -187,6 +188,7 @@ export function apply(ctx,config={}){
       .map(e=>({seq:e.seq,refs:answerReferences(e.data.message.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'))})).reverse();
     for(const note of notes){
       const refs=answerReferences(note.content);
+      const labels={};
       if(!refs.size)throw Error('已保存笔记中的引用缺少可核对的原句。');
       for(const [reference,quotes] of refs){
         const sources=answers.filter(a=>quotes.length&&quotes.every(q=>a.refs.get(reference)?.includes(q)));
@@ -196,12 +198,20 @@ export function apply(ctx,config={}){
           const events=await answerEvents(ctx.sessionQuery,session,source.seq,signal,surface);
           try{await authorizeAnswer(events,session,source.seq,binding);}
           catch(e){if(e.status===403)continue;throw e;}
-          await checkEvidence(events,session,source.seq,reference,(action,data)=>run(action,data,binding.project,signal),true);
+          const read=await checkEvidence(events,session,source.seq,reference,(action,data)=>run(action,data,binding.project,signal),true);
+          const law=read.native_ref;
+          if(reference.startsWith('LAW:')&&law?.title)
+            labels[reference]='《'+law.title.replace(/^《(.+)》$/,'$1')+'》'+(law.article||'');
+          else if(reference.startsWith('KB:')&&Number.isSafeInteger(read.ordinal)){
+            const title=args.audience!=='client'&&read.title||'资料引用';
+            labels[reference]=title+' · 片段 '+(read.ordinal+1);
+          }
           verified=true;break;
         }
         if(!verified)throw Error('已保存回答的案件归属无法核对。');
       }
       proof.notes[note.id]=note.content_sha256;
+      if(Object.keys(labels).length)(proof.labels??={})[note.id]=labels;
     }
     const after=await ctx.serial('qx/knowledge/resolve-session',session);
     if(after?.project!==binding.project||after.revision!==binding.revision)throw Error('核验导出时案件归属已变化。');
@@ -323,6 +333,8 @@ export function apply(ctx,config={}){
     }finally{if(file)await rm(file,{force:true}).catch(()=>{});transferring=false;}
   },'streaming');
   route('upload',['POST'],async (request,run,scope,session)=>{
+    const expected=request.headers.get('x-qx-upload-scope');
+    if(expected!==null&&expected!==uploadScope(session,scope))return json({error:'工作归属已变化，请在当前工作重新选择资料。'},409);
     const filename=decodeURIComponent(request.headers.get('x-qx-filename')||'');
     if(!filename||filename.length>180||basename(filename)!==filename||/[<>:"/\\|?*\x00-\x1f]/.test(filename)||/[. ]$/.test(filename)||/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(filename))throw new Error('文件名无效，请重命名后上传。');
     if(!formats.has(extname(filename).toLowerCase()))throw new Error('请上传文档、表格、PDF 或图片。');
@@ -338,13 +350,14 @@ export function apply(ctx,config={}){
     }
     const temporary=join(parent,'.upload-part'),target=join(parent,filename);
     try{
-      await pipeline(Readable.fromWeb(request.body),createWriteStream(temporary,{flags:'wx'}));
+      await pipeline(Readable.fromWeb(request.body),createWriteStream(temporary,{flags:'wx'}),{signal:request.signal});
+      request.signal.throwIfAborted();
       await rename(temporary,target);
       const document=await run('register',{document_id:id,title:filename,category});
       let linkWarning;
       if(session)try{await ctx.serial('qx/knowledge/document',{session,scope,document:id,title:filename.slice(0,120)});}catch{linkWarning='资料已保存；工作归属正在变化，可在管理中关联，无需重复上传。';}
       startIndex(id,scope.project);return json({...document,state:'indexing',...linkWarning?{linkWarning}:{}},201);
-    }catch(error){await rm(temporary,{force:true}).catch(()=>{});throw error;}
+    }catch(error){await rm(temporary,{force:true}).catch(()=>{});await rmdir(parent).catch(()=>{});throw error;}
   },'streaming');
   ctx.effect(()=>()=>{disposed=true;for(const child of children)stop(child);for(const id of downloads.keys())void discardDownload(id);},'qx knowledge worker cleanup');
 }

@@ -2,7 +2,8 @@
 // Capture file intake before React/Lexical see bytes; replay only the safe File.
 (()=>{
   if(window.qxPrivacy)return;
-  const states=new Map(),replayed=new WeakSet(),controllers=new Set(),controls=new Set(),batches=new Map();
+  const states=new Map(),replayed=new WeakSet(),controls=new Set(),batches=new Map();
+  const libraryKey=Symbol('knowledge');
   let disposed=false,scheduled=false,reviewLoading;
   function reviewer(){
     if(window.qxPrivacyReview)return Promise.resolve(window.qxPrivacyReview);
@@ -14,8 +15,18 @@
   }
   const current=()=>document.documentElement.dataset.qxSessionId||'new-session';
   const stateFor=key=>{if(!states.has(key))states.set(key,{enabled:false,mode:'standard',terms:'',busy:0,message:'',error:false,context:crypto.randomUUID()});return states.get(key);};
-  const keyFor=element=>element.closest?.('.qx-kb')?'knowledge':current();
-  const scopeFor=element=>element.closest?.('.qx-kb')||element.closest?.('[data-composer-card]');
+  const keyFor=element=>element.closest('.qx-kb')?libraryKey:current();
+  function intakeScope(target,type){
+    if(target.closest('.qx-review'))return null;
+    const library=target.closest('.qx-kb'),dialog=target.closest('dialog,[role=dialog]');
+    if(dialog&&dialog!==library)return null;
+    // The chat host takes OS drops document-wide. Its picker and clipboard belong to the composer.
+    return library||target.closest('[data-composer-card]')||
+      (type==='drop'&&!document.querySelector('dialog:modal')?document.querySelector('[data-composer-card]'):null);
+  }
+  const pickerFor=scope=>scope.matches('.qx-kb')
+    ?scope.querySelector('[data-qx-library-upload]')||scope.querySelector('.qx-kb-toolbar input[type=file][multiple]')
+    :scope.querySelector('input[type=file][multiple]');
   const css=document.createElement('style');css.dataset.qxPrivacy='';css.textContent=`
     .qx-privacy{padding:var(--qx-ui-space-2) 14px 0;font:inherit;font-size:12px;line-height:1.5;color:var(--qx-ui-muted);display:flex;flex-wrap:wrap;align-items:center;gap:var(--qx-ui-space-2) var(--qx-ui-space-3)}
     .qx-kb .qx-privacy{padding:0;width:100%;order:3}.qx-privacy label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;min-height:28px}
@@ -67,12 +78,18 @@
   }
   const observer=new MutationObserver(records=>{
     const switched=records.some(record=>record.attributeName==='data-qx-session-id'&&record.oldValue!==document.documentElement.getAttribute('data-qx-session-id'));
-    for(const [controller,batch]of batches)if(!batch.scope.isConnected||(batch.key!=='knowledge'&&switched))controller.abort();
+    for(const [controller,isCurrent]of batches)if(switched||!isCurrent())controller.abort();
     if(!scheduled){scheduled=true;requestAnimationFrame(mount);}
   });
-  observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['data-qx-session-id','disabled']});mount();
+  observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['data-qx-session-id','data-qx-library-scope','open','disabled']});mount();
+  const cancelForBinding=()=>{for(const controller of batches.keys())controller.abort();};
+  window.addEventListener('qx-knowledge-binding-changed',cancelForBinding);
   function filesFrom(event){
     if(event.type==='change')return event.target instanceof HTMLInputElement&&event.target.type==='file'?Array.from(event.target.files||[]):[];
+    if(event.type==='paste'){
+      const files=Array.from(event.clipboardData?.items||[]).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter(Boolean);
+      if(files.length)return files;
+    }
     return Array.from((event.type==='paste'?event.clipboardData:event.dataTransfer)?.files||[]);
   }
   async function convert(file,settings,signal){
@@ -86,50 +103,60 @@
     if(typeof preview.safe_text!=='string'||typeof preview.original_text!=='string'||!preview.review_token||!preview.document_id||!Array.isArray(preview.replacements)||preview.privacy_mode!==settings.mode)throw Error('脱敏响应不完整，原件未发送。请重新添加。');
     return {preview,label:file.name,count:preview.replacement_count||0};
   }
+  function consumeIntake(event){
+    event.preventDefault();event.stopImmediatePropagation();
+    // The host's drop listener may be later in this same window capture phase.
+    if(event.type==='drop')window.dispatchEvent(new Event('qx-attachment-drag-reset'));
+  }
   function intake(event){
     if(replayed.has(event)||disposed)return;
     const target=event.target instanceof Element?event.target:null;if(!target)return;
-    // Harness accepts OS drops across the whole document, including outside the composer.
-    const scope=scopeFor(target)||(['drop','paste','change'].includes(event.type)&&!target.closest('dialog,[role=dialog]')?document.querySelector('[data-composer-card]'):null);if(!scope)return;
+    const scope=intakeScope(target,event.type);if(!scope)return;
+    const picker=pickerFor(scope);
+    // Backup restore and other file controls are separate workflows.
+    if(event.type==='change'&&target!==picker)return;
+    if(event.type==='paste'&&target.closest('.qx-privacy'))return;
     const key=keyFor(scope),state=stateFor(key);
-    if(scope.matches('[data-composer-card]')&&scope.querySelector('input[type=file]')?.disabled)return;
+    if(!state.enabled)return;
     if(state.enabled&&event.type==='drop'&&event.dataTransfer?.types.includes('application/x-dsh-file')){
-      event.preventDefault();event.stopImmediatePropagation();state.error=true;state.message='此拖拽引用已有附件。要先脱敏，请从本机重新选择或拖入原文件。';repaint();return;
+      consumeIntake(event);state.error=true;state.message='此拖拽引用已有附件。要先脱敏，请从本机重新选择或拖入原文件。';repaint();return;
     }
     const files=filesFrom(event);if(!files.length)return;
-    // ZIP backup restore is a distinct local workflow, never a model upload.
-    if(scope.matches('.qx-kb')&&event.type==='change'&&!target.multiple&&target.accept?.toLowerCase()==='.zip'&&files.every(file=>file.name.toLowerCase().endsWith('.zip')))return;
-    if(!state.enabled)return;
-    event.preventDefault();event.stopImmediatePropagation();
+    consumeIntake(event);
     if(event.type==='change')target.value='';
-    const controller=new AbortController();controllers.add(controller);
-    batches.set(controller,{key,scope});
-    const settings={context:key==='knowledge'?crypto.randomUUID():state.context,terms:state.terms,mode:state.mode,
-      session:['knowledge','new-session'].includes(key)?null:key};state.busy++;state.error=false;state.message='';repaint();
+    if(!picker||picker.disabled){state.error=true;state.message='当前上传入口不可用，原件未发送。请稍后重新添加。';repaint();return;}
+    const controller=new AbortController(),session=current(),libraryScope=picker.dataset.qxLibraryScope;
+    const library=key===libraryKey;
+    if(library&&libraryScope===''){state.error=true;state.message='资料库正在读取工作归属，原件未发送。请稍后重新添加。';repaint();return;}
+    const replayTarget=library?picker:event.type==='drop'&&!scope.contains(target)?scope:target;
+    const isCurrent=()=>!disposed&&!controller.signal.aborted&&current()===session&&scope.isConnected&&scope.contains(picker)&&
+      replayTarget.isConnected&&(!scope.matches('dialog')||scope.open)&&picker.dataset.qxLibraryScope===libraryScope;
+    batches.set(controller,isCurrent);
+    const settings={context:library?crypto.randomUUID():state.context,terms:state.terms,mode:state.mode,
+      session:library||session==='new-session'?null:session};state.busy++;state.error=false;state.message='';repaint();
     void(async()=>{
       try{
         const converted=[];for(const file of files)converted.push(await convert(file,settings,controller.signal));
-        if(disposed||!target.isConnected||keyFor(scope)!==key)throw Error('页面或会话已切换，附件未发送。请在当前会话重新添加。');
+        if(!isCurrent())throw Error('页面或会话已切换，附件未发送。请在当前会话重新添加。');
         const ui=await reviewer();
         for(let i=0;i<converted.length;i++){
           const result=converted[i];result.file=await ui.open(result.preview,{signal:controller.signal,
-            isCurrent:()=>!disposed&&target.isConnected&&keyFor(scope)===key,label:result.label,position:`${i+1} / ${converted.length}`});
+            isCurrent,reviewHost:scope.closest('dialog:modal'),label:result.label,
+            position:`第 ${i+1} / ${files.length} 个文件 · 原文件 ${files[i].size.toLocaleString('zh-CN')} 字节`});
         }
-        if(disposed||controller.signal.aborted||!target.isConnected||keyFor(scope)!==key)throw Error('页面或会话已切换，附件未发送。');
+        if(!isCurrent())throw Error('页面或会话已切换，附件未发送。');
+        if(picker.disabled)throw Error('当前上传入口不可用，附件未发送。请稍后重新添加。');
         const transfer=new DataTransfer();for(const result of converted)transfer.items.add(result.file);
-        let replay,replayTarget=target;
-        if(scope.matches('.qx-kb')&&event.type!=='change'){
-          replayTarget=Array.from(scope.querySelectorAll('input[type=file]')).find(input=>!input.accept.toLowerCase().includes('.zip'));
-          if(!replayTarget)throw Error('知识库上传入口已关闭，请重新添加。');
-          replayTarget.files=transfer.files;replay=new Event('change',{bubbles:true});
-        }
-        else if(event.type==='change'){target.files=transfer.files;replay=new Event('change',{bubbles:true});}
+        let replay;
+        if(library||event.type==='change'){picker.files=transfer.files;replay=new Event('change',{bubbles:true});}
         else if(event.type==='paste')replay=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer});
         else replay=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer});
+        // The library records native picker ownership before the OS dialog opens.
+        if(library&&event.type!=='change')replay.qxLibraryUploadScope=libraryScope;
         replayed.add(replay);replayTarget.dispatchEvent(replay);
-        state.message=`已确认 ${converted.length} 份脱敏文字副本。原件留在本机，上传状态请查看附件。`;
+        state.error=false;state.message=`已确认 ${converted.length} 份脱敏文字副本。原件留在本机，上传状态请查看${library?'资料库':'附件'}。`;
       }catch(error){state.error=true;state.message=controller.signal.aborted?'会话已切换或本批已取消，附件未发送。请重新添加。':error instanceof TypeError?'本机连接中断，原件未发送。恢复连接后重新添加文件。':error.message||'本机脱敏失败，原件未发送。请重新添加文件。';}
-      finally{controllers.delete(controller);batches.delete(controller);state.busy--;repaint();}
+      finally{batches.delete(controller);state.busy--;repaint();}
     })();
   }
   function holdSend(event){
@@ -140,5 +167,5 @@
   }
   for(const type of ['change','paste','drop'])window.addEventListener(type,intake,true);
   for(const type of ['keydown','click'])window.addEventListener(type,holdSend,true);
-  window.qxPrivacy={dispose(){disposed=true;observer.disconnect();for(const c of controllers)c.abort();window.qxPrivacyReview?.dispose();for(const type of ['change','paste','drop'])window.removeEventListener(type,intake,true);for(const type of ['keydown','click'])window.removeEventListener(type,holdSend,true);for(const n of controls)n.remove();css.remove();delete window.qxPrivacy;}};
+  window.qxPrivacy={dispose(){disposed=true;observer.disconnect();window.removeEventListener('qx-knowledge-binding-changed',cancelForBinding);cancelForBinding();window.qxPrivacyReview?.dispose();for(const type of ['change','paste','drop'])window.removeEventListener(type,intake,true);for(const type of ['keydown','click'])window.removeEventListener(type,holdSend,true);for(const n of controls)n.remove();css.remove();delete window.qxPrivacy;}};
 })();

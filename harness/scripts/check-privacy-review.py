@@ -9,6 +9,180 @@ import time
 from playwright.sync_api import sync_playwright, expect
 from check_privacy_end_to_end import HOST, HTML, ROOT
 
+def check_drop_overlay(browser, origin):
+    attachment = (ROOT/'node_modules/@deepseek-ai/dsh-client-ui-attachment/lib/client.js').read_text(encoding='utf8')
+    start = attachment.index('function droppedDirectories(')
+    host = attachment[start:attachment.index('//#endregion', start)] + '''
+    window.addedByHost=[];
+    installDocumentDropEvents(true, files=>addedByHost.push(...files.map(f=>f.name)),
+        {current:0}, active=>window.dropActive=active, ()=>undefined);'''
+    def drag(target, kind):
+        return target.evaluate("""(el,kind)=>{
+          const transfer=new DataTransfer();
+          transfer.items.add(new File(['合成附件。'], '拖放测试.txt', {type:'text/plain'}));
+          return el.dispatchEvent(new DragEvent(kind,{dataTransfer:transfer,bubbles:true,cancelable:true}));
+        }""",kind)
+    for host_first in [True, False]:
+        page = browser.new_page()
+        if host_first:
+            page.add_init_script(script=host)
+        try:
+            page.goto(origin)
+            if not host_first:
+                page.add_script_tag(content=host)
+            page.locator('input[type=checkbox]').check()
+            body=page.locator('body')
+            drag(body,'dragenter')
+            assert page.evaluate('dropActive'), 'Host must see the OS drag before it is consumed'
+            drag(body,'drop')
+            dialog=page.get_by_role('dialog',name='脱敏复核',exact=True)
+            expect(dialog).to_be_visible(timeout=15000)
+            assert page.evaluate('!dropActive'), 'Intercepted original drop left the global overlay active'
+            drag(body,'dragenter')
+            drag(dialog,'dragenter')
+            drag(dialog,'dragover')
+            assert page.evaluate('!dropActive'), 'Global overlay covered a panel that rejects file drops'
+            drag(dialog,'drop')
+            assert page.evaluate('!dropActive'), 'Review panel consumed the drop but left the overlay active'
+            drag(body,'dragenter')
+            assert page.evaluate('dropActive')
+            dialog.get_by_role('button',name='取消本批',exact=True).click()
+            expect(dialog).not_to_be_visible()
+            assert page.evaluate('!dropActive && !addedByHost.length && !received.length')
+            drag(body,'dragenter')
+            page.locator('[data-composer-card]').evaluate("""el=>{
+                const transfer=new DataTransfer();transfer.setData('application/x-dsh-file','fixture');
+                el.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}));
+            }""")
+            assert page.evaluate('!dropActive && !addedByHost.length')
+            expect(page.locator('.qx-privacy [role=status]')).to_contain_text('从本机重新选择')
+            page.locator('input[type=checkbox]').uncheck()
+            # A file dropped in another window of the workbench must never become a chat attachment.
+            body.evaluate("""el=>{
+                const dialog=document.createElement('dialog');dialog.id='other-upload-surface';
+                el.append(dialog);dialog.showModal();
+            }""")
+            other=page.locator('#other-upload-surface')
+            drag(other,'dragenter')
+            assert page.evaluate('!dropActive'), 'The chat overlay appeared over a different dialog'
+            drag(other,'dragover')
+            assert not drag(other,'drop'), 'The browser was allowed to navigate to the dropped file'
+            assert page.evaluate('!addedByHost.length'), 'A dialog drop was added to the background chat'
+            other.evaluate('el=>{el.close();el.remove()}')
+            # Another file surface can consume the drop during bubbling without using the privacy plugin.
+            body.evaluate("el=>el.addEventListener('drop', e=>e.stopPropagation(), {once:true})")
+            drag(body,'dragenter')
+            drag(body,'drop')
+            assert page.evaluate('!dropActive && !addedByHost.length')
+            drag(body,'dragenter')
+            drag(body,'drop')
+            assert page.evaluate('!dropActive && addedByHost.length === 1')
+        finally:
+            page.close()
+
+def check_intake_ownership(browser, origin):
+    page=browser.new_page()
+    try:
+        page.goto(origin)
+        page.evaluate("""()=>{
+            document.documentElement.dataset.qxSessionId='fixture-one';
+            document.body.insertAdjacentHTML('beforeend',`<input id="other-picker" type="file">
+                <dialog class="qx-kb"><div class="qx-kb-toolbar">
+                <input id="library-picker" data-qx-library-upload data-qx-library-scope="project-one:1" type="file" multiple>
+                </div><input id="backup-picker" type="file" accept=".zip"></dialog>`);
+            window.delivered=[];
+            for(const id of ['library-picker','backup-picker','other-picker'])
+                document.getElementById(id).onchange=async e=>{
+                    e.stopPropagation();
+                    for(const f of e.target.files)delivered.push([id,await f.text(),e.qxLibraryUploadScope]);
+                };
+        }""")
+        source='姓名：李明。仅本机复核。'
+        def file(name):return {'name':name,'mimeType':'text/plain','buffer':source.encode()}
+        library=page.locator('.qx-kb')
+        library.evaluate('el=>el.showModal()')
+        library.get_by_text('上传前脱敏',exact=True).click()
+        picker=library.locator('#library-picker')
+        review=page.locator('.qx-review')
+        def start_files():picker.set_input_files([file('甲.txt'),file('乙.txt')])
+        def expect_review():expect(review).to_be_visible(timeout=15000)
+        def confirm():review.get_by_role('button',name='确认使用此版本',exact=True).click()
+        start_files();expect_review()
+        assert review.evaluate("el=>el.closest('dialog:modal')?.classList.contains('qx-kb')"), 'Knowledge review is inert behind the native modal'
+        expect(review.locator('header small')).to_contain_text('第 1 / 2 个文件')
+        confirm();expect(review.locator('header small')).to_contain_text('第 2 / 2 个文件')
+        review.get_by_role('button',name='取消本批').click()
+        expect(library.locator('.qx-privacy')).to_have_attribute('data-busy','false')
+        assert page.evaluate('!delivered.length && !received.length')
+        def transfer(target,kind,items_only=False):
+            target.evaluate("""(target,[kind,itemsOnly])=>{
+                const file=new File(['姓名：李明。归属测试。'],'归属.txt',{type:'text/plain'});
+                const transfer=new DataTransfer();transfer.items.add(file);
+                const e=kind==='drop'?new DragEvent(kind,{bubbles:true,cancelable:true,dataTransfer:transfer}):
+                    new ClipboardEvent(kind,{bubbles:true,cancelable:true,clipboardData:transfer});
+                if(itemsOnly)Object.defineProperty(e,'clipboardData',{value:{files:[],items:[{kind:'file',getAsFile:()=>file}]}});
+                target.dispatchEvent(e);
+            }""",[kind,items_only])
+        for n,kind in enumerate(['change','drop','paste'],1):
+            if kind=='change':picker.set_input_files(file('资料.txt'))
+            else:transfer(library,kind,kind=='paste')
+            expect_review();confirm()
+            page.wait_for_function('n=>delivered.length===n',arg=n)
+        assert page.evaluate("delivered.every(([id,text])=>id==='library-picker'&&!text.includes('李明')) && !received.length")
+        assert page.evaluate("delivered[0][2]===undefined && delivered.slice(1).every(row=>row[2]==='project-one:1')")
+        picker.evaluate("el=>el.dataset.qxLibraryScope=''")
+        transfer(library,'drop')
+        expect(library.locator('.qx-privacy [role=status]')).to_contain_text('读取工作归属',timeout=3000)
+        expect(review).to_have_count(0)
+        picker.evaluate("el=>el.dataset.qxLibraryScope='project-one:1'")
+        library.locator('#backup-picker').set_input_files(file('备份.zip'))
+        page.wait_for_function("()=>delivered.at(-1)?.[0]==='backup-picker'")
+        picker.set_input_files(file('切换.txt'));expect_review()
+        page.evaluate("document.documentElement.dataset.qxSessionId='fixture-two'")
+        expect(review).to_have_count(0,timeout=3000)
+        picker.set_input_files(file('重绑.txt'));expect_review()
+        page.evaluate("window.dispatchEvent(new Event('qx-knowledge-binding-changed'))")
+        expect(review).to_have_count(0,timeout=3000)
+        picker.set_input_files(file('外部改绑.txt'));expect_review()
+        picker.evaluate("el=>el.dataset.qxLibraryScope='project-two:2'")
+        expect(review).to_have_count(0,timeout=3000)
+        picker.set_input_files(file('关闭.txt'));expect_review()
+        library.evaluate('el=>el.close()')
+        expect(review).to_have_count(0,timeout=3000)
+        assert page.evaluate('delivered.length===4 && !received.length')
+        page.locator('[data-composer-card] input[type=checkbox]').check()
+        page.locator('#chatfiles').set_input_files(file('聊天未决.txt'))
+        expect_review()
+        library.evaluate('el=>el.showModal()')
+        picker.set_input_files(file('资料库另批.txt'))
+        library_review=library.locator('.qx-review')
+        expect(library_review).to_be_visible(timeout=3000)
+        picker.set_input_files(file('资料库待复核.txt'))
+        expect(library.locator('.qx-privacy [role=status]')).to_contain_text('2 批')
+        library.evaluate('el=>el.close()')
+        expect(library.locator('.qx-privacy')).to_have_attribute('data-busy','false',timeout=3000)
+        assert page.evaluate('delivered.length===4 && !received.length')
+        expect(page.locator('body > .qx-review')).to_be_visible()
+        page.locator('body > .qx-review').get_by_role('button',name='取消本批').click()
+        page.locator('#other-picker').set_input_files(file('其他入口.txt'))
+        page.wait_for_function("()=>delivered.at(-1)?.[0]==='other-picker'",timeout=3000)
+        editor=page.locator('[data-composer-card] [contenteditable]')
+        transfer(editor,'paste',True);expect_review();confirm()
+        page.wait_for_function('()=>received.length===1')
+        assert page.evaluate("received[0].event==='paste' && !received[0].text.includes('李明')")
+        page.locator('#chatfiles').evaluate('el=>el.disabled=true')
+        transfer(page.locator('body'),'drop')
+        expect(page.locator('[data-composer-card] [role=status]')).to_contain_text('未发送')
+        assert page.evaluate('received.length===1')
+        return page.evaluate("""()=>({
+            reviewedLibraryFiles:delivered.filter(([id])=>id==='library-picker').length,
+            reviewedChatFiles:received.length,
+            unchangedBackupRestores:delivered.filter(([id])=>id==='backup-picker').length,
+            unchangedOtherSelections:delivered.filter(([id])=>id==='other-picker').length
+        })""")
+    finally:
+        page.close()
+
 OUT=ROOT/'.local/privacy-review-check'/time.strftime('%Y%m%d-%H%M%S')
 OUT.mkdir(parents=True)
 (OUT/'host.mjs').write_text(HOST,encoding='utf8')
@@ -23,6 +197,8 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
         origin=json.loads(ready.get(timeout=20))['origin']
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path='C:/Program Files/Google/Chrome/Application/chrome.exe',headless=True)
+            check_drop_overlay(browser,origin)
+            ownership=check_intake_ownership(browser,origin)
             page=browser.new_page(viewport={'width':1280,'height':950})
             page.on('pageerror',lambda e:errors.append(str(e)))
             page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
@@ -40,6 +216,7 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
             def confirm():panel().get_by_role('button',name='确认使用此版本',exact=True).click()
             def wait(n):page.wait_for_function('(n)=>received.length===n',arg=n)
             add();dialog=panel();assert count()==0
+            expect(dialog.locator('header small')).to_have_text(f'第 1 / 1 个文件 · 原文件 {len(source.encode()):,} 字节 · 虚构合同.txt')
             editor=dialog.get_by_role('textbox',name='最终发送文字',exact=True)
             initial=editor.input_value();assert '李明' not in initial and '13800138000' not in initial
             original=dialog.locator('[data-original]')
@@ -72,8 +249,12 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
             add();panel().get_by_role('button',name='取消本批',exact=True).click()
             expect(page.locator('.qx-privacy')).to_have_attribute('data-busy','false');assert count()==1
             # Each document needs a decision; release a batch only when all accepted.
-            page.locator('#chatfiles').set_input_files([{'name':f'{i}.txt','mimeType':'text/plain','buffer':source.encode()} for i in [1,2]])
-            confirm();panel();assert count()==1;confirm();wait(3)
+            page.locator('#chatfiles').set_input_files([{'name':f'{i}.txt','mimeType':'text/plain','buffer':(source*i).encode()} for i in [1,2]])
+            for i in [1,2]:
+                expect(panel().locator('header small')).to_have_text(f'第 {i} / 2 个文件 · 原文件 {len((source*i).encode()):,} 字节 · {i}.txt')
+                assert count()==1
+                confirm()
+            wait(3)
             # A pending reviewer is invalidated when its source session changes.
             add();panel();page.evaluate("document.documentElement.dataset.qxSessionId='different'")
             expect(page.get_by_role('dialog',name='脱敏复核',exact=True)).not_to_be_visible();assert count()==3
@@ -154,7 +335,7 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
             assert not errors,errors
             assert all('李明' not in item['text'] and '13800138000' not in item['text'] for item in page.evaluate('received'))
             browser.close()
-        (OUT/'report.json').write_text(json.dumps({'passed':True,'uploads':7,'models_called':0,'errors':errors,'checks':['confirmation gate','visible original comparison','editable inline highlights','two-way synchronized scrolling','manual all-match redaction','undo','restore','exact final bytes','cancel','batch','session switch','failed confirm retry','concurrent queue','no HTML execution','1280/420/320 layout','761/390/1280 visible mouse selection and exact masking']},ensure_ascii=False,indent=2),encoding='utf8')
+        (OUT/'report.json').write_text(json.dumps({'passed':True,'uploads':7,'intakeOwnership':ownership,'models_called':0,'errors':errors,'checks':['confirmation gate','visible original comparison','editable inline highlights','two-way synchronized scrolling','manual all-match redaction','undo','restore','exact final bytes','cancel','batch','session switch','failed confirm retry','concurrent queue','no HTML execution','1280/420/320 layout','761/390/1280 visible mouse selection and exact masking','native library modal review','library picker, drop, item-only clipboard and scope-locked replay','unrelated picker, backup, disabled chat and scope change cancellation']},ensure_ascii=False,indent=2),encoding='utf8')
         print(OUT)
     finally:
         host.terminate();host.wait(timeout=20)

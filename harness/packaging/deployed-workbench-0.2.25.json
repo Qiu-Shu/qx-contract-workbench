@@ -1,0 +1,98 @@
+{
+  "resources/workbench/bridge/business_server.py": {
+    "sha256": "58c3b30349c3ae54ee858fc93ecbeba0942d2718b1e18e943ff43f66b8b4e45e",
+    "size": 38346
+  },
+  "resources/workbench/bridge/case_export_evidence.py": {
+    "sha256": "8101d1b7084c5e5bd624a6ad8b1f496c05303490ca296f2901b171ea6dc7203e",
+    "size": 6736
+  },
+  "resources/workbench/bridge/judge_dossier_renderer.py": {
+    "sha256": "80b070dc6da6728c16d24f6aa48a9b6b9996587428a256bbec9e360c0bc75501",
+    "size": 16474
+  },
+  "resources/workbench/bridge/material_scan.py": {
+    "sha256": "188d2bc6d0f8cb59ddda1271162a70bbf1c3608a40cc62f7a0a9d74c837ba77a",
+    "size": 28293
+  },
+  "resources/workbench/bridge/media/exports.py": {
+    "sha256": "68338d752d3bca3aba42775df2ce59b11a4191da7b99c8f66bf95430d4937dd4",
+    "size": 8118
+  },
+  "resources/workbench/bridge/server.py": {
+    "sha256": "d238d45c30568bf5033e7e74cc999c2263c0f95e9c5603efd5c812d78ca566dd",
+    "size": 12696
+  },
+  "resources/workbench/desktop/integration/business-client.js": {
+    "sha256": "32af3a6e971f42f4baf0fd306a848d263a75a821f1825a981a95b27d5641d93e",
+    "size": 41029
+  },
+  "resources/workbench/desktop/integration/citation-layout.cjs": {
+    "sha256": "1681b03113fbd8b17cf578b3098f7d812a8b0c1e1a3f0ceafff3505a95459982",
+    "size": 19016
+  },
+  "resources/workbench/desktop/integration/client.js": {
+    "sha256": "dd3f9cfd2254c58f27460eddd76ef12cbca4d4e1d1b01cfa9b28d6f06d0bbc11",
+    "size": 124174
+  },
+  "resources/workbench/desktop/integration/contract-compare-client.js": {
+    "sha256": "ccd484b1d4ac864a2bb1faea50128eeca11bb35b6ccc0c8e557a7843ed8873a3",
+    "size": 62623
+  },
+  "resources/workbench/desktop/integration/evidence-client.js": {
+    "sha256": "254d6c1b3dea779182ec4619c6d88fb3d6952e610b960dfade1304643172eef2",
+    "size": 63680
+  },
+  "resources/workbench/desktop/integration/evidence-model.js": {
+    "sha256": "d8eec254239a49e2f832b951e0e0486c85788ba461f8f17641ec2c3f395cd88d",
+    "size": 52178
+  },
+  "resources/workbench/desktop/integration/knowledge-client.js": {
+    "sha256": "33bd820e1df21e03823f4ac080f41ec4b7f5b921332d14f77b4e258066d3bdfa",
+    "size": 48595
+  },
+  "resources/workbench/node_modules/@deepseek-ai/dsh-client-ui-attachment/lib/client.js": {
+    "sha256": "3e77b51d5505dc3e68fa322166d6a4b82de5c817cd82bf3e5ea347837658f758",
+    "size": 101140
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/business-client.js": {
+    "sha256": "32af3a6e971f42f4baf0fd306a848d263a75a821f1825a981a95b27d5641d93e",
+    "size": 41029
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/citation-layout.cjs": {
+    "sha256": "1681b03113fbd8b17cf578b3098f7d812a8b0c1e1a3f0ceafff3505a95459982",
+    "size": 19016
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/client.js": {
+    "sha256": "dd3f9cfd2254c58f27460eddd76ef12cbca4d4e1d1b01cfa9b28d6f06d0bbc11",
+    "size": 124174
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/contract-compare-client.js": {
+    "sha256": "ccd484b1d4ac864a2bb1faea50128eeca11bb35b6ccc0c8e557a7843ed8873a3",
+    "size": 62623
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/evidence-client.js": {
+    "sha256": "254d6c1b3dea779182ec4619c6d88fb3d6952e610b960dfade1304643172eef2",
+    "size": 63680
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/evidence-model.js": {
+    "sha256": "d8eec254239a49e2f832b951e0e0486c85788ba461f8f17641ec2c3f395cd88d",
+    "size": 52178
+  },
+  "resources/workbench/node_modules/@qunxing/desktop-session/knowledge-client.js": {
+    "sha256": "33bd820e1df21e03823f4ac080f41ec4b7f5b921332d14f77b4e258066d3bdfa",
+    "size": 48595
+  },
+  "resources/workbench/plugins/knowledge/index.mjs": {
+    "sha256": "dd66eac452bc6fe6e69e3211306a4667dd3ef9252b992b5ca1fbbfba4e9cb2fa",
+    "size": 25979
+  },
+  "resources/workbench/plugins/privacy/client.js": {
+    "sha256": "65dbb9a0fe867c2f1c908ac176c86426186c757df439baae160503c49441c278",
+    "size": 16569
+  },
+  "resources/workbench/plugins/privacy/review.js": {
+    "sha256": "a89a16cb3b562a0df26ec535494e241386382ce652460c521f70a1279a09fa76",
+    "size": 17357
+  }
+}

@@ -21,7 +21,7 @@ def _local_recognize(image,use_cls=True):
 
 def location_label(source):
     """Human-readable source coordinates, without treating layout as evidence."""
-    location=source.get('location','')
+    location=source.get('location') or ''
     match=re.match(r'(?:page|image):(\d+):ocr-row:(\d+):',location)
     if match:
         parsed=source_layout(source)
@@ -38,6 +38,25 @@ def location_label(source):
             info=json.loads(location.split(':layout:',1)[1].rsplit(':chars:',1)[0])
             return f'工作表“{info.get("sheet_name", "") }”第{match[1]}行'
         except (ValueError,IndexError,TypeError):return f'工作表第{match[1]}行'
+    segment=re.fullmatch(r'(text|page):(\d+)(?::native)?:chars:(\d+)-(\d+)',location)
+    if segment:
+        kind,number,start,end=segment.groups()
+        offset=int(number) if kind=='text' else 0
+        prefix='正文' if kind=='text' else f'第 {number} 页，'
+        if int(end)>int(start):
+            return f'{prefix}第 {offset+int(start)+1} 至 {offset+int(end)} 个字符'
+        return prefix.rstrip('，')
+    if location.startswith('word/document.xml:'):
+        position=location.split(':',1)[1].split(':chars:',1)[0].replace('w:','')
+        parts=re.fullmatch(r'(?:/document/)?/?body/((?:(?:tbl|tr|tc)(?:\[\d+\])?/)*p(?:\[\d+\])?)',position)
+        if parts:
+            coordinates=[]
+            for name,number in re.findall(r'(tbl|tr|tc|p)(?:\[(\d+)\])?',parts[1]):
+                n=number or '1'
+                coordinates.append({'tbl':f'表格 {n}，','tr':f'第 {n} 行','tc':f'第 {n} 列，','p':f'第 {n} 段'}[name])
+            return ('Word 正文' if parts[1].startswith('p') else 'Word ')+''.join(coordinates)
+    page=source.get('page')
+    if isinstance(page,int) and page>0:return f'第 {page} 页'
     return ''
 
 

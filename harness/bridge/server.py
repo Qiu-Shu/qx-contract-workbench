@@ -100,10 +100,26 @@ def search_materials(query:str,path:str|None=None,offset:int=0,limit:int=10)->di
 @friendly_errors
 def write_word_draft(filename:str,title:str,content:str)->dict:
     """把拟好的文字生成工作区drafts目录内的真实Word草稿。不会覆盖原文件；filename须为.docx文件名。"""
+    return _write_word_draft(filename,title,content)
+
+
+def _write_word_draft(filename,title,content,bookmarks=None):
     from docx_delivery import _publish
+    from case_export_evidence import citation_text
     from word_render import document_from_text
     output = BytesIO()
-    document_from_text(title,content).save(output)
+    document=document_from_text(citation_text(title),citation_text(content))
+    if bookmarks:
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        paragraphs=document.paragraphs
+        for number,(row,name) in enumerate(bookmarks.items(),1):
+            start,end=OxmlElement('w:bookmarkStart'),OxmlElement('w:bookmarkEnd')
+            start.set(qn('w:id'),str(number));start.set(qn('w:name'),name);end.set(qn('w:id'),str(number))
+            heading=paragraphs[row]
+            heading.runs[0]._r.addprevious(start)
+            heading._p.append(end)
+    document.save(output)
     return {**_publish(store, filename, output.getvalue()),
             'status':'draft','notice':'已生成Word草稿，请核对事实、引文与金额。'}
 

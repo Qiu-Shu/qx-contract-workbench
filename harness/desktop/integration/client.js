@@ -1,3 +1,34 @@
+// The session client loads before the knowledge, evidence and comparison views.
+window.qxSourcePosition=function(ref){
+  const loc=typeof ref.location==='string'?ref.location:'';
+  if(/^第\s*\d+\s*(?:页|段|行)(?:\s*第\s*\d+\s*(?:段|行))?$/.test(loc))return loc;
+  const page=/^(page|image):(\d+)(?::ocr-row:(\d+))?(?=:|$)/.exec(loc);
+  if(page)return (page[1]==='image'?'第 '+page[2]+' 张图':'第 '+page[2]+' 页')+(page[3]?' · 识别行 '+page[3]:'');
+  if(loc.startsWith('word/document.xml:')){
+    const path=loc.slice('word/document.xml:'.length).split(/:(?:grid|layout|chars):/,1)[0].replace(/\bw:/g,'');
+    const parts=[];
+    if(/^(?:\/document\/|\/?)body(?:\/(?:tbl|tr|tc|p)(?:\[\d+\])?)+$/.test(path))for(const m of path.matchAll(/\/(tbl|tr|tc|p)(?:\[(\d+)\])?/g)){
+      parts.push('第 '+(m[2]||'1')+({tbl:' 个表格',tr:' 行',tc:' 列',p:' 段'}[m[1]]));
+    }
+    if(parts.length)return parts.join(' · ');
+  }
+  const sheet=/^xlsx:sheet:(\d+):row:(\d+)(?=:|$)/.exec(loc);
+  if(sheet){
+    let name;
+    const layout=/:layout:(\{.*\})(?::chars:\d+-\d+)?$/.exec(loc);
+    if(layout)try{name=JSON.parse(layout[1]).sheet_name}catch{}
+    return (typeof name==='string'&&name?'工作表“'+name+'”':'第 '+sheet[1]+' 张工作表')+' · 第 '+sheet[2]+' 行';
+  }
+  const text=/^text:(\d+):chars:(\d+)-(\d+)$/.exec(loc);
+  if(text&&Number(text[3])>Number(text[2]))return '第 '+(Number(text[1])+Number(text[2])+1)+'–'+(Number(text[1])+Number(text[3]))+' 个字符';
+  const fields=[];
+  if(Number.isSafeInteger(ref.page)&&ref.page>0)fields.push('第 '+ref.page+' 页');
+  if(Number.isSafeInteger(ref.line)&&ref.line>0)fields.push('第 '+ref.line+' 行');
+  if(fields.length)return fields.join(' · ');
+  if(Number.isSafeInteger(ref.paragraph)&&ref.paragraph>0)return '提取段'+ref.paragraph;
+  const index=ref.ordinal??ref.chunk;
+  return Number.isSafeInteger(index)&&index>=0?'片段 '+(index+1):'';
+};
 window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
   const React=require('react');
   const h=React.createElement;
@@ -16,56 +47,112 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     @media(max-width:650px){.qx-kb-head,.qx-kb-body{padding:var(--qx-ui-space-4)}.qx-kb-table th:nth-child(2),.qx-kb-table td:nth-child(2){display:none}.qx-kb-table th,.qx-kb-table td{padding:10px var(--qx-ui-space-1)}.qx-kb-actions{min-width:110px;flex-direction:column}.qx-kb-toolbar input{width:100%}.qx-kb{width:96vw}.qx-kb h2{font-size:20px}}
     `;
     const states={pending:'待解析',indexing:'解析中',partial:'部分已解析',ready:'可检索',no_text:'未提取到文字',error:'解析未完成',interrupted:'解析中断'};
-    async function api(path,options={}){
+    const emptyCatalog={documents:[],total:0,next_offset:null};
+    const fileBytes=bytes=>bytes.toLocaleString('zh-CN')+' 字节';
+    async function request(path,options={}){
       const response=await fetch('/api/qx-knowledge/'+path,{credentials:'same-origin',...options,headers:{'x-qx-knowledge':'1','x-qx-session':document.documentElement.dataset.qxSessionId||'',...options.headers}});
-      if(response.status===401||response.status===403)throw new Error('工作台连接已失效，请从“工作台 → 重新连接”恢复。');
+      if(response.status===401||response.status===403)throw Object.assign(new Error('当前工作无权访问资料库，或工作台连接已失效。'),{status:response.status});
       if(!response.headers.get('content-type')?.includes('application/json'))throw new Error(`知识库服务暂时不可用（${response.status}），请稍后重试。`);
-      const data=await response.json();if(!response.ok)throw new Error(data.error||'操作未完成');return data;
+      const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'操作未完成'),{status:response.status});return data;
     }
     return function KnowledgePanel({onClose,onGraph}){
       const dialog=React.useRef(null),file=React.useRef(null),backupFile=React.useRef(null),alive=React.useRef(true);
-      const [catalog,setCatalog]=React.useState({documents:[],total:0,next_offset:null});
+      const [catalog,setCatalog]=React.useState(emptyCatalog);
+      const view=React.useRef({epoch:0,visible:true}),picker=React.useRef(null),batch=React.useRef(null),scope=React.useRef('');
+      const [refreshId,refreshList]=React.useReducer(n=>n+1,0),[uploading,setUploading]=React.useState(false);
       const [offset,setOffset]=React.useState(0),[archived,setArchived]=React.useState(false),[category,setCategory]=React.useState('');
       const [query,setQuery]=React.useState(''),[results,setResults]=React.useState(null),[searchOffset,setSearchOffset]=React.useState(0);
       const [source,setSource]=React.useState(null),[busy,setBusy]=React.useState(false),[loading,setLoading]=React.useState(true);
       const [error,setError]=React.useState(''),[notice,setNotice]=React.useState('');
       const [loadError,setLoadError]=React.useState('');
       const [backupUrl,setBackupUrl]=React.useState('');
+      async function api(path,options){
+        const epoch=view.current.epoch;
+        let data;
+        try{data=await request(path,options);}
+        finally{if(!alive.current||!view.current.visible||epoch!==view.current.epoch)throw new DOMException('页面已变化','AbortError');}
+        if(path.startsWith('documents?')){
+          if(scope.current&&scope.current!==data.uploadScope){
+            view.current.epoch++;setSource(null);setResults(null);setBackupUrl('');setNotice('');setQuery('');setCategory('');
+          }
+          scope.current=data.uploadScope||'';
+        }
+        return data;
+      }
       const load=React.useCallback(async()=>{const data=await api(`documents?offset=${offset}&archived=${archived?1:0}`);if(alive.current)setCatalog(data);},[offset,archived]);
       React.useEffect(()=>{
         alive.current=true;
         const element=dialog.current;
         if(!element.open)element.showModal();
-        return()=>{alive.current=false;if(element.open)element.close();};
+        function blur(){
+          view.current.visible=false;view.current.epoch++;
+          setCatalog(emptyCatalog);setResults(null);setSource(null);setBackupUrl('');setNotice('');setError('');setLoadError('');setQuery('');setCategory('');
+        }
+        function focus(){view.current.visible=true;refreshList();}
+        window.addEventListener('blur',blur);window.addEventListener('focus',focus);
+        return()=>{alive.current=false;batch.current?.abort();window.removeEventListener('blur',blur);window.removeEventListener('focus',focus);if(element.open)element.close();};
       },[]);
       React.useEffect(()=>{
         let cancelled=false,timer;
         const controller=new AbortController();
         const refresh=async()=>{
           try{
-            if(document.visibilityState==='visible'){
+            if(document.visibilityState==='visible'&&view.current.visible){
               const data=await api(`documents?offset=${offset}&archived=${archived?1:0}`,{signal:controller.signal});
               if(!cancelled){setCatalog(data);setLoading(false);setLoadError('');}
             }
-          }catch(e){if(!cancelled){setLoadError(e.message);setLoading(false);}}
+          }catch(e){if(!cancelled&&view.current.visible&&e.name!=='AbortError'){setLoadError(e.message);setLoading(false);}}
           finally{if(!cancelled)timer=setTimeout(refresh,4000);}
         };
         setLoading(true);void refresh();
         return()=>{cancelled=true;clearTimeout(timer);controller.abort();};
-      },[offset,archived]);
-      async function act(task){setBusy(true);setError('');try{await task();}catch(e){if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}}
-      async function upload(files){
-        const selected=Array.from(files);if(!selected.length)return;
-        const session=document.documentElement.dataset.qxSessionId||'';
-        await act(async()=>{
-          const failed=[];let count=0;
-          for(const item of selected){
-            setNotice(`正在上传 ${count+failed.length+1}/${selected.length}：${item.name}`);
-            try{const result=await api('upload',{method:'POST',headers:{'content-type':'application/octet-stream','x-qx-filename':encodeURIComponent(item.name),...(session?{'x-qx-session':session}:{}),...(category.trim()?{'x-qx-category':encodeURIComponent(category.trim())}:{})},body:item});count++;if(result.linkWarning)failed.push(`${item.name}：${result.linkWarning}`);}
-            catch(e){failed.push(`${item.name}：${e.message}`);}
+      },[offset,archived,refreshId]);
+      async function act(task){setBusy(true);setError('');try{await task();}catch(e){if(alive.current&&view.current.visible&&e.name!=='AbortError')setError(e.message);}finally{if(alive.current)setBusy(false);}}
+      function selection(){return {scope:scope.current,category:category.trim(),session:document.documentElement.dataset.qxSessionId||''};}
+      async function upload(files,origin=selection()){
+        const selected=Array.from(files);
+        if(!selected.length||busy||batch.current)return;
+        if(!origin.scope){setError('资料库正在读取工作归属，请稍后重新添加。');return;}
+        if(origin.session!==(document.documentElement.dataset.qxSessionId||'')){setError('工作归属已变化，请重新选择资料。');return;}
+        const controller=new AbortController();batch.current=controller;setUploading(true);
+        const report=message=>{if(alive.current&&view.current.visible)setNotice(message);};
+        try{await act(async()=>{
+          const failed=[],warnings=[];let saved=0,savedBytes=0,skipped=0;
+          for(const [i,item] of selected.entries()){
+            if(controller.signal.aborted)break;
+            report(`正在上传 ${i+1}/${selected.length}：${item.name}（入库副本 ${fileBytes(item.size)}）`);
+            try{
+              const result=await request('upload',{method:'POST',signal:controller.signal,headers:{'content-type':'application/octet-stream','x-qx-filename':encodeURIComponent(item.name),'x-qx-session':origin.session,'x-qx-upload-scope':origin.scope,...(origin.category?{'x-qx-category':encodeURIComponent(origin.category)}:{})},body:item});
+              saved++;savedBytes+=item.size;if(result.linkWarning)warnings.push(`${item.name}：${result.linkWarning}`);
+            }catch(e){
+              if(controller.signal.aborted)break;
+              failed.push(`${item.name}：${e.message}`);
+              if([401,403,409].includes(e.status)){skipped=selected.length-i-1;break;}
+            }
           }
-          setNotice(`已上传 ${count} 份，正在本机解析。${failed.length?'\n未完成：'+failed.join('\n'):''}`);setResults(null);setArchived(false);setOffset(0);await load();
-        });
+          report([controller.signal.aborted?`本批上传已取消。已确认保存 ${saved} 份，请在列表核对取消时正在上传的资料。`:`已上传 ${saved} 份，入库副本合计 ${fileBytes(savedBytes)}。`,
+            ...warnings,...failed.map(message=>'未完成：'+message),...(skipped?[`其余 ${skipped} 份未上传。`]:[])].join('\n'));
+          if(alive.current){setResults(null);setArchived(false);setOffset(0);refreshList();}
+        });}finally{batch.current=null;if(alive.current)setUploading(false);}
+      }
+      function transfer(event){
+        if(event.target.closest?.('.qx-review'))return;
+        const data=event.dataTransfer||event.clipboardData;
+        if(!data)return;
+        let files=data.files||[];
+        if(event.type==='paste'){
+          const items=Array.from(data.items||[]).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter(Boolean);
+          if(items.length)files=items;
+          if(!files.length)return;
+        }else if(!files.length&&!Array.from(data.types||[]).includes('Files'))return;
+        event.preventDefault();event.stopPropagation();
+        if(event.type==='dragover'){data.dropEffect=busy?'none':'copy';return;}
+        if(!busy)void upload(files);
+      }
+      function selectedFiles(event){
+        const replayScope=event.nativeEvent?.qxLibraryUploadScope;
+        const origin=replayScope===undefined?(picker.current||selection()):{...selection(),scope:replayScope};
+        picker.current=null;void upload(event.target.files,origin);event.target.value='';
       }
       async function search(next=0){await act(async()=>{const data=await api(`search?q=${encodeURIComponent(query.trim())}&offset=${next}`);setResults(data);setSearchOffset(next);setSource(null);});}
       async function backup(){await act(async()=>{
@@ -81,12 +168,13 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
       });}
       async function read(id,start=0){await act(async()=>{setSource(await api(`read?id=${id}&start=${start}`));});}
       async function citation(ref){await act(async()=>{const data=await api('citation?reference='+encodeURIComponent(ref));setSource({document_id:data.document_id,title:data.title,chunks:[data],next_start:null});});}
-      async function copy(chunk,title){
+      async function copy(chunk,title,forChat=false){
         await act(async()=>{
           const value=await api('citation?reference='+encodeURIComponent(chunk.citation));
-          const text=`【${title}｜${value.page?'第 '+value.page+' 页｜':''}${value.location}｜${value.citation}】\n${value.text}`;
+          const label=[value.title||title,window.qxSourcePosition(value),forChat&&value.citation].filter(Boolean).join('｜');
+          const text='【'+label+'】\n'+value.text;
           if(!navigator.clipboard?.writeText){setNotice('当前环境无法直接复制，请在原文区域选中内容复制。');return;}
-          await navigator.clipboard.writeText(text);setNotice('已复制原文与来源，可粘贴到对话中。');
+          await navigator.clipboard.writeText(text);setNotice(forChat?'已复制原文和核验编号，可粘贴到对话中。':'已复制原文和中文出处。');
         });
       }
       function docActions(d){return h('div',{className:'qx-kb-actions'},
@@ -95,15 +183,17 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
         !archived&&d.state!=='ready'&&h('button',{disabled:busy||d.busy,onClick:()=>act(async()=>{await api(`index?id=${d.id}`,{method:'POST'});await load();})},d.busy?'解析中…':'重新解析'),
         h('button',{disabled:busy||d.busy,onClick:()=>act(async()=>{await api(`archive?id=${d.id}${archived?'&restore=1':''}`,{method:'POST'});setSource(null);setResults(null);await load();})},archived?'恢复到库':'归档'));
       }
-      return h('dialog',{className:'qx-kb',ref:dialog,'aria-labelledby':'qx-kb-heading',onCancel:e=>{e.preventDefault();if(!busy)onClose();}},
+      return h('dialog',{className:'qx-kb',ref:dialog,'aria-labelledby':'qx-kb-heading',onDragOver:transfer,onDrop:transfer,onPaste:transfer,onCancel:e=>{if(e.target!==e.currentTarget)return;e.preventDefault();if(!busy)onClose();}},
         h('style',null,css),
         h('header',{className:'qx-kb-head'},h('div',null,h('h2',{id:'qx-kb-heading'},'资料库'),h('p',{className:'qx-kb-muted'},'本机保存 · 原文可追溯')),h('button',{className:'qx-kb-close',disabled:busy,onClick:onClose,'aria-label':'关闭知识库'},'×')),
         h('div',{className:'qx-kb-body'},
-          h('div',{className:'qx-kb-toolbar'},h('button',{onClick:onGraph},'返回知识库')),
+          h('div',{className:'qx-kb-toolbar'},h('button',{disabled:busy,onClick:onGraph},'返回知识库')),
           h('p',{className:'qx-kb-muted'},'在当前工作上传的资料仅供该工作使用。无工作会话时上传的资料全所共享。用于 AI 问答的片段会发送给当前配置的模型。'),
           h('div',{className:'qx-kb-toolbar'},
-            h('input',{ref:file,type:'file',multiple:true,hidden:true,accept:'.txt,.md,.csv,.tsv,.json,.html,.htm,.rtf,.doc,.docx,.pdf,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff',onChange:e=>{void upload(e.target.files);e.target.value='';}}),
-            h('button',{className:'qx-kb-primary',disabled:busy,onClick:()=>file.current.click()},busy?'正在处理…':'上传资料'),h('span',{className:'qx-kb-muted'},'自动分类，并关联当前工作。')),
+            h('input',{ref:file,type:'file',multiple:true,hidden:true,disabled:busy,'data-qx-library-upload':'','data-qx-library-scope':scope.current,accept:'.txt,.md,.csv,.tsv,.json,.html,.htm,.rtf,.doc,.docx,.pdf,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff',onCancel:()=>{picker.current=null;},onChange:selectedFiles}),
+            h('button',{className:'qx-kb-primary',disabled:busy||!catalog.uploadScope,onClick:()=>{picker.current=selection();file.current.click();}},busy?'正在处理…':'上传资料'),
+            uploading&&h('button',{onClick:()=>batch.current?.abort()},'取消上传'),
+            h('span',{className:'qx-kb-muted'},'可选择、粘贴或拖入多份资料。上传份数和文件大小不设固定上限。')),
           h('details',null,h('summary',null,'资料管理与备份'),h('div',{className:'qx-kb-toolbar'},
             h('input',{value:category,onChange:e=>setCategory(e.target.value),placeholder:'自动分类，可手动指定',maxLength:80,'aria-label':'上传资料分类'}),
             h('button',{disabled:busy,onClick:()=>{setArchived(!archived);setOffset(0);setResults(null);setSource(null);}},archived?'返回资料库':'已归档'),
@@ -117,14 +207,14 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
           (error||loadError)&&h('div',{className:'qx-kb-notice qx-kb-error',role:'alert'},error||loadError),notice&&h('div',{className:'qx-kb-notice',role:'status'},notice),
           source&&h('section',{className:'qx-kb-source','aria-label':'资料原文'},h('div',{className:'qx-kb-pager'},h('h3',null,source.title),h('button',{onClick:()=>setSource(null)},'收起原文')),
             source.chunks.length?source.chunks.map(chunk=>h('article',{key:chunk.ordinal??chunk.citation},
-              h('p',{className:'qx-kb-muted'},`${chunk.page?'第 '+chunk.page+' 页 · ':''}${chunk.location}`),h('pre',null,chunk.text),h('button',{disabled:busy,onClick:()=>copy(chunk,source.title)},'复制原文及引用'))):h('p',null,'暂无可读取文字，请完成解析后重试。'),
+              h('p',{className:'qx-kb-muted'},window.qxSourcePosition(chunk)||'原文片段'),h('pre',null,chunk.text),h('button',{disabled:busy,onClick:()=>copy(chunk,source.title)},'复制原文和出处'),h('button',{disabled:busy,onClick:()=>copy(chunk,source.title,true)},'复制到对话核验'))):h('p',null,'暂无可读取文字，请完成解析后重试。'),
             source.next_start!==null&&source.next_start!==undefined&&h('button',{disabled:busy,onClick:()=>read(source.document_id,source.next_start)},'下一段')),
           results?h('section',{'aria-label':'检索结果'},h('p',{className:'qx-kb-muted'},'仅显示未归档且已解析的资料。原文关键词检索，不代表语义检索或现行法律核验。'),
-            results.matches.length?results.matches.map(item=>h('article',{className:'qx-kb-result',key:item.citation},h('h3',null,item.title),h('p',{className:'qx-kb-muted'},`${item.category} · ${item.page?'第 '+item.page+' 页 · ':''}${item.location}`),h('blockquote',null,item.excerpt),
+            results.matches.length?results.matches.map(item=>h('article',{className:'qx-kb-result',key:item.citation},h('h3',null,item.title),h('p',{className:'qx-kb-muted'},[item.category,window.qxSourcePosition(item)].filter(Boolean).join(' · ')),h('blockquote',null,item.excerpt),
               (item.citations||[{citation:item.citation}]).map((ref,index,refs)=>h('button',{key:ref.citation,disabled:busy,onClick:()=>citation(ref.citation)},refs.length>1?`定位第 ${index+1} 段原文`:'定位引用原文')))):h('div',{className:'qx-kb-empty'},'没有找到匹配原文。请尝试更短的关键词，或确认资料已经解析完成。'),
             h('div',{className:'qx-kb-pager'},h('button',{disabled:busy||searchOffset===0,onClick:()=>search(Math.max(0,searchOffset-12))},'上一页'),h('button',{disabled:busy||!results.has_more,onClick:()=>search(searchOffset+12)},'下一页')))
             :h('section',{'aria-label':archived?'已归档资料':'资料列表'},h('p',{className:'qx-kb-muted'},`${archived?'已归档':'资料库'} · 共 ${catalog.total} 份${archived?' · 保留原件，可恢复':''}`),
-              catalog.documents.length?h('table',{className:'qx-kb-table'},h('thead',null,h('tr',null,['资料','分类','状态','操作'].map(s=>h('th',{key:s,scope:'col'},s)))),h('tbody',null,catalog.documents.map(d=>h('tr',{key:d.id},h('td',null,h('div',{className:'qx-kb-title'},d.title),h('div',{className:'qx-kb-muted'},new Date(d.created_at).toLocaleDateString('zh-CN')),d.error&&h('div',{className:'qx-kb-error'},d.error),d.warnings?.length>0&&h('div',{className:'qx-kb-muted'},d.warnings.join('；'))),h('td',null,d.category),h('td',null,d.busy?'解析中…':states[d.state]||d.state),h('td',null,docActions(d))))))
+              catalog.documents.length?h('table',{className:'qx-kb-table'},h('thead',null,h('tr',null,['资料','分类','状态','操作'].map(s=>h('th',{key:s,scope:'col'},s)))),h('tbody',null,catalog.documents.map(d=>h('tr',{key:d.id},h('td',null,h('div',{className:'qx-kb-title'},d.title),h('div',{className:'qx-kb-muted'},new Date(d.created_at).toLocaleDateString('zh-CN'),Number.isSafeInteger(d.bytes)&&d.bytes>=0?' · 入库副本 '+fileBytes(d.bytes):''),d.error&&h('div',{className:'qx-kb-error'},d.error),d.warnings?.length>0&&h('div',{className:'qx-kb-muted'},d.warnings.join('；'))),h('td',null,d.category),h('td',null,d.busy?'解析中…':states[d.state]||d.state),h('td',null,docActions(d))))))
                 :h('div',{className:'qx-kb-empty'},loading?'正在读取资料…':archived?'还没有归档资料。':'还没有资料。点击“上传资料”，建立属于律所的知识库。'),
               h('div',{className:'qx-kb-pager'},h('button',{disabled:busy||offset===0,onClick:()=>setOffset(Math.max(0,offset-50))},'上一页'),h('button',{disabled:busy||catalog.next_offset===null,onClick:()=>setOffset(catalog.next_offset)},'下一页')))));
     };
@@ -135,8 +225,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     React.useEffect(()=>{
       const reset=()=>setScopeGeneration(value=>value+1);
       window.addEventListener('qx-knowledge-binding-changed',reset);
-      window.addEventListener('blur',reset);
-      return ()=>{window.removeEventListener('qx-knowledge-binding-changed',reset);window.removeEventListener('blur',reset)};
+      return ()=>window.removeEventListener('qx-knowledge-binding-changed',reset);
     },[]);
     const [graph,setGraph]=React.useState(true),[ready,setReady]=React.useState(!!window.qxKnowledgePanel);
     const [scope,setScope]=React.useState(initialProject);
@@ -587,6 +676,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     const [query,setQuery]=React.useState(''), [submitted,setSubmitted]=React.useState('');
     const [results,setResults]=React.useState(null), [source,setSource]=React.useState(null);
     const [collection,setCollection]=React.useState('laws');
+    const [copiedReceipt,setCopiedReceipt]=React.useState('');
     const [busy,setBusy]=React.useState(false), [error,setError]=React.useState('');
     const panel=React.useRef(null), input=React.useRef(null), active=React.useRef(null);
     const collectionNames={laws:'法律法规',guiding_cases:'指导性案例',gazette_cases:'公报案例'};
@@ -674,8 +764,12 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
           h('pre',{'data-case-text':true},source.text),
           h('details',null,h('summary',null,'来源与引用回执'),
             caseUrl(source.row.source_url)&&h('a',{href:source.row.source_url,target:'_blank',rel:'noopener noreferrer'},'打开案例来源'),
-            h('p',null,snapshotLink?h('a',{href:snapshotLink,target:'_blank',rel:'noopener noreferrer'},'查看本版结构化数据'):source.row.source_path),h('p',null,source.row.source_path+' · '+source.row.commit),
-            source.receipts.map(r=>h('p',{key:r.label},'原文位置 '+r.start+'–'+r.end+'　'+r.label))),
+            snapshotLink&&h('p',null,h('a',{href:snapshotLink,target:'_blank',rel:'noopener noreferrer'},'查看该版本的案例来源数据')),
+            source.receipts.map((r,i)=>h('p',{key:r.label},'已读片段 '+(i+1)+' · 第 '+(r.start+1)+'–'+r.end+' 个字符　',
+              h('button',{type:'button',onClick:async()=>{
+                try{await navigator.clipboard.writeText(r.label);setCopiedReceipt(r.label)}
+                catch{setError('无法将核验编号复制到剪贴板。')}
+              }},copiedReceipt===r.label?'已复制核验编号':'复制核验编号')))),
           source.row.coverage.next&&h('button',{type:'button',disabled:busy,onClick:()=>read(source.row.coverage.next,true)},'继续读案例')):
         source?h('section',{'aria-label':'法规原文','data-source-id':ref.record_id},
           h('button',{type:'button',disabled:busy,onClick:()=>setSource(null)},'返回检索结果'),

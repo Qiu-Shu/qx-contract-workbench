@@ -16,18 +16,23 @@
   }
 
   const fixedToken=/^(?:KB:[a-f0-9-]{36}:\d+:[a-f0-9]{12}:[a-f0-9]{16}|(?:LAW|CASE):[a-f0-9]{64})$/;
+  const receiptIdentifier=value=>fixedToken.test(value)||/^KB:[a-f0-9-]{36}:\d+:[a-f0-9]{12}$/.test(value);
   const mask=text=>text.replace(/[^\n]/g,' ');
-  function visibleText(text, maskInlineCode = true) {
+  function visibleText(text, maskInlineCode = true, listFences = false) {
     // Preserve positions while masking code, including unfinished streaming fences.
-    let fence = null;
+    let fence = null, listIndent = 0;
     let value = text.split('\n').map(line => {
       const prose=line.replace(/^(?: {0,3}> ?)+/,'');
-      const marker = /^ {0,3}(`{3,}|~{3,})/.exec(prose);
+      const list=listFences&&!fence&&/^ {0,3}(?:[-+*]|\d+[.)])[ \t]+(?=`{3,}|~{3,})/.exec(prose);
+      let fenceLine=prose;
+      if(list)fenceLine=prose.slice(list[0].length);
+      else if(listIndent&&!prose.slice(0,listIndent).trim())fenceLine=prose.slice(listIndent);
+      const marker = /^ {0,3}(`{3,}|~{3,})/.exec(fenceLine);
       if (fence) {
-        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^ {0,3}(`+|~+)\s*$/.test(prose)) fence = null;
+        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^ {0,3}(`+|~+)\s*$/.test(fenceLine)) {fence=null;listIndent=0;}
         return ' '.repeat(line.length);
       }
-      if (marker) { fence = marker[1]; return ' '.repeat(line.length); }
+      if (marker) { fence = marker[1]; listIndent=list?list[0].length:0; return ' '.repeat(line.length); }
       if (/^( {4}|\t)/.test(prose)) return ' '.repeat(line.length);
       return line;
     }).join('\n');
@@ -110,6 +115,7 @@
       boundaries.push({at,end,label,ref});
     };
     const addKb = (input, offset = 0, inLink = false, linkedLine) => {
+      const initial=refs.length;
       const tokens=includeMalformed?/(?<![A-Za-z0-9_:])(?:KB|LAW|CASE):[A-Za-z0-9_:-]+/g:/(?<![A-Za-z0-9_:])(?:KB:[0-9a-f-]{36}:\d+:[0-9a-f]{12}:[0-9a-f]{16}|(?:LAW|CASE):[0-9a-f]{64})(?![A-Za-z0-9_:])/g;
       for (const match of input.matchAll(tokens)){
         if(!includeCases&&match[0].startsWith('CASE:'))continue;
@@ -118,9 +124,11 @@
         const quotes=linkedLine&&input.trim()===reference
           ?fixedQuotes(linkedLine.before+reference+linkedLine.after,linkedLine.before.length,reference)
           :fixedQuotes(input,match.index,reference);
-        refs.push({reference,at,inLink,quotes,...(quotes.length===1&&{quote:quotes[0]}),
+        refs.push({reference,at,inLink,...(inLink&&{linkTarget:linkedLine.target}),quotes,...(quotes.length===1&&{quote:quotes[0]}),
           ...(inline&&{markupStart:at-1,markupEnd:end+1})});
       }
+      // A renamed shortcut/collapsed Markdown label still needs its original definition key.
+      if(linkedLine?.definition&&refs.length>initial)refs.at(-1).definition=linkedLine.definition;
     };
     value = value.replace(/^ {0,3}\[([^\]\n]+)\]:\s*(<[^>\n]+>|\S+)(?:[^\n]*)$/gm, (match, label, target) => {
       definitions.set(label.trim().toLowerCase(), target.replace(/^<|>$/g, '')); return ' '.repeat(match.length);
@@ -155,7 +163,7 @@
       const endLabel = closeBracket(i);
       if (endLabel < 0) continue;
       const label = value.slice(i + 1, endLabel), image = i > 0 && value[i - 1] === '!';
-      let end = endLabel, target, isLink = false;
+      let end = endLabel, target, isLink = false, implicitKey=false;
       if (value[endLabel + 1] === '(') {
         end = closeParenthesis(endLabel + 1);
         if (end < 0) {
@@ -171,17 +179,23 @@
         const endReference = closeBracket(endLabel + 1);
         if (endReference >= 0) {
           end = endReference;
+          implicitKey=endReference===endLabel+2;
           target = definitions.get((value.slice(endLabel + 2, endReference) || label).trim().toLowerCase());
           isLink = true;
         }
       } else if (definitions.has(label.trim().toLowerCase())) {
-        target = definitions.get(label.trim().toLowerCase()); isLink = true;
+        target = definitions.get(label.trim().toLowerCase()); isLink = true; implicitKey=true;
       }
       if (!isLink) continue;
-      add(!image && target ? target.replace(/\\([!-\/:-@[-`{-~])/g,'$1').replace(/&amp;/gi,'&') : '',i,end+1,label);
+      const destination=!image && target ? target.replace(/\\([!-\/:-@[-`{-~])/g,'$1').replace(/&amp;/gi,'&') : '';
+      add(destination,i,end+1,label);
       if (!image){
         const lineBreak=value.indexOf('\n',end+1);
-        addKb(label,i+1,true,{before:value.slice(value.lastIndexOf('\n',i-1)+1,i),
+        const rawLabel=text.slice(i+1,endLabel);
+        const codeLabel=/^(?:\*\*|__)?`([^`\n]+)`(?:\*\*|__)?$/.exec(rawLabel);
+        const visibleLabel=codeLabel&&fixedToken.test(codeLabel[1])?rawLabel.replace(/`/g,' '):label;
+        addKb(visibleLabel,i+1,true,{target:destination,definition:implicitKey&&target&&{start:endLabel+1,end:end+1,key:rawLabel},
+          before:value.slice(value.lastIndexOf('\n',i-1)+1,i),
           after:value.slice(end+1,lineBreak<0?value.length:lineBreak)});
       }
       masked.fill(' ', image ? i - 1 : i, end + 1);
@@ -223,7 +237,7 @@
       const cells = line.split(/(?<!\\)\|/);
       let cellOffset = 0;
       for (const [index, cell] of cells.entries()) {
-        const locator = /`((?:word\/document\.xml:[^`\n]+|page:\d+(?::[^`\n]+)?):chars:\d+-\d+)`\s*$/.exec(cell);
+        const locator = /`((?:word\/document\.xml:[^`\n]+|page:\d+(?::[^`\n]+)?):chars:\d+-\d+)`[\s。，、；！？,.!?;）)】]*$/.exec(cell);
         if (locator) {
           const labelText = cell.slice(0,locator.index).trim() || cells[index-1]?.trim() || '';
           const named = /^(?:>\s*)*(?:(?:[-+*]|\d+[.)])\s+)?(?:\*\*|`|《)?([^<>\[\]|`\n]+?\.(?:pdf|docx))(?:\*\*|`|》)?\s*[:：]\s*(.+)$/iu.exec(labelText);
@@ -239,7 +253,54 @@
     }
     return refs.sort((a, b) => a.at - b.at);
   }
-  const layout=Object.freeze({safeUrl,citationText,explicitReferences,visibleText});
+  function chineseNumber(digits) {
+    if (!/^[1-9]\d{0,3}$/.test(digits)) return digits;
+    const han = '零一二三四五六七八九', units = ['','十','百','千'];
+    return [...digits].map((d,i)=>d==='0' ? '零' : han[Number(d)]+units[digits.length-i-1])
+      .join('').replace(/零+/g,'零').replace(/零$/,'').replace(/^一十/,'十');
+  }
+  // A tool name in prose or a code example is not a law citation. Only project checklist rows.
+  function lawToolMentions(text){
+    if(typeof text!=='string'||!/(?:qx_knowledge\.|mcp__qx_knowledge__)(?:search|read)_law/.test(text))return [];
+    const number='[零〇一二三四五六七八九十百千万两0-9０-９]+';
+    const article='第'+number+'条(?:之'+number+')?|§[ \t]*[0-9０-９]+';
+    const request=new RegExp('^(?:《([^《》]+)》|([\\p{Script=Han}]{1,100}?))[ \\t]*('+article+')(.*)$','u');
+    const otherArticle=new RegExp(article);
+    const result=[];
+    let offset=0,example=false;
+    for(const line of visibleText(text,false,true).replace(/(`{2,})([\s\S]*?)\1(?!`)/g,mask).split('\n')){
+      const start=offset;
+      offset+=line.length+1;
+      const row=/^((?: {0,3}> ?)* {0,3}(?:(?:[-+*]|\d+[.)、])[ \t]+)?)(\*\*|__)?(`?)(?:qx_knowledge\.|mcp__qx_knowledge__)(search_law|read_law)\3/.exec(line);
+      if(!row){
+        if(line.trim())example=/(?:示例|举例|例如|样例|示范|\bexamples?\b|\bsamples?\b)[^。！？]*[：:\s*_]*$/i.test(line);
+        continue;
+      }
+      if(example)continue;
+      let at=row[1].length,toolEnd=row[0].length;
+      // Paired emphasis around the name belongs to the replacement. Leave whole-row emphasis in place.
+      if(row[2]){
+        if(line.startsWith(row[2],toolEnd))toolEnd+=row[2].length;
+        else at+=row[2].length;
+      }
+      const detail=/^[ \t]*(?:（([^（）\r\n]+)）|\(([^()\r\n]+)\))/.exec(line.slice(toolEnd));
+      if(!detail||text.slice(start+toolEnd,start+toolEnd+detail[0].length)!==detail[0]||detail[0].includes('`'))continue;
+      const query=(detail[1]??detail[2]).trim().replace(/^“(.+)”$|^「(.+)」$|^"(.+)"$/u,(_all,a,b,c)=>a??b??c);
+      const fields=request.exec(query);
+      if(fields&&otherArticle.test(fields[4]))continue;
+      const search=!fields&&row[4]==='search_law'&&/^(?:《([^《》]+)》|([\p{Script=Han}]{1,100}(?:法典|法|条例|办法|规定|规则|解释)))(?:[ \t]+(.+))?$/u.exec(query);
+      if(!fields&&!search)continue;
+      const title=((fields||search)[1]??(fields||search)[2]).trim();
+      const articleLabel=fields?fields[3].normalize('NFKC').replace(/^§\s*(\d+)$/,'第$1条'):'';
+      const extra=(fields?fields[4]:search[3]||'').trim(),end=toolEnd+detail[0].length;
+      const status=/^[ \t]*(?:[—–-]+|[：:])[ \t]*(?:\*\*|__)?(?:同上|工具执行|执行|读取|检索)?(成功|失败)/.exec(line.slice(end));
+      const outcome=status?(status[1]==='成功'?'success':'failed'):'';
+      result.push({at:start+at,toolEnd:start+toolEnd,end:start+end,action:row[4],title,article:articleLabel,
+        label:'《'+title+'》'+articleLabel.replace(/\d+/g,chineseNumber),extra,outcome});
+    }
+    return result;
+  }
+  const layout=Object.freeze({safeUrl,citationText,explicitReferences,visibleText,receiptIdentifier,chineseNumber,lawToolMentions});
   if(typeof module==='object'&&module.exports)module.exports=layout;
   else window.qxCitationLayout=layout;
 })();

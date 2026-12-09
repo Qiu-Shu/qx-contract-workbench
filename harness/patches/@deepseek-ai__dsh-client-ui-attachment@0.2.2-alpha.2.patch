@@ -1,5 +1,5 @@
 diff --git a/lib/client.js b/lib/client.js
-index 3e138782620b24b6c21ff146e63770953913ff9d..5c94e3651279e894cc5e7a73427d94e63344abb9 100644
+index 3e138782620b24b6c21ff146e63770953913ff9d..2b78e9831c55e24c8697e6358319ea8902dc8957 100644
 --- a/lib/client.js
 +++ b/lib/client.js
 @@ -386,7 +386,7 @@ window.__ModuleLoader__.load({
@@ -27,7 +27,62 @@ index 3e138782620b24b6c21ff146e63770953913ff9d..5c94e3651279e894cc5e7a73427d94e6
  						children: [(0, react_jsx_runtime.jsx)("span", {
  							className: FileCard_module_css_default.name,
  							children: name
-@@ -2001,7 +2004,7 @@ window.__ModuleLoader__.load({
+@@ -479,7 +482,7 @@ window.__ModuleLoader__.load({
+ 			if (!accepting) return { title: t("attachment.dropBlocked") };
+ 			return {
+ 				title: t("attachment.dropTitle"),
+-				desc: limits === void 0 ? void 0 : t("attachment.dropDesc", limits)
++				desc: limits?.description ?? (limits === void 0 ? void 0 : t("attachment.dropDesc", limits))
+ 			};
+ 		}
+ 		/**
+@@ -1924,7 +1927,19 @@ window.__ModuleLoader__.load({
+ 			const fileTransfer = (event) => {
+ 				const dataTransfer = event.dataTransfer;
+ 				if (dataTransfer === null || !dataTransfer.types.includes("Files") && !dataTransfer.types.includes("application/x-dsh-file")) return null;
+-				if (dataTransfer.types.includes("application/x-dsh-file") && (!(event.target instanceof Element) || event.target.closest("[data-composer-card]") === null)) return null;
++				const target = event.target instanceof Element ? event.target : null;
++				const composer = target?.closest("[data-composer-card]");
++				const dialog = target?.closest('dialog, [role="dialog"]') || document.querySelector("dialog:modal");
++				if (dialog && !dialog.contains(composer ?? null)) {
++					// Dialogs own their file drops. Block browser navigation on unhandled files.
++					if (!event.defaultPrevented && !target?.matches('input[type="file"]:enabled')) {
++						event.preventDefault();
++						dataTransfer.dropEffect = "none";
++					}
++					if (dragDepth.current) reset();
++					return null;
++				}
++				if (dataTransfer.types.includes("application/x-dsh-file") && !composer) return null;
+ 				return dataTransfer;
+ 			};
+ 			const reset = () => {
+@@ -1955,7 +1970,6 @@ window.__ModuleLoader__.load({
+ 				const dataTransfer = fileTransfer(event);
+ 				if (dataTransfer === null) return;
+ 				event.preventDefault();
+-				reset();
+ 				if (canAcceptDrop) {
+ 					const image = dataTransfer.types.includes("application/x-dsh-file") ? readFileDrag(dataTransfer) : void 0;
+ 					const files = image === void 0 ? [...dataTransfer.files] : [image];
+@@ -1967,12 +1981,16 @@ window.__ModuleLoader__.load({
+ 			document.addEventListener("dragleave", onDragLeave);
+ 			document.addEventListener("drop", onDrop);
+ 			window.addEventListener("dragend", reset);
++			window.addEventListener("drop", reset, true);
++			window.addEventListener("qx-attachment-drag-reset", reset);
+ 			return () => {
+ 				document.removeEventListener("dragenter", onDragEnter);
+ 				document.removeEventListener("dragover", onDragOver);
+ 				document.removeEventListener("dragleave", onDragLeave);
+ 				document.removeEventListener("drop", onDrop);
+ 				window.removeEventListener("dragend", reset);
++				window.removeEventListener("drop", reset, true);
++				window.removeEventListener("qx-attachment-drag-reset", reset);
+ 			};
+ 		}
+ 		//#endregion
+@@ -2001,7 +2019,7 @@ window.__ModuleLoader__.load({
  		//#endregion
  		//#region lib/types/client/ComposerAttachments.js
  		/** Draft image previews, pending-file cards, drop target, and original-image preview. */
@@ -36,7 +91,7 @@ index 3e138782620b24b6c21ff146e63770953913ff9d..5c94e3651279e894cc5e7a73427d94e6
  			const [preview, setPreview] = (0, react.useState)(null);
  			const [dragActive, setDragActive] = (0, react.useState)(false);
  			const dragDepth = (0, react.useRef)(0);
-@@ -2042,6 +2045,7 @@ window.__ModuleLoader__.load({
+@@ -2042,6 +2060,7 @@ window.__ModuleLoader__.load({
  									state: upload === void 0 || upload.status === "uploading" ? "uploading" : upload.status === "ready" ? "ready" : "error",
  									...upload?.status === "uploading" && upload.total !== void 0 && upload.total > 0 ? { progress: upload.loaded / upload.total } : {},
  									labels: fileCardLabels(t, attachment.file.name),
@@ -44,7 +99,7 @@ index 3e138782620b24b6c21ff146e63770953913ff9d..5c94e3651279e894cc5e7a73427d94e6
  									onRemove: () => {
  										onRemoveAttachment(attachment.id);
  									},
-@@ -2357,7 +2361,7 @@ window.__ModuleLoader__.load({
+@@ -2357,7 +2376,7 @@ window.__ModuleLoader__.load({
  			}, MessageImagesContent);
  			ctx.slots.inject("conversation.input.attachments", () => ctx.slots.register({
  				name: "conversation.input.attachments",
@@ -53,3 +108,10 @@ index 3e138782620b24b6c21ff146e63770953913ff9d..5c94e3651279e894cc5e7a73427d94e6
  				locale: "conversation"
  			}, ComposerAttachments));
  			ctx.slots.inject("conversation.chat.message.images", () => ctx.slots.register({
+@@ -2384,4 +2403,4 @@ window.__ModuleLoader__.load({
+ 	}
+ });
+ 
+-//# sourceMappingURL=client.js.map
+\ No newline at end of file
++//# sourceMappingURL=client.js.map

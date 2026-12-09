@@ -2,16 +2,16 @@
 
 庭序是面向律师的 Windows 桌面工作台。在案件对话中添加合同或卷宗，可以审查条款、回看引文对应的原件、整理材料，也可以起草 Word 文书并保留修改前的版本。
 
-本版为 **庭序 律师 AI 0.2.25**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.25-Setup.exe`。[0.2.25 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.25) · [桌面使用说明](harness/README.md)
+本版为 **庭序 律师 AI 0.2.26**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.26-Setup.exe`。[0.2.26 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.26) · [桌面使用说明](harness/README.md)
 
-## 0.2.25 更新
+## 0.2.26 更新
 
 | 使用场景 | 这一版的变化 |
 | --- | --- |
-| 回看带引用的回答 | 先显示回答正文。若某条本地引用的原文或读取记录无法核对，正文下方会显示「本回答有引用待核对」，并列出原因。可从有记录的引用打开当时读取的原文。 |
-| 为拓客内容核对法律依据 | 拓客会话可以检索本机公开法库中的法规和案例，并回看本回答引用的依据。客户案件和律所私有资料仍限于相应的工作范围。 |
-| 读取法院公开网页 | 网页响应头未声明字符集时，读取工具会识别 HTML 声明的编码，改善部分法院页面的中文乱码。 |
-| 调用本机工具 | 精简发送给模型的工具参数说明，去掉重复的名称，减少每次请求携带的文字。 |
+| 核对回答中的法律依据 | 点击《中华人民共和国民法典》第二百三十五条这样的中文引用，即可在右侧查看该次检索或读取的详情。历史回答和正文中的法规工具记录也使用中文名称。 |
+| 在聊天或资料库添加文件 | 选择、粘贴或拖入文件时，文件进入当前窗口。开启脱敏后，逐份核对原件名称、大小和总份数；点「取消本批」可回到原窗口继续操作。 |
+| 核对资料库上传结果 | 上传进度和列表显示入库副本的实际字节数。已保存但关联工作时遇到问题的文件只计一次。普通上传中取消后，可从列表核对已保存的资料。 |
+| 从备份恢复 | 在资料库选择 ZIP，或在知识库管理中选择 JSON、JSONL 备份，取消选择后都停留在原窗口。 |
 
 ## 安装与升级
 
@@ -21,15 +21,15 @@
 
 ### 安装包核验
 
-0.2.25 的 [Windows x64 安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.25/Qunxing-Workbench-0.2.25-Setup.exe) 大小为 657,119,827 字节，SHA-256 为 `412fc4ee5986920d37d16cf6cae16ecf8ae23b89de22fae0aa580dda50b3e8e1`。[下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.25/SHA256SUMS.txt)
+下载 [Windows x64 安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.26/Qunxing-Workbench-0.2.26-Setup.exe)后，可核对同一发布页提供的 SHA-256 清单。[下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.26/SHA256SUMS.txt)
 
 从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
 ```powershell
-Get-FileHash .\Qunxing-Workbench-0.2.25-Setup.exe -Algorithm SHA256
+Get-FileHash .\Qunxing-Workbench-0.2.26-Setup.exe -Algorithm SHA256
 ```
 
-工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.25 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
+工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.26 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
 
 ## 源码与文档
 

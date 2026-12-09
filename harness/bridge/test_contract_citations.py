@@ -927,5 +927,9 @@ class ContractCitationMcpTests(unittest.IsolatedAsyncioTestCase):
                 exported = await call(legal, 'export_case', case_id=cid, audience='internal',
                                       note_ids=[note['id'], wrong['id']], filename='历史引文.docx')
                 paragraphs = '\n'.join(p.text for p in Document(exported['path']).paragraphs)
-                self.assertIn(original['chunks'][0]['location'], paragraphs)
-                self.assertNotIn('page:99:', paragraphs)
+                self.assertEqual(note['citations'][0]['location'],original['chunks'][0]['location'])
+                self.assertIn(f"正文第 1 至 {len(original['chunks'][0]['text'])} 个字符",paragraphs)
+                self.assertIn(original['sha256'],paragraphs)
+                self.assertIn('引用版本：1',paragraphs)
+                self.assertNotIn(original['chunks'][0]['location'],paragraphs)
+                self.assertNotIn('第 99 页',paragraphs)

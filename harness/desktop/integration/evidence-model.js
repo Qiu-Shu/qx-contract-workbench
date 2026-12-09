@@ -4,7 +4,9 @@
  */
 (() => {
   'use strict';
-  const {safeUrl,citationText}=window.qxCitationLayout;
+  const {safeUrl,citationText,chineseNumber}=window.qxCitationLayout;
+  // An unanswered call may still make a prose citation ambiguous. Keep its arguments off published snapshots.
+  const lawRequests=new WeakMap();
   const explicitReferences=(text,includeMalformed=false)=>window.qxCitationLayout.explicitReferences(text,includeMalformed,true);
   const TYPES = new Set(['regulation', 'case', 'website', 'document']);
   const STATUSES = new Set(['search-summary', 'read-text', 'unresolved']);
@@ -190,9 +192,26 @@
     });
   }
 
+  function lawEdition(meta={},sourceLabel) {
+    return {sourceLabel:nonblank(sourceLabel)?sourceLabel:({
+      law_markdown:'本地法规原件',upstream_law_json:'结构化法规'
+    }[meta.format]||(nonblank(meta.format)&&meta.format.startsWith('official_')?'政府公布原件':'本机法规库')),
+      versionCandidate:{filenameDate:excerptText(meta.filename_date_candidate),promulgationDate:excerptText(meta.reported_promulgation_date),
+        effectiveDate:excerptText(meta.reported_effective_date)}};
+  }
+
+  function lawHit(hit,generation) {
+    const loc=hit?.locator,hash=/^[0-9a-f]{64}$/;
+    if (!nonblank(hit?.title)||!loc||loc.generation_id!==generation||!hash.test(loc.record_id)||!hash.test(hit.version_id)||
+        loc.fragment_id!=null&&!hash.test(loc.fragment_id)||!integer(loc.offset)) return null;
+    return {title:hit.title,article:typeof hit.article==='string'?hit.article:'',recordId:loc.record_id,fragmentId:loc.fragment_id??null,
+      offset:loc.offset,generation,editionId:hit.version_id,ambiguous:hit.ambiguous===true,regionCandidate:hit.region_candidate||'',
+      ...lawEdition(hit.version_candidate??{},hit.source_label)};
+  }
+
   function candidates(call, event, sessionId) {
     const data = event.data, message = data.message, name = call.data.name, args = argumentsOf(call);
-    const failed = message.isError === true || data.error != null;
+    const failed = message.isError === true || data.isError === true || data.error != null;
     const result = failed ? [] : contractSources(data.meta, sessionId, call);
     if (name === 'web_fetch') {
       const meta = object(data.meta) ? data.meta : {}, url = safeUrl(meta.url) || safeUrl(args.url);
@@ -237,16 +256,32 @@
         });
         if (source) result.push(source);
       }
+    } else if (name === 'mcp__qx_knowledge__search_law') {
+      if(payload.state!=='ready'||!nonblank(args.query)||!Array.isArray(payload.matches)||!/^[a-f0-9]{32}$/.test(payload.generation_id))return result;
+      for(const [index,hit] of payload.matches.entries()){
+        const item=lawHit(hit,payload.generation_id);
+        if(!item)continue;
+        const equivalentSources=(Array.isArray(hit.equivalent_sources)?hit.equivalent_sources:[]).map(s=>lawHit(s,payload.generation_id))
+          .filter(s=>s&&s.title===item.title&&s.article===item.article);
+        const relatedSources=(Array.isArray(hit.related_sources)?hit.related_sources:[]).filter(s=>nonblank(s?.title)&&nonblank(s.relation))
+          .map(s=>({title:s.title,relation:s.relation}));
+        result.push({...item,key:'law-search:'+event.seq+':'+index,index,lawSearch:true,query:args.query,type:'regulation',siteName:'本机法规库',
+          status:'search-summary',excerpt:excerptText(hit.snippet)||excerptText(hit.opening),relatedSources,equivalentSources,
+          locators:item.article?[{label:item.article}]:[]});
+      }
     } else if (name === 'mcp__qx_knowledge__read_law') {
       const receipt=payload.receipt, ref=receipt?.native_ref;
       if (payload.state==='read' && receipt?.kind==='law' && ref?.kind==='law_markdown' &&
           /^[a-f0-9]{64}$/.test(ref.citation_id) && nonblank(ref.title) && nonblank(ref.quote) &&
-          integer(ref.start) && integer(ref.end) && ref.end>ref.start) {
+          integer(ref.start) && integer(ref.end) && ref.end>ref.start && args.generation_id===ref.generation_id&&
+          args.record_id===ref.record_id&&(!args.fragment_id||args.fragment_id===ref.fragment_id)&&
+          (!payload.citation_label||payload.citation_label==='LAW:'+ref.citation_id)) {
         const reference='LAW:'+ref.citation_id;
         result.push({key:reference,sourceId:reference,reference,lawReceipt:true,fixedReceipt:true,type:'regulation',
           title:ref.title,siteName:'本机法规库',status:'read-text',text:ref.quote,partial:true,excerpt:'',
           sha256:ref.raw_sha256,article:ref.article,coverage:payload.coverage??(payload.coverage_path==='receipt.coverage'?receipt.coverage:undefined),quality:payload.quality??receipt.quality,provenanceDetails:receipt.provenance,
-          editionId:ref.version_id,generation:ref.generation_id,
+          editionId:ref.version_id,generation:ref.generation_id,recordId:ref.record_id,fragmentId:ref.fragment_id,offset:args.offset??0,
+          ...lawEdition({...ref.metadata,format:ref.metadata?.source_format??receipt.provenance?.source_kind}),
           locators:[{label:[ref.article,'字符 '+ref.start+'–'+ref.end].filter(Boolean).join(' · '),reference}]});
       }
     } else if (name === 'mcp__qx_knowledge__read_precedent') {
@@ -302,7 +337,11 @@
     for (const event of events) {
       const d = event.data;
       if (event.type !== 'tool/call' || !nonblank(d.callId) || !nonblank(d.name)) continue;
-      if(/^mcp__qx_knowledge__(?:search_law|read_law|search_knowledge|read_knowledge|read_knowledge_citation)$/.test(d.name))model.localReads.push({turn:d.turn,seq:event.seq});
+      if(/^mcp__qx_knowledge__(?:search_law|read_law|search_knowledge|read_knowledge|read_knowledge_citation)$/.test(d.name)){
+        const attempt={turn:d.turn,seq:event.seq,callId:d.callId,toolName:d.name};
+        model.localReads.push(attempt);
+        if(d.name.endsWith('_law'))lawRequests.set(attempt,argumentsOf(event));
+      }
       const key = `${d.turn}:${d.callId}`, previous = calls.get(key);
       if (!calls.has(key)) calls.set(key, event);
       else if (previous?.seq !== event.seq) calls.set(key, null);
@@ -453,16 +492,70 @@
     return blocks.map((text,index) => ({label:'第'+chineseNumber(String(index+1))+'款',text}));
   }
 
-  function chineseNumber(digits) {
-    if (!/^[1-9]\d{0,3}$/.test(digits)) return digits;
-    const han = '零一二三四五六七八九', units = ['','十','百','千'];
-    return [...digits].map((d,i)=>d==='0' ? '零' : han[Number(d)]+units[digits.length-i-1])
-      .join('').replace(/零+/g,'零').replace(/零$/,'').replace(/^一十/,'十');
-  }
   const numberKey = label => label.normalize('NFKC').replace(/\d+/g,chineseNumber);
+
+  function lawSourcesForCall(model,{turn,callId,seq,beforeSeq=Infinity}){
+    if(!model?.authorizedLawTurns?.has(turn)||!nonblank(callId))return [];
+    const rows=[],results=new Set();
+    for(const source of model.sources){
+      if(!source.recorded||source.sessionId!==model.sessionId||source.turn!==turn||!(source.lawSearch||source.lawReceipt))continue;
+      for(const event of source.provenance){
+        if(event.callId!==callId||event.seq>=beforeSeq||seq!==undefined&&event.seq!==seq)continue;
+        rows.push({...sourceAtSeq(source,event.seq),callId});results.add(event.seq);
+      }
+    }
+    return results.size===1?rows.sort((a,b)=>(a.index??0)-(b.index??0)):[];
+  }
+
+  function lawOperationForMention(model,message,{action,title,article,extra=''}){
+    if(!model?.authorizedLawTurns?.has(message?.turn)||!nonblank(title)||typeof article!=='string'||message.sessionId!==model.sessionId||
+        !model.messages.some(m=>m.id===message.id&&m.seq===message.seq&&m.turn===message.turn))return null;
+    const method={search:'search_law',read:'read_law',search_law:'search_law',read_law:'read_law'}[action];
+    if(!method)return null;
+    const canonicalName=name=>name.trim().replace(/^《(.+)》$/,'$1').replace(/^中华人民共和国/,'');
+    const wanted=numberKey(article.normalize('NFKC').trim().replace(/^§?\s*(\d+)$/,'第$1条'));
+    if(wanted?!new RegExp('^'+articlePattern+'$').test(wanted):method!=='search_law')return null;
+    const name=canonicalName(title),sameLaw=s=>canonicalName(s.title)===name&&(!wanted||s.article&&numberKey(s.article)===wanted);
+    const queryKey=value=>value.normalize('NFKC').trim().replace(/^《([^《》]+)》/,'$1 ').replace(/^中华人民共和国/,'').trim().replace(/\s+/g,' ');
+    const matchesQuery=q=>nonblank(q)&&queryKey(q)===queryKey([name,extra].filter(Boolean).join(' '));
+    function mayReferToTarget(attempt){
+      const args=lawRequests.get(attempt);
+      if(method==='search_law'&&nonblank(args?.query)){
+        if(!wanted)return matchesQuery(args.query);
+        const query=args.query.normalize('NFKC'),articles=[...query.matchAll(new RegExp(articlePattern,'g'))];
+        if(articles.length&&!articles.some(m=>numberKey(m[0])===wanted))return false;
+        const named=lawName(query.slice(0,articles[0]?.index).trim());
+        return !named||canonicalName(named).includes(name)||name.includes(canonicalName(named));
+      }
+      if(method==='read_law'&&args?.record_id&&args.fragment_id){
+        const sameLocator=s=>s.generation===args.generation_id&&s.recordId===args.record_id&&s.fragmentId===args.fragment_id;
+        const available=model.sources.filter(s=>s.turn===message.turn&&s.sessionId===model.sessionId&&s.seq<message.seq)
+          .flatMap(s=>[s,...s.equivalentSources||[]]).filter(sameLocator);
+        if(available.length)return available.some(s=>!s.article||sameLaw(s));
+      }
+      return true;
+    }
+    let match=null;
+    for(const attempt of model.localReads){
+      if(attempt.turn!==message.turn||attempt.seq>=message.seq||attempt.toolName!=='mcp__qx_knowledge__'+method)continue;
+      const rows=lawSourcesForCall(model,{turn:message.turn,callId:attempt.callId,beforeSeq:message.seq});
+      if(!rows.length){
+        if(mayReferToTarget(attempt))return null;
+        continue;
+      }
+      if(!wanted&&!matchesQuery(rows[0].query))continue;
+      const sources=rows.filter(sameLaw);
+      if(!sources.length)continue;
+      if(match)return null;
+      match={turn:message.turn,callId:attempt.callId,seq:sources[0].latestSeq,sources};
+    }
+    return match;
+  }
 
   function lawProvision(source, {quote = '', context = ''} = {}) {
     const kb = source?.type==='document' && source.sharedLibrary && !source.legacyReference && KB.test(source.reference);
+    if(source?.lawSearch)return {title:source.title,article:source.article||'',paragraph:'',text:'',quote:'',
+      status:'summary',note:'该条来自检索结果，尚须读取对应版本原文。'};
     if(source?.lawReceipt)return {title:source.title,article:source.article||'',paragraph:'',text:source.text||'',quote,
       status:'partial',note:'已保存本次读取的条文范围。请结合行为时间、地域和修正关系核对适用条件。'};
     if (!source || (!kb && !['regulation','website'].includes(source.type))) return null;
@@ -614,6 +707,9 @@
     for (const ref of explicitReferences(saved.text)) {
       let source;
       if (ref.url) {
+        const target=new URL(ref.url);
+        if ((target.origin===window.location?.origin||['127.0.0.1','localhost','[::1]'].includes(target.hostname))&&
+            ['/api/qx-knowledge/answer-evidence','/api/qx-knowledge/citation'].includes(target.pathname)) continue;
         source = citedWebVersion(model, ref, saved) || {
           id:sourceId(model.sessionId, saved.turn, `unresolved:${ref.url}`), sessionId:model.sessionId, turn:saved.turn,
           type:'website', title:siteName(ref.url), url:ref.url, siteName:siteName(ref.url), excerpt:'', status:'unresolved',
@@ -640,11 +736,17 @@
       if (!source) continue;
       let cited = result.get(source.id);
       if (!cited) { cited = {...source,citedQuotes:[]}; result.set(source.id,cited); }
+      if (source.material?.citationContext) {
+        cited.materialCitations??=[];
+        if (!cited.materialCitations.some(item=>item.citationContext===source.material.citationContext))
+          cited.materialCitations.push(source.material);
+      }
       const quote = ref.quote || (hasSentence(source.text,ref.sentence) ? ref.sentence : '');
       if (quote && source.text?.includes(quote) && !cited.citedQuotes.includes(quote)) cited.citedQuotes.push(quote);
     }
     return [...result.values()];
   }
 
-  window.qxEvidenceModel = Object.freeze({build, safeUrl, findSource, explicitReferences, citationsForMessage, citedWebVersion, lawProvision, citationText, hasSentence});
+  window.qxEvidenceModel = Object.freeze({build, safeUrl, findSource, explicitReferences, citationsForMessage, citedWebVersion, lawProvision, citationText, hasSentence,
+    lawSourcesForCall,lawOperationForMention});
 })();

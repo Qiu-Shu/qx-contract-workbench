@@ -30,6 +30,62 @@ const search = (address=url,title='参考资料',turn=1,start=1) => [
 ];
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('law searches retain their actual candidates and versions; named operations bind only to a unique authorized call before that answer',()=>{
+  const generation='1'.repeat(32),record='2'.repeat(64),fragment='3'.repeat(64),version='4'.repeat(64);
+  const title='中华人民共和国公司法',article='第一百八十一条',locator={generation_id:generation,record_id:record,fragment_id:fragment,offset:0};
+  const hit={title,article,ambiguous:false,version_id:version,locator,version_candidate:{format:'law_markdown',filename_date_candidate:'2023-12-29'}};
+  const alternative={...hit,version_id:'b'.repeat(64),locator:{...locator,record_id:'c'.repeat(64)},version_candidate:{format:'upstream_law_json',reported_effective_date:'2024-07-01'}};
+  const grouped={...hit,equivalent_sources:[hit,alternative],related_sources:[{relation:'amends',title:'公司法修正决定'}]};
+  const search=(n,id,turn,matches=[grouped])=>[call(n,id,'mcp__qx_knowledge__search_law',{query:title+' '+article},turn),
+    result(n+1,id,{state:'ready',generation_id:generation,matches},undefined,turn)];
+  const quote='已经读取的法条原文。',citation_id='d'.repeat(64);
+  const read=[call(3,'r','mcp__qx_knowledge__read_law',locator),result(4,'r',{state:'read',citation_label:'LAW:'+citation_id,
+    receipt:{kind:'law',native_ref:{kind:'law_markdown',citation_id,generation_id:generation,record_id:record,fragment_id:fragment,
+      version_id:version,raw_sha256:version,title,article,start:6,end:6+quote.length,quote}}})];
+  const raw=build([...search(1,'s',1,[grouped,alternative]),...read,answer(5,'first','已保存'),
+    ...search(6,'s-again',1),answer(8,'later','重复检索'),answer(9,'other-turn','复述上轮',2)]);
+  const model={...raw,authorizedLawTurns:new Set([1,2])},mention={action:'search',title:'公司法',article:'第181条'};
+  const op=(m,i=0,q=mention)=>api().lawOperationForMention(m,m.messages[i],q);
+  const byCall=(m,opts)=>api().lawSourcesForCall(m,{turn:1,callId:'s',...opts});
+  assert.equal(byCall(raw).length,0);assert.equal(op(raw),null);
+  const rows=byCall(model,{seq:2});
+  assert.equal(rows.length,2);assert.ok(rows.every(s=>s.lawSearch&&s.status==='search-summary'&&!s.reference&&!s.text));
+  assert.equal(rows[0].query,title+' '+article);
+  assert.deepEqual(plain(rows.map(s=>s.editionId)),[version,alternative.version_id]);
+  assert.equal(rows[0].equivalentSources[1].versionCandidate.effectiveDate,'2024-07-01');
+  assert.equal(rows[0].relatedSources[0].title,'公司法修正决定');
+  assert.equal(api().lawProvision(rows[0]).status,'summary');
+  assert.equal(byCall(model,{seq:4}).length,0);assert.equal(byCall(model,{beforeSeq:2}).length,0);
+  const selected=op(model);assert.equal(selected.callId,'s');assert.equal(selected.seq,2);assert.equal(selected.sources.length,2);
+  const opened=op(model,0,{action:'read_law',title:'《'+title+'》',article:'§181'});assert.equal(opened.callId,'r');
+  assert.equal(opened.sources[0].text,quote);assert.equal(opened.sources[0].reference,'LAW:'+citation_id);
+  for(const q of [{...mention,title:'司法'},{...mention,article:'第十八条'},{...mention,article:'第181条之一'},{...mention,action:'unknown'}])
+    assert.equal(op(model,0,q),null);
+  assert.equal(op(model,1),null);assert.equal(op(model,2),null);
+  assert.equal(op({...model,authorizedLawTurns:new Set([2])}),null);
+  for(const keywords of ['', '股东 义务']){
+    const query=[title,keywords].filter(Boolean).join(' '),entries=search(1,'keyword',1,[grouped,alternative]);
+    entries[0].event.data.arguments=JSON.stringify({query});
+    const raw=build([...entries,answer(4,'m','已保存')]),m={...raw,authorizedLawTurns:new Set([1])};
+    const q={action:'search',title:'公司法',article:'',extra:keywords};
+    assert.equal(op(m,0,q)?.sources.length,2);
+    assert.equal(op(m,0,{...q,extra:keywords+' 缺少的词'}),null);
+    assert.equal(op(m,0,{...q,title:'刑法'}),null);
+  }
+  const failed=build([...search(1,'s',1),call(3,'failure','mcp__qx_knowledge__search_law',{query:title+article}),result(4,'failure',{matches:[hit]},undefined,1,true),answer(5,'m','已保存')]);
+  assert.equal(op({...failed,authorizedLawTurns:new Set([1])}),null);
+  for(const query of ['刑法 第一百八十一条','公司法 第十条']){
+    const unrelated=build([...search(1,'s',1),call(3,'f','mcp__qx_knowledge__search_law',{query}),result(4,'f',{state:'error'},undefined,1,true),answer(5,'m','保留成功记录')]);
+    assert.equal(op({...unrelated,authorizedLawTurns:new Set([1])})?.callId,'s');
+    assert.doesNotMatch(JSON.stringify(unrelated.localReads),new RegExp(query));
+  }
+  for(const [id,want] of [[record,null],['f'.repeat(64),'r']]){
+    const otherHit={...hit,title:'中华人民共和国刑法',locator:{...locator,record_id:'f'.repeat(64)}};
+    const afterRead=build([...search(1,'s',1,[otherHit]),...read,call(6,'f','mcp__qx_knowledge__read_law',{...locator,record_id:id}),result(7,'f',{},undefined,1,true),answer(8,'m','读回结果')]);
+    assert.equal(op({...afterRead,authorizedLawTurns:new Set([1])},0,{...mention,action:'read'})?.callId??null,want);
+  }
+});
+
 const lawName = '中华人民共和国合成资料查阅条例';
 const lawUrl = 'https://www.gov.cn/test-law';
 test('a public-case receipt follows its recorded type, source and read range',()=>{
@@ -223,7 +279,7 @@ test('contract receipts require a visible file, exact quote and matching saved l
   }
   const line=s=>'虚构合同.docx：“'+s+'” '+String.fromCharCode(96)+location+String.fromCharCode(96);
   const entries=receipt(1,'case-a','original');
-  for(const text of [line('40%'),line('未读内容'),line(quote).replace('虚构合同','另一合同'),location,
+  for(const text of [line('40%'),line('未读内容'),line(quote).replace('虚构合同','另一合同'),line(quote)+'。接下来还有其他结论。',location,
     '~~~\n'+line(quote)+'\n~~~','<!--\n'+line(quote)+'\n-->','[链接](https://example.org "'+line(quote)+'")']){
     const model=build([...entries,answer(3,'m',text)]);
     assert.equal(api().citationsForMessage(model,model.messages[0]).filter(s=>s.material).length,0,text);
@@ -231,6 +287,15 @@ test('contract receipts require a visible file, exact quote and matching saved l
   const good=build([...entries,answer(3,'m','- '+line(quote)),...receipt(4,'case-a','accepted_view','支付比例为20%')]);
   const cite=api().citationsForMessage(good,good.messages[0])[0];
   assert.equal(cite.text,quote);assert.equal(cite.material.location,location);
+  for(const suffix of ['。','！  ','；','.)','） 。']){
+    const replay=build([...entries,answer(3,'m',line(quote)+suffix)]);
+    assert.equal(api().citationsForMessage(replay,replay.messages[0])[0]?.material?.location,location,suffix);
+  }
+  const two=build([...receipt(1,'case-a','original',quote+'，款项应付至公司账户。'),
+    answer(3,'m',line(quote)+'。\n'+line('应付至公司账户')+'。\n'+line('付给个人账户')+'。')]);
+  const cited=api().citationsForMessage(two,two.messages[0]);
+  assert.equal(cited.length,1);
+  assert.deepEqual(plain(cited[0].materialCitations?.map(m=>m.quote)),[quote,'应付至公司账户']);
   assert.equal(cite.partial,true);assert.equal(cite.material.revisionMode,'original');assert.equal(cite.asOfSeq,3);
   const repeat=build([...entries,...receipt(3,'case-a','original'),answer(5,'m',line(quote))]);
   assert.equal(api().citationsForMessage(repeat,repeat.messages[0])[0].material.quote,quote);
@@ -238,6 +303,13 @@ test('contract receipts require a visible file, exact quote and matching saved l
     const model=build([...entries,...other,answer(5,'m',line(quote))]);
     assert.equal(api().citationsForMessage(model,model.messages[0]).length,0);
   }
+});
+
+test('a local receipt endpoint is not presented as a separate website cited by the answer',()=>{
+  const reference='LAW:'+'a'.repeat(64),path='/api/qx-knowledge/answer-evidence?sessionId=s&messageSeq=5&reference='+encodeURIComponent(reference);
+  const local='http://127.0.0.1:55426'+path,other='https://court.example'+path;
+  const model=build([answer(5,'m','['+reference+']('+local+') [参考网站]('+other+')')]);
+  assert.deepEqual(plain(api().citationsForMessage(model,model.messages[0]).map(source=>source.url)),[other]);
 });
 
 test('legal search records only supplied sources and never infers legal validity from an official domain',()=>{

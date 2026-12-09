@@ -133,9 +133,13 @@ window.qxCreateEvidenceHub=function(ctx,model,onUpdate=()=>{}){
   }
   function project(record){
     const raw=record.raw;if(!raw)return;
-    const sources=raw.sources.filter(s=>!s.lawReceipt||record.checks.get(s.turn)?.allowed===true);
-    const hiddenLawTurns=new Set(raw.sources.filter(s=>s.lawReceipt&&record.checks.get(s.turn)?.allowed!==true).map(s=>s.turn));
-    publish(record,'ready',hiddenLawTurns.size?{...raw,sources,hiddenLawTurns}:raw);
+    const authorizedLawTurns=new Set([...record.checks].filter(([,check])=>check.allowed).map(([turn])=>turn));
+    const hiddenLawTurns=new Set();
+    const sources=raw.sources.filter(s=>{
+      if(!(s.lawReceipt||s.lawSearch)||authorizedLawTurns.has(s.turn))return true;
+      hiddenLawTurns.add(s.turn);return false;
+    });
+    publish(record,'ready',{...raw,sources,hiddenLawTurns,authorizedLawTurns});
   }
   function forget(record){
     for(const item of record.checks.values())item.controller.abort();
@@ -160,7 +164,7 @@ window.qxCreateEvidenceHub=function(ctx,model,onUpdate=()=>{}){
   function lawStamps(raw,entries){
     // A scope pin or saved answer can become available after the first read. Retry on durable milestones.
     const stamps=new Map();
-    for(const s of raw.sources)if(s.lawReceipt)stamps.set(s.turn,(stamps.get(s.turn)||'')+'r'+s.latestSeq);
+    for(const s of raw.sources)if(s.lawReceipt||s.lawSearch)stamps.set(s.turn,(stamps.get(s.turn)||'')+'r'+s.latestSeq);
     let currentTurn;
     if(stamps.size)for(const {event:e} of entries){
       if(!e?.data)continue;
@@ -333,7 +337,7 @@ window.qxInstallEvidence=function(ctx,React){
           const card=[...(panel?.querySelectorAll('[data-evidence-row][data-selected]')||[])].find(row=>row.dataset.evidenceRow===rowKey);
           target=(returning&&card?.querySelector('[data-evidence-return]'))||card?.querySelector('.qx-evidence-detail > .qx-evidence-original')||
             card?.querySelector('.qx-evidence-source-actions :is(a[href],button:enabled)')||card?.querySelector('button');
-        }else target=panel?.querySelector('select');
+        }else target=panel?.querySelector('[data-law-operation-heading]')||panel?.querySelector('select');
       }
       if(target){stop();move(target,returning?activeTab:undefined)}
     }
@@ -360,30 +364,95 @@ window.qxInstallEvidence=function(ctx,React){
     occupied:id=>ctx.sidebarRight.openTabs.getSnapshot().some(tab=>tab.sessionId===id&&tab.kind!=='guide'&&tab.kind!==kind),
     open:id=>open(id),preserveFocus});
 
+  function referenceKind(reference){
+    if(reference.startsWith('LAW:'))return '法规引用';
+    if(reference.startsWith('CASE:'))return '案例引用';
+    return '资料引用';
+  }
+  function receiptLinks(data,message){
+    const links=new Map();
+    let caseNumber=0;
+    for(const source of citations(data,message)){
+      if(!source.recorded||!source.reference||!(source.lawReceipt||source.caseReceipt||source.documentId))continue;
+      const ref=source.reference;
+      let label=referenceKind(ref),href;
+      if(source.caseReceipt){
+        label='案例 '+(++caseNumber)+' · '+source.title;
+        href=source.url;
+      }else{
+        if(source.lawReceipt)label='《'+source.title.replace(/^《(.+)》$/,'$1')+'》'+(source.article||'');
+        else{
+          // The document title and locator text require a fresh access check in the evidence pane.
+          const chunk=source.locators?.[0]?.chunk;
+          if(Number.isSafeInteger(chunk))label+=' · 片段 '+(chunk+1);
+        }
+        const path=source.fixedReceipt?'answer-evidence?sessionId='+encodeURIComponent(data.sessionId)+'&messageSeq='+message.seq+'&':'citation?';
+        href=window.location.origin+'/api/qx-knowledge/'+path+'reference='+encodeURIComponent(ref);
+      }
+      links.set(ref,{source,label:label.replace(/\s+/g,' ').trim(),href});
+    }
+    return links;
+  }
+  function receiptTarget(href){
+    return href?.startsWith('/api/qx-knowledge/')?window.location.origin+href:href;
+  }
+  function markdownLabel(label){
+    return label.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/[\\[\]*_`~|]/g,'\\$&');
+  }
+  function lawTitle(source){
+    return '《'+source.title.replace(/^《(.+)》$/,'$1')+'》'+(source.article||'');
+  }
+  const operationCache=new WeakMap();
+  const mentionKey=m=>JSON.stringify([m.action,m.title,m.article,m.extra,m.outcome]);
+  function operations(data,message){
+    let cache=operationCache.get(data);
+    if(!cache){cache=new Map();operationCache.set(data,cache)}
+    if(cache.has(message))return cache.get(message);
+    const byMention=new Map(),byHref=new Map();
+    for(const mention of window.qxCitationLayout?.lawToolMentions?.(message.text)||[]){
+      const key=mentionKey(mention);
+      if(byMention.has(key)||mention.outcome==='failed')continue;
+      const op=modelApi.lawOperationForMention?.(data,message,mention);
+      if(!op)continue;
+      const href=window.location.origin+'/#qx-law-operation-'+encodeURIComponent(data.sessionId)+'-'+message.seq+'-'+op.seq;
+      byMention.set(key,href);byHref.set(href,op);
+    }
+    const result={byMention,byHref};cache.set(message,result);return result;
+  }
   function linkedBlocks(blocks,sessionId,messageId){
-    if(!messageId||!Array.isArray(blocks)||!blocks.some(block=>block.kind==='text'&&/(?:KB|LAW|CASE):/.test(block.text)))return blocks;
+    if(!Array.isArray(blocks)||!blocks.some(block=>block.kind==='text'&&/(?:KB|LAW|CASE):|qx_knowledge(?:\.|__)(?:search|read)_law/.test(block.text)))return blocks;
     const data=hub.store(sessionId).getSnapshot().model,message=data.messages.find(item=>item.id===messageId);
-    if(!message)return blocks;
-    const references=new Set(citations(data,message).filter(item=>item.recorded&&(item.documentId||item.lawReceipt||item.caseReceipt&&item.url)).map(item=>item.reference));
-    if(!references.size)return blocks;
+    const links=message?receiptLinks(data,message):new Map();
     return blocks.map(block=>{
       if(block.kind!=='text')return block;
       let text=block.text;
-      for(const {reference,at,inLink,markupStart,markupEnd} of modelApi.explicitReferences(block.text).reverse()){
-        if(reference&&!inLink&&references.has(reference)){
-          // The native Markdown renderer only links supported destinations. Use the actual
-          // owner-only citation endpoint so modified clicks also have a meaningful target.
-          const item=citations(data,message).find(s=>s.reference===reference);
-          const path=item?.fixedReceipt?'answer-evidence?sessionId='+encodeURIComponent(sessionId)+'&messageSeq='+message.seq+'&':'citation?';
-          const href=item.caseReceipt?item.url:window.location.origin+'/api/qx-knowledge/'+path+'reference='+encodeURIComponent(reference);
-          text=text.slice(0,markupStart??at)+'['+reference+']('+href+')'+text.slice(markupEnd??at+reference.length);
-        }
+      for(const {reference,at,inLink,linkTarget,definition,markupStart,markupEnd} of modelApi.explicitReferences(block.text,true).reverse()){
+        if(!reference||!window.qxCitationLayout.receiptIdentifier(reference))continue;
+        const link=links.get(reference);
+        const label=link&&(!inLink||link.href===receiptTarget(linkTarget))?link.label:referenceKind(reference)+'（待核对）';
+        const escaped=markdownLabel(label);
+        const replacement=link?.href&&!inLink?'['+escaped+']('+link.href+')':escaped;
+        if(definition)text=text.slice(0,definition.start)+'['+definition.key+']'+text.slice(definition.end);
+        text=text.slice(0,markupStart??at)+replacement+text.slice(markupEnd??at+reference.length);
+      }
+      for(const mention of (window.qxCitationLayout?.lawToolMentions?.(text)||[]).reverse()){
+        const href=message&&operations(data,message).byMention.get(mentionKey(mention));
+        const label=markdownLabel(mention.label||lawTitle(mention));
+        const extra=mention.extra?'（'+markdownLabel(mention.extra)+'）':'';
+        text=text.slice(0,mention.at)+(href?'['+label+']('+href+')':label)+extra+text.slice(mention.end);
       }
       return text===block.text?block:{...block,text};
     });
   }
   window.qxEvidenceLinkedBlocks=linkedBlocks;
   disposers.push(()=>{if(window.qxEvidenceLinkedBlocks===linkedBlocks)delete window.qxEvidenceLinkedBlocks});
+  function materials(sessionId,messageId){
+    if(!messageId||current()!==sessionId)return [];
+    const data=hub.store(sessionId).getSnapshot().model,message=data.messages.find(item=>item.id===messageId);
+    return message?citations(data,message).flatMap(source=>source.recorded&&source.materialCitations||[]):[];
+  }
+  window.qxEvidenceMaterials=materials;
+  disposers.push(()=>{if(window.qxEvidenceMaterials===materials)delete window.qxEvidenceMaterials});
 
   function useEvidence(sessionId){
     const store=React.useMemo(()=>hub.store(sessionId),[sessionId]);
@@ -524,16 +593,21 @@ window.qxInstallEvidence=function(ctx,React){
       const quote=canHighlight&&(law?law.quote:citation.quote)||'';
       const showSavedText=law&&canHighlight&&body!==displayText;
       const status=law?.status==='failed'?'failed':source.status;
+      const positions=(source.locators||[]).map(locator=>{
+        if(/^(?:word\/document\.xml|page|image|xlsx|text):/.test(locator.label))
+          return window.qxSourcePosition?.({...locator,location:locator.label})||'原文片段';
+        return locator.label||[locator.article,window.qxSourcePosition?.(locator),locator.caseNo].filter(Boolean).join(' · ');
+      }).filter(Boolean);
       return h('article',{key,className:'qx-evidence-source','data-source-id':source.id,'data-evidence-row':key,'data-selected':expanded||undefined},
         h('div',{className:'qx-evidence-source-meta'},h('span',null,labels[source.type]||'类型待核对'),h('span',{className:'qx-evidence-cited'},message?'回答引用':'工具查阅'),
           h('span',{className:'qx-evidence-status','data-status':status},(source.partial||source.truncated)&&status==='read-text'?'已读片段':statuses[status]||'链接待核对')),
         h('button',{type:'button',className:'qx-evidence-source-title','aria-expanded':expanded,onClick:()=>{setSelected(expanded?'':key);setCitation({});setNotice('');if(!expanded&&scope==='latest')setScope(message?.turn??source.turn)}},
-          law?(law.title?'《'+law.title+'》':'法规名称待核对'):source.title||source.siteName||'未命名来源',
+          law?(law.title?'《'+law.title+'》':'法规名称待核对'):source.lawSearch?lawTitle(source):source.title||source.siteName||'未命名来源',
           law?.article&&h('span',{'data-law-location':''},' '+law.article+(law.paragraph||''))),
         h('p',{className:'qx-evidence-domain'},law&&!law.title&&source.title&&source.title!==source.siteName&&'来源标题 · '+source.title+' · ',
           source.siteName||'本对话材料',source.publishedAt&&h('span',null,' · '+source.publishedAt),
           (scope==='all'||message&&source.turn!==message.turn)&&h('span',null,' · 第 '+source.turn+' 轮取得')),
-        !expanded&&source.type==='document'&&source.locators?.length>0&&h('p',{className:'qx-evidence-location'},source.locators.map(locator=>locator.label).filter(Boolean).join(' · ')),
+        !expanded&&source.type==='document'&&positions.length>0&&h('p',{className:'qx-evidence-location'},positions.join(' · ')),
         !expanded&&source.citedQuotes?.length>0?h('p',{className:'qx-evidence-excerpt'},'“'+source.citedQuotes.join('” · “')+'”'):
           !expanded&&source.excerpt&&h('p',{className:'qx-evidence-excerpt'},source.excerpt),
         expanded&&h('div',{className:'qx-evidence-detail'},
@@ -542,7 +616,7 @@ window.qxInstallEvidence=function(ctx,React){
             source.status==='search-summary'&&h('p',{className:'qx-evidence-hint'},source.url?'当前保存的是检索摘要，请打开原网页核对正文。':'当前显示的是检索命中的资料片段。'),
           !law&&source.status==='unresolved'&&h('p',{className:'qx-evidence-hint'},source.recorded===false?'回答提供了这个链接，当前已加载记录中尚无对应的检索或读取结果。':'本次未取得可核对的正文，请打开来源检查。'),
           !law&&source.status==='read-text'&&h('p',{className:'qx-evidence-hint'},source.partial?'以下为本次读取的文档片段，并非完整文件。':source.truncated?'仅保存了部分正文；可打开原网页继续核对。':'以下为本次读取时保存的正文。'),
-          (!law||lawFile)&&source.locators?.length>0&&h('div',{className:'qx-evidence-locators'},source.locators.map((locator,i)=>h('span',{key:i},locator.label||[locator.article,locator.page&&`第 ${locator.page} 页`,locator.paragraph&&`第 ${locator.paragraph} 段`,locator.line&&`第 ${locator.line} 行`,locator.caseNo].filter(Boolean).join(' · ')))),
+          (!law||lawFile)&&positions.length>0&&h('div',{className:'qx-evidence-locators'},positions.map((label,i)=>h('span',{key:i},label))),
           !law&&quote&&(body.indexOf(quote)<0||body.indexOf(quote)!==body.lastIndexOf(quote))&&h('p',{className:'qx-evidence-hint'},'引文在这份原文中未能唯一定位。'),
           passage(displayText,quote,key,canHighlight?(law?.article?'条款原文':'已保存原文'):'来源摘要'),
           checked?.row_preview?.mime==='image/png'&&Number.isSafeInteger(checked.row_preview.page)&&Number.isSafeInteger(checked.row_preview.row)&&
@@ -553,7 +627,7 @@ window.qxInstallEvidence=function(ctx,React){
           laterRead&&checkedLaw?.note&&h('p',{className:'qx-evidence-hint'},checkedLaw.note),
           laterRead&&passage(checked.text,checkedLaw?.quote||'',key+'-checked','本次核对的资料原文'),
           source.sourceQuality&&(!source.restricted||checked)&&h('div',{className:'qx-evidence-hint'},
-            h('p',null,source.sourceQuality.type_candidates?.map(t=>({draft_rule:'草案',historical_form:'历史模板',template:'模板',example_report:'项目报告',practice_guide:'实务参考',due_diligence_checklist:'尽调清单'}[t]||t)).join(' · '),
+            h('p',null,source.sourceQuality.type_candidates?.map(t=>({draft_rule:'草案',historical_form:'历史模板',template:'模板',example_report:'项目报告',practice_guide:'实务参考',due_diligence_checklist:'尽调清单'}[t]||'资料类型待核对')).join(' · '),
               source.sourceQuality.allowed_use==='private_review'&&' · 仅限私下复核'),
             h('p',null,source.sourceQuality.use_notice),
             source.sourceQuality.page_coverage&&h('p',null,'PDF 入库覆盖（页） · 共 ',source.sourceQuality.page_coverage.total??'未知',
@@ -567,8 +641,7 @@ window.qxInstallEvidence=function(ctx,React){
             source.sourceQuality.title_conflict_candidate&&h('p',null,'文件名与正文标题存在差异，需核对。'),
             source.sourceQuality.warning_count>0&&h('p',null,'解析记录含 '+source.sourceQuality.warning_count+' 项提示。')),
           source.lawReceipt&&h('div',{className:'qx-evidence-hint'},
-            h('p',null,source.provenanceDetails?.filename||source.title,' · 已保存版本 ',source.editionId?.slice(0,12),
-              source.provenanceDetails?.json_pointer&&' · JSON '+source.provenanceDetails.json_pointer),
+            h('p',null,source.provenanceDetails?.filename||source.title,message?' · 回答时保存的版本':' · 查阅时保存的版本'),
             h('p',null,source.coverage?.next?'该条仍有未读部分。':'已到本次定位片段末尾。',
               source.quality?.official_comparison?.comparison==='exact'?'指定范围与公布文本逐字一致。':
               source.quality?.official_comparison?.comparison==='different'?'指定范围与公布文本存在差异。':'此段与公布文本的对应关系待核验。','法律效力与结论支持度待核验。'),
@@ -595,9 +668,36 @@ window.qxInstallEvidence=function(ctx,React){
             message&&h('button',{type:'button','data-evidence-return':'',onClick:()=>void goBack(message)},'返回引用')),
           showSavedText&&h('details',{className:'qx-evidence-provenance'},h('summary',null,lawFile?'查看已保存的资料片段':'查看已保存的网页正文'),passage(body,'',key+'-full','已保存原文')),
           source.provenance?.length>0&&h('details',{className:'qx-evidence-provenance'},h('summary',null,'查看来源记录'),h('ul',null,
-            source.provenance.map((event,i)=>h('li',{key:i},event.toolName+' · '+event.callId+' · 记录 '+event.seq))),
+            source.provenance.map((event,i)=>h('li',{key:i},({ 'read-text':'读取原文','search-summary':'检索摘要',unresolved:'来源待核对' }[event.status]||'查阅来源')+' · 记录 '+event.seq))),
             message&&h('p',null,'引用回答 · 第 '+message.turn+' 轮 · 记录 '+message.seq)),
           source.url&&h('p',{className:'qx-evidence-url'},source.url)));
+    }
+    const params=info.tab.navigation.params;
+    if(params?.lawCallId){
+      const results=modelApi.lawSourcesForCall(model,{turn:params.turn,callId:params.lawCallId,seq:params.lawResultSeq,beforeSeq:params.asOfSeq});
+      const search=results[0]?.lawSearch,answer=model.messages.find(m=>m.id===params.messageId&&m.seq===params.asOfSeq&&m.turn===params.turn);
+      const version=s=>[s.sourceLabel,s.versionCandidate?.promulgationDate&&'标注公布日期 '+s.versionCandidate.promulgationDate,
+        s.versionCandidate?.effectiveDate&&'标注施行日期 '+s.versionCandidate.effectiveDate,
+        !s.versionCandidate?.promulgationDate&&s.versionCandidate?.filenameDate&&'文件标注日期 '+s.versionCandidate.filenameDate].filter(Boolean).join(' · ');
+      return h('section',{ref:root,className:'qx-evidence','data-qx-ui':true,'aria-label':'法条详情',
+        'data-law-operation-seq':params.lawResultSeq,'data-law-operation-action':results.length?(search?'search_law':'read_law'):undefined},
+        h('header',{className:'qx-evidence-header'},h('div',null,h('h2',{tabIndex:-1,'data-law-operation-heading':''},results.length?(search?'法条检索结果':'已读取的法条原文'):'法条详情'),
+          results.length>0&&h('p',null,search?'本次检索返回 '+results.length+' 条候选':'本次读取保存的原文'),
+          search&&results[0].query&&h('p',null,'检索词 · ',results[0].query))),
+        !results.length&&h('p',{className:'qx-evidence-empty',role:'status'},'当前无法核对这次查阅的详情。'),
+        results.map((s,i)=>h('article',{key:s.id,className:'qx-evidence-source','data-source-id':s.id},
+          h('h3',null,search&&results.length>1?'候选 '+(i+1)+' · ':'',lawTitle(s)),
+          h('p',{className:'qx-evidence-domain'},version(s)),
+          search?s.excerpt&&h('p',{className:'qx-evidence-excerpt'},s.excerpt):
+            h('div',{className:'qx-evidence-detail'},h('p',null,'本次读回 '+Array.from(s.text).length+' 个字符'),
+              passage(s.text,'',s.id,'本次读取的法条原文')),
+          s.equivalentSources?.length>0&&h('div',null,h('h4',null,'等价来源（'+s.equivalentSources.length+'）'),
+            h('ul',null,s.equivalentSources.map((row,j)=>h('li',{key:j},lawTitle(row),' · ',version(row))))),
+          s.relatedSources?.length>0&&h('div',null,h('h4',null,'相关资料'),h('ul',null,s.relatedSources.map((row,j)=>
+            h('li',{key:j},row.title)))))),
+        h('div',{className:'qx-evidence-source-actions'},answer&&h('button',{type:'button',onClick:()=>void goBack(answer)},'返回回答'),
+          h('button',{type:'button',onClick:event=>open(sessionId,undefined,{turn:params.turn},event)},'查看本轮全部依据')),
+        notice&&h('p',{role:'status'},notice));
     }
     return h('section',{ref:root,className:'qx-evidence','data-qx-ui':true,'aria-label':'本对话引用依据'},
       h('header',{className:'qx-evidence-header'},h('div',null,h('h2',null,'引用与依据'),h('p',{'aria-live':'polite'},`回答引用 ${rows.filter(row=>row.message).length} · 来源 ${new Set(sources.filter(source=>source.recorded).map(source=>source.id)).size}`)),
@@ -636,7 +736,7 @@ window.qxInstallEvidence=function(ctx,React){
     if(!check)return h('p',{role:'status'},'正在核对本回答的本地引用…');
     const missing=lawHidden?[{reason:'当前回答的资料范围或读取记录无法核对。'}]:check.missing;
     if(missing.length)return h('section',{'aria-label':'引用待核对'},h('strong',null,'本回答有引用待核对'),
-      h('ul',null,missing.map((r,i)=>h('li',{key:i},r.reference&&r.reference+' · ',r.reason))));
+      h('ul',null,missing.map((r,i)=>h('li',{key:i},r.reference&&referenceKind(r.reference)+' · ',r.reason))));
     return h('p',{className:'qx-evidence-hint'},'已核对固定版本原文。结论支持度与法律适用仍需复核。');
   }
   function ReplyBoundary({sessionId,messageId,messageSeq,turn,children}){
@@ -650,7 +750,14 @@ window.qxInstallEvidence=function(ctx,React){
     function clicked(event){
       if(!message||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
       const anchor=event.target.closest?.('a[href],code[data-qx-source-label]');if(!anchor||!root.current?.contains(anchor))return;
-      const href=anchor.getAttribute('href')||'',url=modelApi.safeUrl(href);
+      const href=receiptTarget(anchor.getAttribute('href')||'');
+      if(href.startsWith(window.location.origin+'/#qx-law-operation-')){
+        const op=operations(model,message).byHref.get(href);
+        event.preventDefault();event.stopPropagation();
+        if(op)open(sessionId,undefined,{turn:op.turn,lawCallId:op.callId,lawResultSeq:op.seq,messageId,asOfSeq:message.seq},event,anchor);
+        return;
+      }
+      const url=modelApi.safeUrl(href);
       const text=anchor.textContent.trim(),links=citations(model,message);
       const block=anchor.closest('td,th,p,li,blockquote');
       let source,before='',after='',previous,next;
@@ -671,18 +778,20 @@ window.qxInstallEvidence=function(ctx,React){
       if(anchor.tagName==='CODE'){
         const matches=links.filter(item=>item.material?.location===text&&block?.textContent.includes(item.material.quote));
         if(matches.length===1)source=matches[0];
-      }else if(/^CASE:[a-f0-9]{64}$/.test(text)){
-        source=links.find(item=>item.caseReceipt&&item.reference===text&&item.url===url);
-      }else if(href.startsWith(window.location.origin+'/api/qx-knowledge/answer-evidence?')||href===window.location.origin+'/api/qx-knowledge/citation?reference='+encodeURIComponent(text)||!url){
-        source=links.find(item=>item.reference===text);
       }else{
-        const matches=links.filter(item=>item.url===url);
-        if(matches.length===1)source=matches[0];
-        else if(matches.length>1){
-          const version=modelApi.citedWebVersion(model,{url,...citation},message);
-          source=matches.find(item=>item.id===version?.id);
-          if(!source&&open(sessionId,undefined,{turn:message.turn,uncertainVersion:true},event,anchor)){
-            event.preventDefault();event.stopPropagation();return;
+        // Local URLs pin the saved answer and receipt. Cases can share one public URL.
+        const receipt=[...receiptLinks(model,message).values()].find(item=>item.href&&item.href===href&&(!item.source.caseReceipt||item.label===text));
+        if(receipt)source=receipt.source;
+        else if(href.startsWith(window.location.origin+'/api/qx-knowledge/'))return;
+        else if(url){
+          const matches=links.filter(item=>item.url===url);
+          if(matches.length===1)source=matches[0];
+          else if(matches.length>1){
+            const version=modelApi.citedWebVersion(model,{url,...citation},message);
+            source=matches.find(item=>item.id===version?.id);
+            if(!source&&open(sessionId,undefined,{turn:message.turn,uncertainVersion:true},event,anchor)){
+              event.preventDefault();event.stopPropagation();return;
+            }
           }
         }
       }
@@ -709,16 +818,27 @@ window.qxInstallEvidence=function(ctx,React){
       [...linked.values()].some(source=>source.status==='unresolved')&&h('span',{className:'qx-evidence-pending'},'含待核对链接'));
   }
   // The default tool viewer prints raw persisted JSON, including old private titles and paragraphs.
-  function KnowledgeToolCard({sessionId,callId,phase,block,law}){
+  function KnowledgeToolCard({sessionId,callId,phase,block,label,tool}){
     const {model}=useEvidence(sessionId);
+    if(tool==='search_law'||tool==='read_law'){
+      const calls=model.localReads?.filter(c=>c.callId===callId&&c.toolName==='mcp__qx_knowledge__'+tool)||[];
+      const call=calls.length===1&&calls[0];
+      const results=call&&phase==='result'&&!block?.isError?modelApi.lawSourcesForCall(model,{turn:call.turn,callId}):[];
+      if(results.length){
+        const titles=[...new Set(results.map(lawTitle))],seq=results[0].latestSeq;
+        return h('div',{className:'qx-evidence-turn'},h('button',{type:'button',onClick:event=>
+          open(sessionId,undefined,{turn:call.turn,lawCallId:callId,lawResultSeq:seq},event)},titles[0]+(titles.length>1?' 等 '+titles.length+' 项':'')),
+          h('span',null,tool==='search_law'?'检索结果':'已读原文'));
+      }
+      return h('div',{className:'qx-evidence-turn'},phase==='result'?(block?.isError?'法规查阅未完成':'法规查阅记录'):'正在查阅法规');
+    }
     const source=model.sources.find(s=>s.provenance?.some(p=>p.callId===callId));
-    const label=law?'法规':'律所资料';
     return h('div',{className:'qx-evidence-turn'},h('span',null,phase==='result'?(block?.isError?'资料查阅未完成':label+'查阅记录'):'正在查阅'+label),
       source&&h('button',{type:'button',onClick:event=>open(sessionId,undefined,{turn:source.turn},event)},'核对本轮资料'));
   }
-  for(const tool of ['list_knowledge','search_knowledge','read_knowledge','read_knowledge_citation','search_law','read_law'])
+  for(const tool of ['list_knowledge','search_knowledge','read_knowledge','read_knowledge_citation','search_law','read_law','search_precedent','read_precedent'])
     disposers.push(ctx.slots.inject('tool.call.toolview',()=>ctx.slots.register({
-      name:'tool.call.toolview',key:'mcp__qx_knowledge__'+tool,inject:sessionId=>({sessionId,law:tool.endsWith('_law')})},KnowledgeToolCard)));
+      name:'tool.call.toolview',key:'mcp__qx_knowledge__'+tool,inject:sessionId=>({sessionId,tool,label:tool.endsWith('_law')?'法规':tool.endsWith('_precedent')?'案例':'律所资料'})},KnowledgeToolCard)));
   for(const [name,Component] of [['sidebar.right.pane.tab',Panel],['sidebar.right.pane.tab.title',SourceTitle]])
     disposers.push(ctx.slots.inject(name,()=>ctx.slots.register({name,key:provider},Component)));
   disposers.push(ctx.slots.inject('conversation.chat.turnTail',()=>ctx.slots.register({name:'conversation.chat.turnTail',id:'qx-evidence-sources',order:20},TurnSources)));

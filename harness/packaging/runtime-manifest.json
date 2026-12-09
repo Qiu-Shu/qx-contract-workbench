@@ -137,6 +137,12 @@
       "inputSha256": "986704f240f4d65231d9f8ab9a8ca57eb1b1b2ffcad332e1c85d9edded61d7f5"
     },
     {
+      "package": "@deepseek-ai/dsh-client-ui-attachment",
+      "version": "0.2.2-alpha.2",
+      "path": "lib/client.js",
+      "inputSha256": "85e785d1807774d14c9a28a3e5eb2c90e5e8f7b2fcd90f8d56577764e432984d"
+    },
+    {
       "package": "@deepseek-ai/dsh-client-ui-conversation",
       "version": "0.2.2-alpha.2",
       "path": "lib/client.js",

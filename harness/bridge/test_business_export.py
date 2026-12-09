@@ -43,8 +43,8 @@ def test_internal_export_distinguishes_old_citation_from_current_material(cases)
     old_section, current_section = text.split('当前关联材料版本', 1)
 
     assert (citation['sha256'] in old_section and current['sha256'] not in old_section
-            and '引用版本：1' in old_section and '片段：0' in old_section
-            and '记录时原文匹配：matched' in old_section and '金额35000元' in old_section
+            and '引用版本：1' in old_section and '正文第 1 至' in old_section
+            and '记录时原文核对：已匹配' in old_section and '金额35000元' in old_section
             and current['sha256'] in current_section and '版本 2' in current_section)
 
 
@@ -136,4 +136,74 @@ def test_knowledge_reference_export_requires_current_case_and_unchanged_note_pro
         with pytest.raises(Exception,match='本地引用'):api.export_case(*args,ctx=ctx)
     with pytest.raises(Exception,match='本地引用'):api.export_case(*args)
     ctx=SimpleNamespace(request_context=SimpleNamespace(meta={'qxExportEvidence':{'project':case_id,'notes':{note['id']:note['content_sha256']}}}))
-    assert content in word_text(api.export_case(*args,ctx=ctx))
+    visible = word_text(api.export_case(*args,ctx=ctx))
+    assert '逐字合成原句。' in visible and '法规出处待核对' in visible and 'LAW:' not in visible
+    ref = 'LAW:'+'e'*64
+    ctx.request_context.meta['qxExportEvidence']['labels'] = {note['id']:{ref:'《合成登记办法》第二条'}}
+    assert '《合成登记办法》第二条' in word_text(api.export_case(*args,ctx=ctx))
+    assert note['content'] == content
+
+
+def test_export_formats_material_coordinates():
+    from material_scan import location_label
+    assert location_label({'location':'word/document.xml:body/tbl[2]/tr[3]/tc[1]/p[4]:chars:0-10'}) == 'Word 表格 2，第 3 行第 1 列，第 4 段'
+    assert location_label({'location':'word/document.xml:/w:document/w:body/w:p[6]:chars:0-4'}) == 'Word 正文第 6 段'
+    assert location_label({'location':'page:3:native:chars:2-8'}) == '第 3 页，第 3 至 8 个字符'
+    assert location_label({'location':'text:10:chars:2-8'}) == '正文第 13 至 18 个字符'
+
+
+def test_case_word_titles_are_readable_and_the_original_record_can_still_be_located(cases):
+    cid=cases.create('例案')['id']
+    first=cases.add_note(cid,'timeline','（2026）京01民终123号。',source='oral')
+    second=cases.add_note(cid,'old_plugin_kind','已有正文',source='Alice (case team)')
+    result=api.export_case(cid,note_ids=[first['id'],second['id']])
+    doc=Document(result['path'])
+    headings=[p.text for p in doc.paragraphs if p.style.name=='Heading 2']
+    assert headings[:2]==['记录 1 · 时间线','记录 2 · 案件记录']
+    text='\n'.join(p.text for p in doc.paragraphs)
+    assert '记录来源：当事人口述' in text and 'Alice (case team)' in text and '（2026）京01民终123号。' in text
+    assert first['id'] not in text and second['id'] not in text and 'old_plugin_kind' not in text
+    names=doc.element.xpath('.//w:bookmarkStart/@w:name')
+    assert names==['QxNote'+n['id'].replace('-','') for n in (first,second)]
+    assert result['note_ids']==[first['id'],second['id']]
+
+
+def test_word_draft_formats_citations_without_rewriting_examples_or_court_numbers(cases):
+    from case_export_evidence import citation_text
+    law = 'LAW:'+'a'*64
+    case = 'CASE:'+'b'*64
+    kb = 'KB:12345678-1234-1234-1234-123456789abc:2:'+'c'*12+':'+'d'*16
+    href = 'http://127.0.0.1:5001/api/qx-knowledge/answer-evidence?reference=LAW%3A'+'a'*64
+    example = f'示例：`{law}`'
+    code = f'```text\n{case}\n```'
+    relative=href.removeprefix('http://127.0.0.1:5001')
+    external='https://court.example.invalid/case?no=123'
+    assert citation_text(f'[{law}]({external})', {law:'《已核对法规》第二条'}) == f'[法规出处待核对]({external})'
+    body = f'（2026）京01民终123号。 [**{law}**]({href})\n“已登记。” `{kb}`\n据案例 {case}\n{example}\n{code}\n| 引文 | `word/document.xml:body/p[3]:chars:0-12` |\n另见 {href}。和 [同一法条]({relative})。[法院网页]({external})'
+    text = word_text(api.material_server.write_word_draft('显示.docx','引用',body))
+    assert '（2026）京01民终123号。 法规出处待核对' in text and '“已登记。” 资料出处待核对' in text
+    assert '据案例 案例出处待核对' in text and href not in text
+    assert example in text and code in text and '| 引文 | Word 正文第 3 段 |' in text
+    assert f'另见 法规出处待核对。和 同一法条。[法院网页]({external})' in text and '/api/qx-knowledge/' not in text
+
+
+def test_media_scripts_and_printed_exports_project_the_same_source_without_rewriting_the_source_ledger():
+    from io import BytesIO
+    from types import SimpleNamespace
+    from media.exports import render_files
+    token='CASE:'+'e'*64
+    speech='合成案例。 '+token
+    shot=dict(script_segment_ids=['one'],shot_size='近景',camera_position='正面',estimated_duration_ms=3000,
+              subject_action='',movement_intent='',lighting_note='',audio_note='',equipment_required=[],simple_alternative='')
+    claim=dict(source_ref='source',evidence_quote=speech,law_name='',law_status='',applicability='',effective_at='')
+    values={'project':{'title':'题目'},'script':{'segments':[{'id':'one','text':speech}],'titles':['题目'],'caption':'发布','cover_text':'封面'},
+            'brief':{'audience':'律师','angle':'案例','pending':[speech],'claims':[claim]},
+            'shooting_plan':{'shots':[shot],'shooting_checklist':[speech]},
+            'source':dict(title='案例',url='https://court.example.invalid',published_at='',event_at='',fetched_at='',
+                          content_origin='',content_scope='',verification='')}
+    store=SimpleNamespace(load=lambda ref:{'value':values[ref if isinstance(ref,str) else ref.kind]})
+    files=render_files(store,[SimpleNamespace(kind=kind) for kind in ('project','script','brief','shooting_plan')],'draft')
+    for name in ('script.md','teleprompter.txt','brief.md','shooting_checklist.md','shot_list.csv'):
+        assert '合成案例。 案例出处待核对' in files[name].decode('utf-8-sig') and token.encode() not in files[name]
+    assert '合成案例。 案例出处待核对' in [p.text for p in Document(BytesIO(files['script.docx'])).paragraphs]
+    assert token.encode() in files['sources.json'] and values['script']['segments'][0]['text']==speech

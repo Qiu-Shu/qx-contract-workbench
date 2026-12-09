@@ -1,7 +1,8 @@
 // Local-only reviewer. Only the confirmed File is handed back to the uploader.
 (()=>{
   if(window.qxPrivacyReview)return;
-  let queue=Promise.resolve(),activeCancel,disposed=false;
+  const queues=new WeakMap(),activeCancels=new Set();
+  let disposed=false;
   const style=document.createElement('style');
   style.textContent=`
   .qx-review{position:fixed;z-index:9000;inset:56px 0 0 auto;width:min(1180px,100vw);display:flex;flex-direction:column;background:var(--qx-ui-bg);color:var(--qx-ui-text);border-left:1px solid var(--qx-ui-border);font:14px/1.65 var(--qx-ui-font);box-sizing:border-box}
@@ -27,7 +28,7 @@
   document.head.append(style);
   const node=(tag,text,attrs={})=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;};
   const tokens=text=>[...text.matchAll(/【脱敏-[^\n】]+】/g)];
-  function present(preview,{signal,isCurrent,label,position}){
+  function present(preview,{signal,isCurrent,reviewHost,label,position}){
     return new Promise((resolve,reject)=>{
       if(disposed||signal.aborted||!isCurrent())return reject(Error('页面或会话已切换，附件未发送。'));
       const panel=node('aside',undefined,{class:'qx-review',role:'dialog','aria-label':'脱敏复核',tabindex:'-1'});
@@ -39,7 +40,8 @@
       const comparison=node('div',undefined,{class:'qx-review-comparison'}),sourcePane=node('section',undefined,{class:'qx-review-pane'}),reviewPane=node('section',undefined,{class:'qx-review-pane'});
       const originalText=node('pre',preview.original_text,{'data-original':'',class:'qx-review-text',tabindex:'0',role:'region','aria-label':'原文对照（仅本机）'});
       sourcePane.append(node('label','原文对照（仅本机）'),originalText);
-      const title=node('label','最终发送文字 · 高亮可直接编辑',{'for':'qx-reviewed-text'}),editor=node('textarea',undefined,{id:'qx-reviewed-text',class:'qx-review-text','aria-label':'最终发送文字',spellcheck:'false',wrap:'soft'});
+      const editorId='qx-reviewed-'+preview.document_id;
+      const title=node('label','最终发送文字 · 高亮可直接编辑',{'for':editorId}),editor=node('textarea',undefined,{id:editorId,class:'qx-review-text','aria-label':'最终发送文字',spellcheck:'false',wrap:'soft'});
       const editorBox=node('div',undefined,{class:'qx-review-editor'}),markedText=node('pre',undefined,{class:'qx-review-highlight qx-review-text','aria-hidden':'true'});
       editor.value=preview.safe_text;editorBox.append(markedText,editor);reviewPane.append(title,editorBox);comparison.append(sourcePane,reviewPane);body.append(comparison);
       body.append(node('small','左侧原文只在本机显示；右侧黄色标记为已脱敏内容。滚动任一文本框，两侧同步对照。'));
@@ -54,7 +56,8 @@
       if(download)fileActions.append(download);
       fileActions.append(confirm);
       footer.append(status,node('small','以当前文字为准。恢复原文或手动编辑可能重新带入身份信息，请核对后确认。'),fileActions);
-      panel.append(header,body,footer);document.body.append(panel);
+      // A native modal makes siblings outside it inert, including a body-level review panel.
+      panel.append(header,body,footer);(reviewHost||document.body).append(panel);
       const focusBefore=document.activeElement;panel.focus();
       let manual=[],history=[],closed=false,saving=false,lastText=editor.value;
       const expectedScroll=new WeakMap();
@@ -81,16 +84,28 @@
       const checkpoint=()=>{history.push({text:lastText,manual:manual.slice()});if(history.length>30)history.shift();};
       const finish=(error,value)=>{
         if(closed)return;closed=true;requestController.abort();observer.disconnect();resizeObserver.disconnect();signal.removeEventListener('abort',abort);
-        panel.remove();if(activeCancel===abort)activeCancel=null;if(focusBefore?.isConnected)focusBefore.focus();
+        if(error)window.dispatchEvent(new Event('qx-attachment-drag-reset'));
+        panel.remove();activeCancels.delete(abort);if(focusBefore?.isConnected)focusBefore.focus();
         error?reject(error):resolve(value);
       };
       const abort=()=>finish(Error('本批复核已取消，附件未发送。'));
-      activeCancel=abort;signal.addEventListener('abort',abort,{once:true});
+      activeCancels.add(abort);signal.addEventListener('abort',abort,{once:true});
       const observer=new MutationObserver(()=>{if(!isCurrent())finish(Error('页面或会话已切换，附件未发送。'));});
       observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['data-qx-session-id']});
       cancel.onclick=abort;
       panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();abort();}});
-      for(const type of ['drop','paste'])panel.addEventListener(type,event=>{if((event.dataTransfer||event.clipboardData)?.files.length){event.preventDefault();event.stopPropagation();notify('请先完成或取消本批复核，再添加文件。',true);}});
+      for(const type of ['dragenter','dragover'])panel.addEventListener(type,event=>{
+        const transfer=event.dataTransfer;
+        if(!transfer?.types.some(t=>t==='Files'||t==='application/x-dsh-file'))return;
+        event.preventDefault();event.stopPropagation();transfer.dropEffect='none';
+        if(type==='dragenter')window.dispatchEvent(new Event('qx-attachment-drag-reset'));
+      });
+      for(const type of ['drop','paste'])panel.addEventListener(type,event=>{
+        const transfer=event.dataTransfer||event.clipboardData;
+        if(transfer?.files?.length||Array.from(transfer?.items||[]).some(item=>item.kind==='file')){
+          event.preventDefault();event.stopPropagation();notify('请先完成或取消本批复核，再添加文件。',true);
+        }
+      });
       editor.addEventListener('input',()=>{checkpoint();paint();});
       function change(replacement,selection,global){
         checkpoint();
@@ -154,6 +169,10 @@
       paint();
     });
   }
-  window.qxPrivacyReview={open(preview,options){const pending=queue.then(()=>present(preview,options));queue=pending.catch(()=>{});return pending;},
-    dispose(){disposed=true;activeCancel?.();style.remove();delete window.qxPrivacyReview;}};
+  window.qxPrivacyReview={open(preview,options){
+    // A modal library cannot wait for a chat review hidden behind that modal.
+    const host=options.reviewHost||document.body;
+    const pending=(queues.get(host)||Promise.resolve()).then(()=>present(preview,options));
+    queues.set(host,pending.then(()=>{},()=>{}));return pending;
+  },dispose(){disposed=true;for(const cancel of activeCancels)cancel();style.remove();delete window.qxPrivacyReview;}};
 })();

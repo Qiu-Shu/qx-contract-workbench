@@ -172,39 +172,46 @@ def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: 
     note_ids可指定当前笔记；更正后的旧记录可get_case(include_history=True)回查，但不默认导出。
     导出不发送到微信，文件同名另存。工具成功后再提供真实路径。
     """
-    from case_export_evidence import selected_notes, verify_note_proofs
+    from case_export_evidence import MATCH_STATUS, NOTE_KINDS, SOURCE_KINDS, citation_text, selected_notes, verify_note_proofs
+    from material_scan import location_label
     page = cases.export_snapshot(case_id)
     notes = selected_notes(page, audience, note_ids, expected_note)
-    verify_note_proofs(case_id, notes, ctx.request_context.meta if ctx is not None else None)
-    sections = []
-    for note in notes:
+    labels = verify_note_proofs(case_id, notes, ctx.request_context.meta if ctx is not None else None)
+    sections, records = [], {}
+    for number,note in enumerate(notes,1):
         if audience == 'internal':
-            sections.append(f"## {note['kind']} · {note['id']}")
-        sections.append(note['content'])
+            records[len(sections)] = note['id']
+            sections.append(f"## 记录 {number} · {NOTE_KINDS.get(note['kind'],'案件记录')}")
+        sections.append(citation_text(note['content'], labels.get(note['id'])))
         if audience == 'internal':
             if note.get('source'):
-                sections.append('记录来源：' + note['source'])
+                sections.append('记录来源：' + SOURCE_KINDS.get(note['source'],note['source']))
             for citation in note.get('citations', []):
-                from material_scan import location_label
                 if citation.get('verified_clause'):
                     continue
-                display_location=location_label(citation) or citation.get('location','')
+                chunk=citation.get('chunk')
+                display_location=location_label(citation) or (f'片段 {chunk+1}' if isinstance(chunk,int) and 0<=chunk<1000000 else '位置待核对')
                 sections.append(f"出处：{citation.get('path', '')}；{display_location}；"
-                                f"引用版本：{citation.get('version', '未记录')}；"
-                                f"SHA-256 {citation.get('sha256', '未记录')}；片段：{citation.get('chunk', '未记录')}；"
-                                f"记录时原文匹配：{citation.get('status', 'unverified')}\n{citation.get('quote', '')}")
-            sections.extend('待核：' + str(warning) for warning in note.get('warnings', []))
+                                f"引用版本：{citation.get('version') or '未记录'}；"
+                                f"文件校验值（SHA-256）：{citation.get('sha256') or '未记录'}；"
+                                f"记录时原文核对：{MATCH_STATUS.get(citation.get('status'),'待核对')}\n{citation.get('quote', '')}")
+            sections.extend('待核：' + str(warning).replace('指定 revision_mode 和片段号','指定修订视图和片段号') for warning in note.get('warnings', []))
     if audience == 'internal':
         sections.append('## 当前关联材料版本（引用自身版本见各条出处）')
         for item in page.get('materials', []):
-            sections.append(f"{item['path']} · 版本 {item.get('version', '未记录')} · SHA-256 {item['sha256']}")
+            sections.append(f"{item['path']} · 版本 {item.get('version', '未记录')} · 文件校验值（SHA-256）：{item['sha256']}")
             if item.get('changed'):
                 sections.append('待核：文件内容已变化，当前文件与登记版本不同。')
             if item.get('missing'):
                 sections.append('待核：登记的材料文件当前不可读取。')
             sections.extend('待核：' + str(warning) for warning in item.get('warnings', []))
     title = '客户回复' if audience == 'client' else page['case']['title'] + ' · 工作稿'
-    result = material_server.write_word_draft(filename, title, '\n\n'.join(sections))
+    # Keep the record identity on its actual heading even if the note body contains a similar heading.
+    bookmarks,paragraph = {},1
+    for index,section in enumerate(sections):
+        if index in records:bookmarks[paragraph]='QxNote'+records[index].replace('-','')
+        paragraph+=len((section+'\n\n').splitlines())
+    result = material_server._write_word_draft(filename, title, '\n\n'.join(sections), bookmarks)
     return {**result, 'case_id': case_id, 'audience': audience,
             'note_ids': [note['id'] for note in notes],
             'note_versions': [{'id': note['id'], 'sha256': text_sha256(note['content'])} for note in notes]}

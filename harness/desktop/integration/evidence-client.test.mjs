@@ -98,22 +98,32 @@ test('native law tool cards replace the default raw input and result viewer befo
   const w=await load({Event,AbortController}),bus=new EventTarget(),slots=new Map();
   w.addEventListener=bus.addEventListener.bind(bus);w.removeEventListener=bus.removeEventListener.bind(bus);w.dispatchEvent=bus.dispatchEvent.bind(bus);
   let allowed=false;w.fetch=async()=>({ok:allowed,json:async()=>({turn:1,allowed})});
-  const source={id:'private-title',turn:1,lawReceipt:true,reference:'LAW:'+'a'.repeat(64),text:'private-quote',provenance:[{callId:'law-read'}]};
-  w.qxEvidenceModel={build:({entries})=>({sources:entries.length?[source]:[],messages:[]})};
+  const source={id:'private-title',turn:1,lawReceipt:true,reference:'LAW:'+'a'.repeat(64),text:'private-quote',title:'合成法',article:'第十条',latestSeq:7,provenance:[{callId:'law-read'}]};
+  const search={...source,id:'private-candidate',lawReceipt:false,lawSearch:true,latestSeq:5,provenance:[{callId:'law-search'}]};
+  const calls=['read','search'].map(action=>({turn:1,callId:'law-'+action,toolName:'mcp__qx_knowledge__'+action+'_law'}));
+  w.qxEvidenceModel={build:({entries})=>({sources:entries.length?[source,search]:[],messages:[],localReads:calls}),
+    lawSourcesForCall:(model,{turn,callId})=>model.sources.filter(s=>model.authorizedLawTurns.has(turn)&&s.provenance[0].callId===callId)};
   const eventSource=observable({entries:[{type:'event'}]});
-  const ctx={sessions:{list:observable({}),binding:()=>({eventSource})},sidebarRight:{mounted:observable('s')},sidebarRightTabs:{register:()=>()=>{}},
+  let opened;
+  const ctx={sessions:{list:observable({}),binding:()=>({eventSource})},sidebarRight:{mounted:observable('s'),active:()=>null,openTab:(_kind,{params})=>{opened=params}},sidebarRightTabs:{register:()=>()=>{}},
     slots:{inject:(_name,register)=>register(),register:(slot,render)=>{slots.set(slot.key,{slot,render});return()=>{};}}};
   const React={createElement:(tag,props,...children)=>({tag,props,children}),useMemo:f=>f(),useSyncExternalStore:(_subscribe,get)=>get()};
   const dispose=w.qxInstallEvidence(ctx,React);
   for(const name of ['search_law','read_law']){
     const {slot,render}=slots.get('mcp__qx_knowledge__'+name);
-    const tree=render({...slot.inject('s'),callId:'law-read',phase:'result',block:{raw:source}});
+    const tree=render({...slot.inject('s'),callId:'law-'+name.split('_')[0],phase:'result',block:{raw:source}});
     const text=JSON.stringify(tree);assert(text.includes('法规查阅记录'));
     for(const privateValue of [source.id,source.reference,source.text,'核对本轮资料'])assert(!text.includes(privateValue));
   }
   allowed=true;bus.dispatchEvent(new Event('qx-knowledge-binding-changed'));await new Promise(setImmediate);
-  const {slot,render}=slots.get('mcp__qx_knowledge__read_law');
-  assert(JSON.stringify(render({...slot.inject('s'),callId:'law-read',phase:'result'})).includes('核对本轮资料'));
+  for(const action of ['read','search']){
+    const {slot,render}=slots.get('mcp__qx_knowledge__'+action+'_law');
+    const tree=render({...slot.inject('s'),callId:'law-'+action,phase:'result'});
+    assert.equal(tree.children[0].children[0],'《合成法》第十条');
+    tree.children[0].props.onClick({button:0,detail:1});
+    assert.equal(opened.lawCallId,'law-'+action);
+    assert.equal(opened.lawResultSeq,action==='read'?7:5);
+  }
   dispose();
 });
 test('source focus highlights only a literal quoted passage present in the saved original',async()=>{
@@ -184,8 +194,8 @@ test('a saved reply remains visible exactly once throughout citation checking an
     pending.shift()({ok:false});await new Promise(setImmediate);
     assert.match(read(),/读取记录无法核对/);
     bus.dispatchEvent(new Event('focus'));assert.match(read(),/正在核对/);
-    pending.shift()({ok:true,json:async()=>({messageSeq:7,missing:[{reason:'未找到引文'}],matched:[]})});
-    await new Promise(setImmediate);assert.match(read(),/未找到引文/);
+    pending.shift()({ok:true,json:async()=>({messageSeq:7,missing:[{reference:'LAW:'+'f'.repeat(64),reason:'未找到引文'}],matched:[]})});
+    await new Promise(setImmediate);assert.match(read(),/法规引用.*未找到引文/);assert.doesNotMatch(read(),/LAW:/);
     bus.dispatchEvent(new Event('focus'));
     pending.shift()({ok:true,json:async()=>({messageSeq:7,missing:[],matched:[{}]})});
     await new Promise(setImmediate);assert.match(read(),/已核对固定版本原文/);
@@ -367,27 +377,131 @@ test('stored contract receipt is checked by session, saved answer, locator, vers
   assert.equal(calls,2);
 });
 
-test('plain and inline LAW markers create a clickable saved-answer link outside code markup',async()=>{
+test('saved references show Chinese labels and open the exact receipt independently of their visible text',async()=>{
   const w=await load({Event,AbortController}),reference='LAW:'+'a'.repeat(64),sentence='“合成条文。” '+reference;
-  const message={id:'law-answer',seq:9,turn:1,text:sentence},source={turn:1,recorded:true,fixedReceipt:true,lawReceipt:true,reference};
+  const message={id:'law-answer',seq:9,turn:1,text:sentence};
+  const law={id:'law',turn:1,recorded:true,fixedReceipt:true,lawReceipt:true,reference,title:'合成法',article:'第十条'};
+  const materialAnswer={id:'material-answer',seq:8,turn:1,text:'已保存的材料引用'};
+  const searchLine='1. `qx_knowledge.search_law`（合成法 第十条 返还）——成功';
+  const readLine='2. `qx_knowledge.read_law`（合成法 §10）——成功';
+  const failedLine='3. `qx_knowledge.search_law`（合成法 第十条 返还）——失败';
+  const checklistAnswer={id:'checklist',seq:12,turn:1,text:[searchLine,readLine,failedLine,searchLine].join('\n')};
+  const material={id:'material',turn:1,recorded:true,material:{label:'合成合同.docx',quote:'付款条款',location:'page:1:chars:0-4',citationContext:'合成合同.docx “付款条款” 及对应位置'}};
+  material.materialCitations=[material.material,{...material.material,quote:'第二句',citationContext:'合成合同.docx “第二句” 及同一位置'}];
+  const kb={id:'kb',turn:1,recorded:true,fixedReceipt:true,documentId:'doc',title:'受限文件名',reference:'KB:'+'a'.repeat(36)+':2:'+'b'.repeat(12)+':'+'c'.repeat(16),locators:[{chunk:2}]};
+  const cases=['d','e'].map(id=>({id,turn:1,recorded:true,caseReceipt:true,reference:'CASE:'+id.repeat(64),title:'合成[案例]',url:'https://www.court.gov.cn/case'}));
+  const sources=[law,kb,...cases];
   vm.runInNewContext(await readFile(new URL('./citation-layout.cjs',import.meta.url),'utf8'),{window:w,URL});
-  w.qxEvidenceModel={build:({entries})=>({messages:[message],sources:entries.length?[source]:[]}),citationsForMessage:model=>model.sources,
-    explicitReferences:w.qxCitationLayout.explicitReferences};
+  w.qxEvidenceModel={...w.qxCitationLayout,build:({sessionId,entries})=>({sessionId,messages:[message,materialAnswer,checklistAnswer],sources:entries.length?sources:[]}),citationsForMessage:(model,answer)=>answer===materialAnswer?[material]:model.sources,
+    lawOperationForMention:(model,answer,m)=>model.authorizedLawTurns?.has(1)&&answer===checklistAnswer?
+      {turn:1,callId:m.action,seq:m.action==='search_law'?5:7}:null,
+    explicitReferences:(text,malformed)=>w.qxCitationLayout.explicitReferences(text,malformed,true)};
   w.location={origin:'https://example.invalid'};w.dispatchEvent=()=>{};
   const eventSource=observable({entries:[{type:'event'}]});
   w.fetch=async()=>({ok:true,json:async()=>({turn:1,allowed:true})});
-  const ctx={sidebarRight:{mounted:observable('s')},sidebarRightTabs:{register:()=>()=>{}},sessions:{list:observable({}),binding:()=>({eventSource})},
+  let opened,anchor;
+  const ctx={sidebarRight:{mounted:observable('s'),active:()=>null,openTab:(_kind,{params})=>{opened=params}},sidebarRightTabs:{register:()=>()=>{}},sessions:{list:observable({}),binding:()=>({eventSource})},
     slots:{inject:(_name,attach)=>attach(),register:()=>()=>{}}};
-  const dispose=w.qxInstallEvidence(ctx,{});
-  assert.equal(w.qxEvidenceLinkedBlocks([{kind:'text',text:sentence}],'s','law-answer')[0].text,sentence);
+  const React={createElement:(_type,props)=>props,useMemo:fn=>fn(),useSyncExternalStore:(_subscribe,get)=>get(),
+    useRef:()=>({current:{contains:el=>el===anchor}}),useLayoutEffect(){}};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  const render=text=>w.qxEvidenceLinkedBlocks([{kind:'text',text}],'s','law-answer')[0].text;
+  const renderList=()=>w.qxEvidenceLinkedBlocks([{kind:'text',text:checklistAnswer.text}],'s',checklistAnswer.id)[0].text;
+  assert.equal(render(sentence),'“合成条文。” 法规引用（待核对）');
+  assert.doesNotMatch(renderList(),/qx[_-]/);
   await new Promise(setImmediate);
-  const [block]=w.qxEvidenceLinkedBlocks([{kind:'text',text:sentence}],'s','law-answer');
-  assert.ok(block.text.includes('answer-evidence?sessionId=s&messageSeq=9&reference='+encodeURIComponent(reference)));
-  const inline='合成条文。 `'+reference+'`';
-  const [linked]=w.qxEvidenceLinkedBlocks([{kind:'text',text:inline}],'s','law-answer');
-  assert.ok(linked.text.includes('['+reference+']('));
-  assert.ok(!linked.text.includes('`'));
+  const href=ref=>w.location.origin+'/api/qx-knowledge/answer-evidence?sessionId=s&messageSeq=9&reference='+encodeURIComponent(ref);
+  const label='《合成法》第十条',link='['+label+']('+href(reference)+')';
+  assert.equal(render(sentence),'“合成条文。” '+link);
+  const checklist='1. `qx_knowledge.search_law`（合成法 第十条）——成功';
+  assert.equal(render(checklist),'1. 《合成法》第十条——成功','a checklist row without a matching operation still has a readable title');
+  assert.equal(render('合成条文。 `'+reference+'`'),'合成条文。 '+link);
+  assert.equal(render('[**'+reference+'**]('+href(reference)+')'),'[**'+label+'**]('+href(reference)+')');
+  const local=href(reference).slice(w.location.origin.length);
+  assert.equal(render('[`'+reference+'`]('+local+')'),'['+label+']('+local+')');
+  const definition='\n\n['+reference+']: '+href(reference);
+  for(const suffix of ['', '[]']){
+    assert.equal(render('['+reference+']'+suffix+definition),'['+label+']['+reference+']'+definition);
+  }
+  assert.equal(render('['+reference+'](https://unrelated.example/)'),'[法规引用（待核对）](https://unrelated.example/)');
+  assert.equal(render('[法条原文]('+href(reference)+')'),'[法条原文]('+href(reference)+')');
+  assert.equal(render(kb.reference),'[资料引用 · 片段 3]('+href(kb.reference)+')');
+  assert.equal(render(kb.reference.slice(0,-17)),'资料引用（待核对）');
+  const docket='案件内部编号 CASE:AC-2024，项目名称 LAW:OPS，知识库编号 KB:XX-230。';
+  assert.equal(render(docket),docket);
+  const click=(target,caption,answer=message)=>{
+    opened=null;anchor={tagName:'A',textContent:caption,getAttribute:()=>target,closest:()=>null};
+    const props=w.qxEvidenceReply({sessionId:'s',messageId:answer.id,messageSeq:answer.seq,turn:1});
+    props.onClickCapture({button:0,target:{closest:()=>anchor},preventDefault(){},stopPropagation(){}});
+    return opened;
+  };
+  assert.equal(click(href(reference),label).sourceId,law.id);
+  const renderedList=renderList().split('\n'),operation=(n)=>w.location.origin+'/#qx-law-operation-s-12-'+n;
+  assert.deepEqual(renderedList,[
+    '1. ['+label+']('+operation(5)+')（返还）——成功','2. ['+label+']('+operation(7)+')——成功',
+    '3. '+label+'（返还）——失败','1. ['+label+']('+operation(5)+')（返还）——成功'
+  ]);
+  assert.equal(click(operation(5),label,checklistAnswer).lawCallId,'search_law');
+  assert.equal(click(operation(7),label,checklistAnswer).lawCallId,'read_law');
+  assert.equal(click(operation(6),label,checklistAnswer),null);
+  assert.equal(click(operation(5),label,message),null);
+  assert.deepEqual(Array.from(w.qxEvidenceMaterials('s',message.id)),[]);
+  assert.deepEqual(Array.from(w.qxEvidenceMaterials('s',materialAnswer.id)),material.materialCitations);
+  assert.deepEqual(Array.from(w.qxEvidenceMaterials('s','no-such-answer')),[]);
+  assert.deepEqual(Array.from(w.qxEvidenceMaterials('other',materialAnswer.id)),[]);
+  assert.equal(click(local,label).sourceId,law.id);
+  assert.equal(click(href(kb.reference),'资料引用 · 片段 3').sourceId,kb.id);
+  assert.equal(click(href(reference).replace('messageSeq=9','messageSeq=8'),label),null);
+  for(const [i,item] of cases.entries()){
+    const caption='案例 '+(i+1)+' · 合成[案例]';
+    assert.equal(render(item.reference),'['+caption.replace('[','\\[').replace(']','\\]')+']('+item.url+')');
+    assert.equal(click(item.url,caption).sourceId,item.id);
+  }
   const example='示例：`'+reference+'`';
   assert.equal(w.qxEvidenceLinkedBlocks([{kind:'text',text:example}],'s','law-answer')[0].text,example);
   dispose();
+});
+
+test('evidence details present versions, source history and document positions in Chinese',async()=>{
+  const w=await load({Event,AbortController}),slots=new Map(),states=[];
+  const hash='deafbeef'.repeat(8),docLocation='word/document.xml:body/p[5]:chars:0-24';
+  const provenance=[{toolName:'mcp__qx_knowledge__read_law',callId:'call_00_secret',seq:11,status:'read-text'}];
+  const law={id:'law',title:'中华人民共和国公司法',siteName:'本机法规库',type:'regulation',turn:1,recorded:true,
+    lawReceipt:true,status:'read-text',editionId:hash,article:'第十条',provenance,provenanceDetails:{filename:'公司法.md',json_pointer:'/laws/0/body'},locators:[]};
+  const material={id:'material',title:'（2024）京民终123号判决书.docx',type:'document',turn:1,recorded:true,status:'read-text',
+    material:{location:docLocation},locators:[{label:docLocation,chunk:0}],sourceQuality:{type_candidates:['unknown']}};
+  const plain={id:'plain',title:'补充说明',type:'document',turn:1,recorded:true,status:'read-text',locators:[{label:'text:0:chars:0-24',chunk:0}]};
+  w.qxEvidenceModel={build:({entries})=>({messages:[],latestTurn:1,sources:entries.length?[law,material,plain]:[]}),
+    citationsForMessage:()=>[],lawProvision:()=>null,safeUrl:()=>null};
+  w.qxSourcePosition=ref=>ref.location===docLocation?'第 5 段':ref.location==='text:0:chars:0-24'?'第 1–24 个字符':'';
+  w.fetch=async()=>({ok:true,json:async()=>({turn:1,allowed:true})});w.dispatchEvent=()=>{};
+  const eventSource=observable({entries:[{type:'event'}]});
+  const ctx={sessions:{list:observable({}),binding:()=>({eventSource})},sidebarRight:{mounted:observable('s')},
+    sidebarRightTabs:{register:()=>()=>{},get:()=>null},slots:{inject:(_name,f)=>f(),register:(slot,render)=>{slots.set(slot.name+':'+slot.key,render);return()=>{}}}};
+  let cursor=0;
+  const React={createElement:(tag,props,...children)=>typeof tag==='function'?tag(props):{tag,props,children},
+    useMemo:f=>f(),useSyncExternalStore:(_sub,get)=>get(),useRef:()=>({}),useEffect(){},useLayoutEffect(){},
+    useState(init){const i=cursor++;if(!(i in states))states[i]=init;return [states[i],v=>{states[i]=v}]}};
+  const dispose=w.qxInstallEvidence(ctx,React);
+  const render=()=>{cursor=0;return slots.get('sidebar.right.pane.tab:@qunxing/evidence')({
+    useSession:f=>f({sessionId:'s'}),useTabInfo:()=>({tab:{navigation:{}}})})};
+  const strings=node=>Array.isArray(node)?node.map(strings).join(''):(node&&typeof node==='object')?strings(node.children):typeof node==='string'||typeof node==='number'?String(node):'';
+  const buttons=node=>Array.isArray(node)?node.flatMap(buttons):!node?.children?[]:[...(node.tag==='button'?[node]:[]),...buttons(node.children)];
+  try{
+    await new Promise(setImmediate);
+    const card=(title)=>buttons(render()).find(node=>strings(node)===title);
+    card(law.title).props.onClick();
+    const lawText=strings(render());
+    assert.doesNotMatch(lawText,/deafbeef|JSON|\/laws\/0|mcp__|call_00/);
+    assert.match(lawText,/查阅时保存的版本/);assert.match(lawText,/读取原文.*记录 11/);
+    card(material.title).props.onClick();
+    const materialText=strings(render());
+    assert.match(materialText,/第 5 段/);assert.match(materialText,/资料类型待核对/);assert.match(materialText,/京民终123号/);
+    assert.match(materialText,/第 1–24 个字符/);assert.doesNotMatch(materialText,/word\/document|unknown|text:0:chars/);
+    for(const key of ['search_precedent','read_precedent']){
+      const row=slots.get('tool.call.toolview:mcp__qx_knowledge__'+key);
+      assert.ok(row);const text=strings(row({sessionId:'s',phase:'result',label:'案例',block:{text:hash}}));
+      assert.match(text,/案例查阅记录/);assert.doesNotMatch(text,/deafbeef/);
+    }
+  }finally{dispose()}
 });

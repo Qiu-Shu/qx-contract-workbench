@@ -140,15 +140,14 @@ window.qxContractPreview=function(ctx,sessionId,source){
   observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});timer=setTimeout(stop,15000);locate();
 };
 // Use only inline citations actually rendered in this reply. A code example or external link is not a source control.
-function qxReplyCitations(root) {
+function qxReplyCitations(root,materials) {
   const citations=[], counts=new Map();
   for(const el of root.querySelectorAll('code')){
     if(el.parentElement.closest('pre,a,button,[role="button"],[role="link"]'))continue;
     const location=el.textContent;
     if(!/^(?:word\/document\.xml:.+|page:\d+(?::.+)?):chars:\d+-\d+$/.test(location))continue;
-    const paragraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(location);
-    const page=/^page:(\d+):/.exec(location);
-    const label=paragraph?'核对第 '+paragraph[1]+' 段原文':page?'核对第 '+page[1]+' 页原文':'核对原文片段';
+    const position=window.qxSourcePosition({location});
+    const label=position?'核对'+position+'原文':'核对原文片段';
     const cell=el.closest?.('td,th'), row=el.closest?.('tr');
     // A locator-only table cell often points to the quote in its neighbour.
     const block=cell && cell.textContent.trim()!==location ? cell : row || el.closest?.('p,li,blockquote');
@@ -170,7 +169,18 @@ function qxReplyCitations(root) {
     if(block)previous.set(block,el);
     item.citationContext=context.length<=4096?context:location;
   }
-  return citations;
+  return citations.filter(({el,location,citationContext})=>{
+    const preceding=citationContext.split(location,1)[0].trimEnd();
+    if(/(?:代码示例|示例|样例|举例|例如|示范|\bexample|\bsample)(?:如下)?\s*[:：]?$/i.test(preceding))return false;
+    if(!materials)return true;
+    const cell=el.closest?.('td,th');
+    const lead=cell?.textContent.trim()===location&&cell.previousElementSibling
+      ?cell.previousElementSibling.textContent:preceding;
+    const named=/^《?(.+?\.(?:pdf|docx))》?\s*[:：]\s*(.+)$/iu.exec(lead.trim().split('\n').at(-1));
+    if(!named)return false;
+    const filename=named[1].replaceAll('\\','/'),quote=named[2].trim().replace(/^“(.+)”$/,'$1');
+    return materials.some(m=>m.location===location&&(m.label===filename||m.qualifiedLabel===filename)&&m.quote===quote);
+  });
 }
 function qxContractFileLabels(entries) {
   const names=new Map(),suffixes=new Map();
@@ -211,7 +221,7 @@ window.qxInstallContractComparison=function(ctx,React){
     const labels=qxContractFileLabels(files?.entries||[]);
     return h('div',{className:'qx-compare-picker'},h('label',null,label,h('select',{'aria-label':label,disabled:disabled||!files,value:'',onChange:event=>{const entry=files.entries[Number(event.target.value)];if(!entry)return;const path=entry.path||[folder,entry.name].filter(Boolean).join('/');entry.type==='directory'?setFolder(path):onChange(path);}},h('option',{value:''},files?'选择文件或进入文件夹':'正在读取文件…'),files?.entries.map((entry,i)=>h('option',{key:entry.path||entry.name,value:i},labels[i])))),folder&&h('button',{type:'button',disabled,onClick:()=>setFolder(folder.split('/').slice(0,-1).join('/'))},'返回上层'),h('p',null,value||'尚未选择'),error&&h('p',{role:'alert'},error),files?.truncated&&h('p',null,'文件较多，请从具体子文件夹选择。'));
   }
-  const location=ref=>(ref.page?'第'+ref.page+'页 · ':'')+(ref.line?'第'+ref.line+'行':'提取段'+ref.paragraph);
+  const location=ref=>window.qxSourcePosition(ref)||'原文片段';
   const viewLabel=mode=>mode==='original'?'原始稿':mode==='accepted_view'?'接受修订稿':'';
   const clauseLabels=new Map(Object.entries({price:'价款',payment:'付款',delivery:'履行与交付',acceptance:'验收',
     term:'期限与生效',termination:'解除与终止',breach:'违约责任',dispute:'争议解决',confidentiality:'保密',extra:'其他约定'}));
@@ -244,15 +254,8 @@ window.qxInstallContractComparison=function(ctx,React){
   const chevron = 'm9 6 6 6-6 6';
   function SourceExcerpt({source, citation, sectionRef, onReturn, returnLabel='返回回答中的引文'}) {
     const view=viewLabel(source.reference.revision_mode), archive=source.archived||!!view;
-    const wordParagraph=/^word\/document\.xml:(?:\/(?:w:)?document\/)?(?:w:)?body\/(?:w:)?p\[(\d+)\]:chars:/.exec(source.reference.location || '');
     const archiveTitle=!view&&/\.docx$/i.test(source.reference.path)?'历史归档（未记录修订视图）':view+'归档原文';
-    let position=wordParagraph?'第 '+wordParagraph[1]+' 段':location(source.reference);
-    if(archive){
-      const ref=source.reference,textRange=/^text:(\d+):chars:(\d+)-(\d+)$/.exec(ref.location||'');
-      if(ref.page)position='第'+ref.page+'页';
-      else if(textRange)position='第 '+(Number(textRange[1])+Number(textRange[2])+1)+'–'+(Number(textRange[1])+Number(textRange[3]))+' 个字符';
-      else if(!wordParagraph&&ref.location)position=ref.location;
-    }
+    const position=location(source.reference);
     const title=h('h3',null,(archive?archiveTitle:'原文回看')+' · '+position);
     const context=h('div',{className:'qx-source-context'},source.context.map(row=>{
       const key=row.paragraph,quote=source.quote||source.text;
@@ -269,9 +272,9 @@ window.qxInstallContractComparison=function(ctx,React){
     }));
     const metadata=h('dl',{className:'qx-source-metadata'},
       h('dt',null,'文件路径'),h('dd',null,source.reference.path),
-      h('dt',null,'原件 SHA-256'),h('dd',{className:'qx-source-hash'},source.reference.sha256),
+      h('dt',null,'原件校验'),h('dd',null,h('details',null,h('summary',null,'查看文件校验值（SHA-256）'),h('code',{className:'qx-source-hash'},source.reference.sha256))),
       ((archive&&source.reference.location)||(!source.reference.page&&!source.reference.line))&&h(React.Fragment,null,
-        h('dt',null,'来源位置'),h('dd',null,source.reference.location,
+        h('dt',null,'来源位置'),h('dd',null,position,
           !archive&&source.reference.location?.startsWith('word/document.xml:')&&'。Word 页码随排版变化，请在右侧原件中核对。')));
     return h('section',{className:'qx-compare-source qx-source-reading',tabIndex:-1,ref:sectionRef,'aria-label':'已核验原文位置',
       onKeyDown:event=>{if(onReturn&&event.key==='Escape'&&!event.defaultPrevented){event.stopPropagation();onReturn();}}},
@@ -409,7 +412,7 @@ window.qxInstallContractComparison=function(ctx,React){
       !note&&excerpt,
       error&&h('p',{ref:section,role:'alert',tabIndex:-1},error,' ',h('button',{type:'button',onClick:back},returnLabel)));
   }
-  function MessageSourceReply({sessionId, messageSeq, text, children}) {
+  function MessageSourceReply({sessionId, messageSeq, text, materials, children}) {
     const body=React.useRef(null), section=React.useRef(null), trigger=React.useRef(null), ticket=React.useRef(0);
     const [source,setSource]=React.useState(null),[error,setError]=React.useState('');
     const [links,setLinks]=React.useState([]);
@@ -418,7 +421,7 @@ window.qxInstallContractComparison=function(ctx,React){
       const root=body.current, marked=new Set();
       function mark() {
         const unique=new Map();
-        for(const {el,location,label,citationContext} of qxReplyCitations(root)){
+        for(const {el,location,label,citationContext} of qxReplyCitations(root,materials)){
           el.dataset.qxSourceLabel=label;
           el.setAttribute('role','button');el.tabIndex=0;el.setAttribute('aria-label',label);
           marked.add(el);
@@ -443,7 +446,7 @@ window.qxInstallContractComparison=function(ctx,React){
         observer.disconnect();if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;
         for(const el of marked){delete el.dataset.qxSourceLabel;el.removeAttribute('role');el.removeAttribute('tabindex');el.removeAttribute('aria-label');}
       };
-    },[sessionId,messageSeq,text]);
+    },[sessionId,messageSeq,text,materials]);
     React.useLayoutEffect(()=>{
       if(source||error){section.current?.focus({preventScroll:true});section.current?.scrollIntoView({block:'start'});}
     },[source,error]);
@@ -452,7 +455,7 @@ window.qxInstallContractComparison=function(ctx,React){
       const el=event.target.closest?.('code[data-qx-source-label]');
       if(!el||!body.current?.contains(el))return;
       event.preventDefault();event.stopPropagation();
-      const citation=qxReplyCitations(body.current).find(item=>item.el===el);
+      const citation=qxReplyCitations(body.current,materials).find(item=>item.el===el);
       if(citation)open(el,citation);
     }
     async function open(el,{location,citationContext}) {

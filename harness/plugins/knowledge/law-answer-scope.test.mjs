@@ -61,7 +61,9 @@ test('registered history, check, and export resolve the saved LAW answer owner b
   const proof=()=>hooks.get('qx/knowledge/export-proof')({session:'s',args:{case_id:cases[i],note_ids:[notes[i]]}});
   assert.equal((await (await get('answer-evidence')).json()).text,read.receipt.native_ref.quote);
   assert.equal((await (await get('answer-check')).json()).matched.length,1);
-  assert.ok((await proof()).notes[notes[0]]);
+  const exportProof=await proof();
+  assert.ok(exportProof.notes[notes[0]]);
+  assert.equal(exportProof.labels[notes[0]][read.citation_label],'《'+read.receipt.native_ref.title+'》'+read.receipt.native_ref.article);
   assert.deepEqual(await (await turnAccess()).json(),{turn:1,allowed:true});
   assert.equal((await turnAccess(2)).status,403);
   i=1;revision++;

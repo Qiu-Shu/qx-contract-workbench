@@ -355,7 +355,12 @@ window.qxInstallBusiness=function(ctx,React){
     if(data.states[id]?.mode==='contract'&&props.node.data.status==='settled'&&Number.isSafeInteger(final?.seq)&&text.includes(':chars:'))
       return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,key:id+':'+final.seq},withEvidence(markdown));
     const start=text.indexOf('【可发送回复】'),split=text.indexOf('【律师参考】',start+7);
-    if(data.states[id]?.mode!=='reception'||start<0||split<0)return withEvidence(markdown);
+    if(data.states[id]?.mode!=='reception'||start<0||split<0)return withEvidence(()=>{
+      const body=markdown();
+      const materials=text.includes(':chars:')&&Number.isSafeInteger(final?.seq)&&window.qxEvidenceMaterials?.(id,final.messageId);
+      if(materials?.length)return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,materials,key:id+':'+final.seq},body);
+      return body;
+    });
     const reply=text.slice(start+'【可发送回复】'.length,split).trim(),notes=text.slice(split+'【律师参考】'.length).trim();
     let inserted=false;const visible=blocks.flatMap(block=>{if(block.kind!=='text')return [block];if(inserted)return [];inserted=true;return [{...block,text:reply}];});
     const settled=props.node.data.status==='settled';

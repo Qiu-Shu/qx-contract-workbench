@@ -152,7 +152,12 @@ test('private KB history revalidates the saved answer, original, current project
     const content=events[2].data.message.content[0].text;
     const note=caseRecord("print(store.add_note(sys.argv[3],'fact',sys.argv[4])['id'])",project,content);
     const proof=()=>listeners.get('qx/knowledge/export-proof')({session:'demo',args:{case_id:project,note_ids:[note]}});
-    assert.match((await proof()).notes[note],/^[a-f0-9]{64}$/);
+    const exportProof=await proof();
+    assert.match(exportProof.notes[note],/^[a-f0-9]{64}$/);
+    assert.equal(exportProof.labels[note][ref],'test.txt · 片段 '+(c.ordinal+1));
+    const clientNote=caseRecord("print(store.add_note(sys.argv[3],'client_reply',sys.argv[4])['id'])",project,content);
+    const clientProof=await listeners.get('qx/knowledge/export-proof')({session:'demo',args:{case_id:project,note_ids:[clientNote],audience:'client'}});
+    assert.equal(clientProof.labels[clientNote][ref],'资料引用 · 片段 '+(c.ordinal+1));
     const history='answer-evidence?sessionId=demo&messageSeq=3&reference='+encodeURIComponent(ref);
     const check=()=>call('answer-check?sessionId=demo&messageSeq=3').then(r=>r.json());
     assert.equal((await check()).matched.length,1);

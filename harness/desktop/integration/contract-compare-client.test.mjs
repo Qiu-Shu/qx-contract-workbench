@@ -1,4 +1,22 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import vm from 'node:vm';
+async function loadPositions(window){
+  window.__ModuleLoader__={load(){}};
+  vm.runInNewContext(await readFile(new URL('./client.js',import.meta.url),'utf8'),{window});
+  return window.qxSourcePosition;
+}
+test('material locations show the page, row or saved fragment and keep unknown coordinates out of the label',async()=>{
+  const position=await loadPositions({});
+  for(const [ref,label] of [
+    [{location:'page:2:ocr-row:7:layout:{"boxes":[]}:chars:0-9'},'第 2 页 · 识别行 7'],
+    [{location:'word/document.xml:/w:document/w:body/w:tbl[2]/w:tr[3]/w:tc[1]/w:p[1]:chars:0-2'},'第 2 个表格 · 第 3 行 · 第 1 列 · 第 1 段'],
+    [{location:'word/document.xml:/w:document/w:body/w:tbl/w:tr/w:tc/w:p:chars:0-2'},'第 1 个表格 · 第 1 行 · 第 1 列 · 第 1 段'],
+    [{location:'xlsx:sheet:2:row:5:layout:{"sheet_name":"付款"}:chars:0-3'},'工作表“付款” · 第 5 行'],
+    [{location:'第1页第4段'},'第1页第4段'],
+    [{location:'unsupported:id',ordinal:0},'片段 1'],
+    [{location:'unsupported:id'},''],
+    [{location:'text:100:chars:2-8'},'第 103–108 个字符']
+  ])assert.equal(position(ref),label);
+});
 test('only same-named contract options show a directory or a distinguishable short content hash',async()=>{
   const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
   const ctx={window:{}};
@@ -71,6 +89,7 @@ test('completed dossier result lists each judgment and only material rows can re
 test('saved citations offer the archive by identity and reserve revision views for Word files',async()=>{
   const code=await readFile(new URL('./contract-compare-client.js',import.meta.url),'utf8');
   const window={dispatchEvent(){}},document={createElement:()=>({}),head:{append(){}},documentElement:{dataset:{qxSessionId:'s'}}};
+  await loadPositions(window);
   const state=[];let index=0,request;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children}),
     useState(initial){const i=index++;if(!(i in state))state[i]=initial;return [state[i],v=>{state[i]=v;}];},
@@ -108,9 +127,10 @@ test('saved citations offer the archive by identity and reserve revision views f
     await actions()[row].props.onClick({currentTarget:{}});
     assert.deepEqual(request,{url:'/api/qx-compare/note-source',body:{sessionId:'s',callId:'call',row,noteId:'note'}});
     const excerpt=nodes(render()).find(n=>typeof n.type==='function'&&n.props.source);
-    const position=['第3页','第 101–108 个字符','提取段2','提取段2','提取段2'][row];
+    const position=['第 3 页','第 101–108 个字符','提取段2','提取段2','提取段2'][row];
     const view=nodes(excerpt.type(excerpt.props));
     assert.equal(view.find(n=>n.type==='h3').children[0],title+' · '+position);
+    assert.ok(!view.some(n=>n.type==='dd'&&n.children.some(c=>typeof c==='string'&&c.includes(':chars:'))));
     const context=view.find(n=>n.props.className==='qx-source-context');
     assert.deepEqual(nodes(context).filter(n=>n.type==='mark').map(n=>n.children[0]),row===1?[]:['验收款']);
     if(row===1)assert.ok(nodes(context).some(n=>n.children.includes('无法在此片段中唯一定位引文。')));
@@ -259,15 +279,21 @@ test('reply source labels use rendered inline locators and exclude fenced sample
   const ctx={window:{}};
   vm.runInNewContext(code,ctx);
   const paragraph='word/document.xml:body/p[7]:chars:0-9',page='page:2:chars:0-5';
+  await loadPositions(ctx.window);
   const span=(textContent,ancestor=null)=>({textContent,parentElement:{closest:()=>ancestor}});
   const nodes=[span(paragraph),span(page),span(paragraph,'pre'),span(page,'a'),span('其它代码')];
   const result=ctx.qxReplyCitations({querySelectorAll:()=>nodes});
   assert.deepEqual(Array.from(result,item=>[item.location,item.label]),[[paragraph,'核对第 7 段原文'],[page,'核对第 2 页原文']]);
   assert.equal(result[0].el,nodes[0]);
-  const contexts=['主合同：签署后支付60%。','补充协议：签署后支付50%。'];
+  const sample={...span(page),closest:selector=>selector==='p,li,blockquote'?{textContent:'代码示例：'+page}:null};
+  assert.equal(ctx.qxReplyCitations({querySelectorAll:()=>[sample]}).length,0);
+  const contexts=['副本补充协议.docx：签署后支付60%。','补充协议.docx：签署后支付50%。'];
   const repeated=contexts.map(line=>({...span(paragraph),closest:tag=>tag==='tr'?{textContent:line+paragraph}:null}));
   const selected=ctx.qxReplyCitations({querySelectorAll:()=>repeated});
   assert.deepEqual(Array.from(selected,c=>c.citationContext),contexts.map(line=>line+paragraph));
+  const bound=ctx.qxReplyCitations({querySelectorAll:()=>repeated},[{label:'补充协议.docx',location:paragraph,quote:'签署后支付50%。'}]);
+  assert.equal(bound.length,1);assert.equal(bound[0].el,repeated[1]);
+  assert.equal(ctx.qxReplyCitations({querySelectorAll:()=>repeated},[{label:'补充协议.docx',location:paragraph,quote:'签署后支付60%。'}]).length,0);
   const row={textContent:contexts.join(paragraph)+paragraph};
   const cells=contexts.map(text=>({textContent:text+paragraph}));
   const table=cells.map(cell=>({...span(paragraph),closest:tag=>tag==='td,th'?cell:row}));

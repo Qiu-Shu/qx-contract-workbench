@@ -69,6 +69,16 @@
         "id": "content",
         "file": "deployed-content-0.2.24.json"
       }
+    },
+    {
+      "version": "0.2.25",
+      "localArtifact": "Qunxing-Workbench-0.2.25-Setup.exe",
+      "sha256": "412fc4ee5986920d37d16cf6cae16ecf8ae23b89de22fae0aa580dda50b3e8e1",
+      "treeSha256": "9eaf6170a4fe0cd1cf0d44eaa7865b4ce8f84f0b29f5f14998528fc8ed8a8664",
+      "deployedBaseline": {
+        "id": "workbench",
+        "file": "deployed-workbench-0.2.25.json"
+      }
     }
   ]
 }

@@ -68,7 +68,8 @@ test('switching originals clears the prior comparison partner and prefills only 
 });
 
 test('late locate cannot replace a preview selected on the other comparison surface',async()=>{
- const window={dispatchEvent(){}},document={createElement:()=>({remove(){}}),head:{append(){}}};
+ const window={dispatchEvent(){},__ModuleLoader__:{load(){}}},document={createElement:()=>({remove(){}}),head:{append(){}}};
+ vm.runInNewContext(await readFile(new URL('./client.js',import.meta.url),'utf8'),{window});
  let entry,phase='outer',finishLocate,opened=0;
  const result={status:'complete',equal:false,warnings:[],before:{},after:{},changes:[{before:{reference:{line:1}},after:null,parts:[{value:'old',removed:true}],characterDetail:true}]};
  const React={createElement:(type,props,...children)=>({type,props:props||{},children}),
@@ -83,7 +84,7 @@ test('late locate cannot replace a preview selected on the other comparison surf
  render(false).children[0].props.onClick();
  find(render(false),e=>e.props.label==='原版本').props.onChange('/a.txt');
  await find(render(false),e=>e.props.label==='新版本').props.onChange('/a2.txt');
- const pending=find(render(false),e=>e.props['aria-label']==='回看原版本 第1行').props.onClick();
+ const pending=find(render(false),e=>e.props['aria-label']==='回看原版本 第 1 行').props.onClick();
  await new Promise(setImmediate);render(true).children[0].props.onClick();
  finishLocate({absolutePath:'/a.txt',reference:{line:1}});await pending;
  assert.equal(opened,0);dispose();
