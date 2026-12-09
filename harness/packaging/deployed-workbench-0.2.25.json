@@ -55,6 +55,10 @@
     "sha256": "3e77b51d5505dc3e68fa322166d6a4b82de5c817cd82bf3e5ea347837658f758",
     "size": 101140
   },
+  "resources/workbench/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js": {
+    "sha256": "772dd77c897ae443303f34a8a429103d70e8a4da74e65c6b1f37677d2902b3d0",
+    "size": 938654
+  },
   "resources/workbench/node_modules/@qunxing/desktop-session/business-client.js": {
     "sha256": "32af3a6e971f42f4baf0fd306a848d263a75a821f1825a981a95b27d5641d93e",
     "size": 41029
