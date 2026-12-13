@@ -33,7 +33,9 @@ Windows 意外关机后，重新打开庭序即可自动恢复后台，无需手
 
 ### 安装包核验
 
-[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.28/Qunxing-Workbench-0.2.28-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.28/SHA256SUMS.txt)
+0.2.28 的 Windows x64 完整安装器为 660,063,463 字节，SHA-256 为 `4db5303c5c03aa49d5dcdbd5c87a8b4d48a3e87b07ddf1e5100e8fd8eed3781d`。[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.28/Qunxing-Workbench-0.2.28-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.28/SHA256SUMS.txt)
+
+从 0.2.27 在工作台内检查更新时，客户端会优先复用旧安装器。用两版正式安装器在本机回放下载，传输了 68,420,554 字节。旧安装器缓存缺失或差分下载失败时，可能需要下载完整包。
 
 从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
