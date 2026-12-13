@@ -1,18 +1,14 @@
 """Contract opinions as safe HTML and Word documents with the same supplied content."""
-from hashlib import sha256
 from html import escape
 from io import BytesIO
 from math import ceil
-import os
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 import unicodedata
 from urllib.parse import urlsplit
-from uuid import uuid4
 from zipfile import ZipFile
 
-from docx_delivery import _filename, _publish, _store, _string, _w, _xml
+from docx_delivery import _filename, _publish, _publish_file, _remove_published, _store, _string, _w, _xml
 
 
 # Derived only from the user's supplied reference layout; no client facts or injected browser CSS.
@@ -214,42 +210,99 @@ def _word(title, subtitle, sections):
     return output.getvalue()
 
 
-def _publish_html(store, base, data):
-    directory = store.root/'drafts'; directory.mkdir(exist_ok=True); store.safe(directory, internal=True)
-    temporary = None
-    try:
-        with NamedTemporaryFile(dir=directory, prefix='.qx-opinion-', suffix='.tmp', delete=False) as stream:
-            temporary = Path(stream.name); stream.write(data); stream.flush(); os.fsync(stream.fileno())
-        filename = base+'.html'
-        while True:
-            target = store.safe(directory/filename, must_exist=False)
-            try:
-                os.link(temporary, target)
-                return {'path': str(target), 'relative_path': target.relative_to(store.root).as_posix(),
-                        'bytes': len(data), 'sha256': sha256(data).hexdigest()}
-            except FileExistsError: filename = base+'-'+uuid4().hex[:8]+'.html'
-    finally:
-        if temporary is not None and temporary.exists(): store.safe(temporary).unlink()
+def _publish_html(store, word_path, data):
+    word = store.safe(word_path)
+    return _publish_file(store, word.parent, word.stem+'.html', data)
 
 
-def write_contract_opinion(workspace, filename, title, subtitle='', sections=None):
-    """Write the supplied opinion as escaped responsive HTML and a matching editable DOCX.
+def _saved_sources(cases, note):
+    """Reopen the exact archived view, including when the current file has since changed."""
+    from material_scan import location_label
 
-    Sections use heading, paragraphs, optional table {headers, rows}, references
-    [{label, url}], and recursive subsections. No legal conclusions are generated.
-    """
+    paragraphs = []
+    with cases.db() as db:
+        db.execute('BEGIN')
+        for index, ref in enumerate(note['citations'], 1):
+            quote = ref.get('quote') or ref.get('exact_quote') or ''
+            if ref.get('status') != 'matched':
+                paragraphs.append(f"引文{index} · 待核对\n{quote}")
+                continue
+            if cases.archived_citation(db, note['case_id'], ref) is None:
+                raise ValueError(f'引文{index}与保存的材料版本或原文位置不符，请回读原案核对。')
+            view = {'original':' · 原始稿', 'accepted_view':' · 接受修订稿'}.get(ref.get('revision_mode'), '')
+            location = location_label(ref) or f"片段 {ref['chunk']+1}"
+            paragraphs.append(f"引文{index} · {Path(ref['path']).name} · 版本 {ref['version']}{view} · {location}"
+                              f" · 已匹配\n{quote}")
+    return paragraphs
+
+
+def publish_saved_review(cases, filename, note, labels, *, word_only=False):
+    from case_export_evidence import citation_text
+    if note['kind'] not in ('review', 'contract_review'):
+        raise ValueError('请选择本案已保存的合同审查意见。')
+    summary = note.get('contract_summary')
+    if summary:
+        body = [citation_text(row['value'], labels) + '\n' + row['paragraph_id'] + '　' + row['quote'] for row in summary]
+    else:
+        body = [citation_text(note['content'], labels)]
+    sections = [{'heading':'审查意见', 'paragraphs':body}]
+    if note.get('verified_clauses'):
+        sections.append({'heading':'补充条款', 'paragraphs':[c['claim'] for c in note['verified_clauses']]})
+    if note['warnings']:
+        sections.append({'heading':'待核事项', 'paragraphs':note['warnings']})
+    sources = _saved_sources(cases, note)
+    if sources:
+        sections.append({'heading':'保存时的材料引文', 'paragraphs':sources})
+    result = _publish_opinion(cases.store, filename, '合同审查意见', '已保存版本 · 请核对原件与法律判断',
+                              sections, note['case_id'], word_only=word_only)
+    return {**result, 'status':'saved_review', 'case_id':note['case_id'], 'note_ids':[note['id']],
+            'note_versions':[{'id':note['id'], 'sha256':note['content_sha256']}],
+            'citations':note['citations'], 'warnings':note['warnings'],
+            'notice':'已按本案保存的意见及引文出稿，原文定位不代表法律判断已核实。'}
+
+
+def write_contract_opinion(workspace, filename, title='', subtitle='', sections=None, *,
+                           note_id='', content_sha256='', meta=None):
+    from business_store import CaseStore
+    from case_export_evidence import selected_notes, verify_note_proofs
+
+    store = _store(workspace)
+    case_id = (meta or {}).get('qxProject')
+    if note_id or content_sha256:
+        if not case_id or not note_id or not content_sha256:
+            raise ValueError('导出已保存意见需要当前案件、笔记编号和正文摘要。')
+        if title or subtitle or sections is not None:
+            raise ValueError('导出已保存意见不能另传正文或标题。改写请另存并核对后再导出。')
+        cases = CaseStore(store)
+        note, = selected_notes(cases.export_snapshot(case_id), 'internal', [note_id])
+        if note['content_sha256'] != content_sha256:
+            raise ValueError('意见正文已变化，请重新读取意见后导出。')
+        labels = verify_note_proofs(case_id, [note], meta)
+        return publish_saved_review(cases, filename, note, labels.get(note_id))
+    if case_id is not None:
+        cases = CaseStore(store)
+        with cases.db() as db:
+            cases._case(db, case_id)
+    _string(subtitle, 'subtitle')
+    subtitle = '未核草稿 · 未绑定已保存意见' + ('\n' + subtitle if subtitle else '')
+    result = _publish_opinion(store, filename, title, subtitle, sections, case_id)
+    return {**result, 'status':'draft', **({'case_id':case_id} if case_id else {}),
+            'notice':'独立起草的未核草稿，未绑定已保存意见。请核对事实、条款对应和法律来源。'}
+
+
+def _publish_opinion(store, filename, title, subtitle, sections, case_id, *, word_only=False):
     base = _base(filename); _string(title, 'title', empty=False); _string(subtitle, 'subtitle')
     counts = {'sections': 0, 'paragraphs': 0, 'tables': 0, 'rows': 0, 'references': 0}
     normalized = _sections([] if sections is None else sections, counts)
-    html_data = _html(title, subtitle, normalized); word_data = _word(title, subtitle, normalized)
-    store = _store(workspace)
-    word = _publish(store, base+'.docx', word_data)
+    if not word_only:
+        html_data = _html(title, subtitle, normalized)
+    word = _publish(store, base+'.docx', _word(title, subtitle, normalized), case_id=case_id)
+    if word_only:
+        return word
     try:
-        html = _publish_html(store, Path(word['path']).stem, html_data)
+        html = _publish_html(store, word['path'], html_data)
     except Exception:
         # This is the new file from this call, never a source or an existing user's document.
-        written = store.safe(word['path'])
-        if sha256(written.read_bytes()).hexdigest() == word['sha256']: written.unlink()
+        _remove_published(store, word)
         raise
-    return {'status': 'draft', 'html': html, 'word': word, 'html_path': html['path'], 'word_path': word['path'],
-            'counts': counts, 'notice': 'HTML 与 Word 使用同一份传入正文。请核对事实、条款对应和法律来源；未自动补写结论或日期。'}
+    return {'html': html, 'word': word, 'html_path': html['path'], 'word_path': word['path'], 'counts': counts}

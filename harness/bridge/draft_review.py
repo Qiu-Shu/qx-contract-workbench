@@ -130,5 +130,5 @@ def save_review_audit(cases,case_id,changes):
         doc.add_paragraph('原因：'+row['reason'])
         doc.add_paragraph(json.dumps(row['citations'],ensure_ascii=False))
     data=BytesIO();doc.save(data)
-    file=_publish(cases.store,'劳动审查-内部核对-'+uuid4().hex[:12]+'.docx',data.getvalue())
+    file=_publish(cases.store,'劳动审查-内部核对-'+uuid4().hex[:12]+'.docx',data.getvalue(),case_id)
     return dict(internal_path=file['path'],internal_sha256=file['sha256'])

@@ -29,6 +29,8 @@ user-invocable: false
 
 # Internal Investigation Skill
 
+中国大陆事项按正在办理的步骤使用庭序的中文流程：登记用 `legal-zh-employment-investigation-open`，补充材料用 `legal-zh-employment-investigation-add`，查询、备忘录和摘要分别用 `legal-zh-employment-investigation-query`、`legal-zh-employment-investigation-memo` 和 `legal-zh-employment-investigation-summary`。已从这些流程进入时，继续当前步骤即可。下文美国访谈程序和工作成果标签仅供比较。只有用户明确涉及美国事项且负责律师确认适用性时，才按需查证 Weingarten、Garrity 或 Upjohn 等具体要求。依据[上游修订](https://github.com/CSlawyer1985/claude-for-legal-ZH/blob/59f37f1c8851b8277e24f7a45f4e773bee97bab9/employment-legal/skills/internal-investigation/SKILL.md)适配。
+
 ## Matter context
 
 **Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/employment-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/claude-for-legal-zh/employment-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
@@ -88,8 +90,7 @@ Ask the following in a single block:
 > - Whistleblower: retaliation for protected activity
 > - Other: describe briefly
 >
-> **Representation and employer status** (surfaces parallel legal frameworks
-> that change interview procedure)
+> **Representation and employer status in a confirmed US matter only**:
 > - Is the respondent, the complainant, or any anticipated witness represented
 >   by a union or covered by a collective bargaining agreement? (If yes, flag
 >   for Weingarten research — representational rights at investigatory
@@ -100,7 +101,7 @@ Ask the following in a single block:
 >   investigations have special use-immunity consequences and change how
 >   interviews must be conducted and documented.)
 
-If either flag fires, research the applicable rules (NLRA / state
+For a confirmed US matter, if either flag is relevant, research the applicable rules (NLRA / state
 public-sector labor statutes for Weingarten; 5th Amendment and the Garrity
 line of cases, plus any state analogs) before conducting interviews. Cite
 primary sources. Verify currency. Do not interview until the protocol is
@@ -729,7 +730,7 @@ support?
 > Responding to a demand, charge, or complaint has legal consequences — positions taken here are admissions in later proceedings, waivers of defenses can be inadvertent, and privilege over the underlying investigation can be lost. Have you reviewed this response with an attorney? If yes, proceed. If no, here's a brief to bring to them:
 >
 > - The allegation, the forum, and the deadline
-> - What the investigation surfaced (findings by allegation; documents reviewed; witnesses interviewed; Upjohn warnings given or not)
+> - What the investigation surfaced (findings by allegation; documents reviewed; witnesses interviewed; any notices required in the confirmed jurisdiction)
 > - Any unresolved evidentiary threads or credibility contests
 > - What the proposed response says and what it implicitly concedes
 > - Open questions and what's unresolved

@@ -25,14 +25,14 @@ class WordRevisionToolTests(unittest.IsolatedAsyncioTestCase):
             async with client('business_server.py', workspace) as legal, client('server.py', workspace) as materials:
                 for name, tool, session in [('qx_materials', 'read_material', materials), ('qx_legal', 'read_case_material', legal)]:
                     catalog = json.loads((harness / 'plugins/lazy-mcp/catalogs' / (name + '.json')).read_text('utf-8'))
-                    shipped = next(item['inputSchema'] for item in catalog['tools'] if item['name'] == tool)
-                    live = next(item.input_schema for item in (await session.list_tools()).tools if item.name == tool)
-                    self.assertIn('revision_mode', shipped['properties'])
-                    self.assertEqual(shipped['properties']['revision_mode'], live['properties']['revision_mode'])
+                    live = {item.name: item for item in (await session.list_tools()).tools}
+                    self.assertEqual(set(live), {item['name'] for item in catalog['tools']})
+                    for shipped in catalog['tools']:
+                        current = live[shipped['name']]
+                        self.assertEqual(shipped['inputSchema'], current.input_schema, current.name)
+                        self.assertEqual(shipped['description'], current.description, current.name)
+                    self.assertIn('revision_mode', live[tool].input_schema['properties'])
                     if name == 'qx_legal':
-                        expected = next(item['inputSchema'] for item in catalog['tools'] if item['name'] == 'export_case')
-                        live_export = next(item.input_schema for item in (await session.list_tools()).tools if item.name == 'export_case')
-                        self.assertEqual(expected, live_export)
                         note = await call(legal, 'record_case_note', case_id=case, kind='review', content='合成审查意见')
                         version = {key: note[key] for key in ('id', 'kind', 'source', 'citations', 'warnings', 'content_sha256')}
                         result = await call(legal, 'export_case', case_id=case, note_ids=[note['id']], expected_note=version)

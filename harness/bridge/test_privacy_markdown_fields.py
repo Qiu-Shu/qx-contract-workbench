@@ -7,6 +7,17 @@ import privacy
 
 
 @pytest.mark.parametrize('mode', ['standard', 'deep'])
+def test_single_row_multiple_field_pairs(tmp_path, mode):
+    text = ('| 姓名 | 林汇夏 | **联系人** | 苏云明 | 银行账号 | `77777771982743` |\n'
+            '| 姓名 | 未填写 | 联系人 | ____ | 银行账号 | ________ |\n')
+    safe, count = privacy._redact(text, [], tmp_path/'map.db', mode, markdown=True)
+    assert count == 3
+    assert all(value not in safe for value in ('林汇夏', '苏云明', '77777771982743'))
+    assert '| **联系人** | 【脱敏-' in safe and '| 银行账号 | `【脱敏-' in safe
+    assert safe.endswith('| 姓名 | 未填写 | 联系人 | ____ | 银行账号 | ________ |\n')
+
+
+@pytest.mark.parametrize('mode', ['standard', 'deep'])
 def test_markdown_fields_keep_format_and_replace_only_values(tmp_path, mode):
     text = ('## 项目实施方案\n'
             '**联系人：** 罗青兰；**联系人**：周南乔。\n'

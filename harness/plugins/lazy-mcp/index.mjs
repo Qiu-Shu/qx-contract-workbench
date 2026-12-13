@@ -10,11 +10,16 @@ export const name='qx-lazy-mcp';
 export const inject=['tools'];
 export const Config=bridge.Config;
 const owners=new WeakMap();
+const wordWriters=new Set(['write_word_draft','write_review_word','render_custom_word_template']);
 const caseId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)?value:null;
-export async function callTemplateForSession(name,args,exec,call,binding){
+export async function callTemplateForSession(name,args,exec,call,binding,exportProof){
   const before=await binding();
   const owner=caseId(before?.project);
+  const saved=name==='write_contract_opinion'&&args.note_id;
+  if(saved&&!owner)throw Error('请先回到当前案件核对意见。');
+  const proof=saved&&await exportProof?.({case_id:owner,note_ids:[args.note_id],audience:'internal'});
   const result=await call(name,args,exec,owner?{qxProject:owner,...(exec.qxDraftOriginDate&&{qxDraftOriginDate:exec.qxDraftOriginDate}),
+    ...(proof&&{qxExportEvidence:proof}),
     ...(name==='generate_document_from_template'&&exec.qxFieldRecord&&{qxFieldRecord:exec.qxFieldRecord})}:undefined);
   exec.signal?.throwIfAborted();
   const after=await binding();
@@ -26,6 +31,12 @@ export async function callTemplateForSession(name,args,exec,call,binding){
   }
   if(name==='generate_document_from_template'&&owner&&payload?.delivery?.case_id!==owner)
     throw Error('未取得当前案件的文书交付回执，请回读本案记录。');
+  if(owner&&wordWriters.has(name)&&payload?.status!=='not_written'&&
+      (payload?.case_id!==owner||!payload.relative_path?.startsWith('drafts/'+owner+'/')))
+    throw Error('未取得当前案件的文稿路径，请核对归属。');
+  if(saved&&(payload?.case_id!==owner||payload.note_versions?.length!==1||
+    payload.note_versions[0]?.id!==args.note_id||payload.note_versions[0]?.sha256!==args.content_sha256))
+    throw Error('未能核对当前案件的意见版本，请回读本案记录。');
   if(name!=='list_document_templates')return result;
   if(!Array.isArray(payload?.templates))throw Error('文种目录未能读回，请重试。');
   const value=Object.assign({current_case_id:null},payload,{current_case_id:owner});
@@ -73,10 +84,11 @@ export async function apply(ctx,config){
       name:publicToolName(server,tool.name),rawName:tool.name,description:tool.description||'',inputSchema:modelInputSchema(tool),
       outputSchema:tool.outputSchema,taskRequired:tool.execution?.taskSupport==='required',
       call:async(args,exec)=>{
-        if((server==='qx_materials'&&(tool.name==='generate_document_from_template'||tool.name==='list_document_templates'&&args.task))||
+        if((server==='qx_materials'&&(wordWriters.has(tool.name)||tool.name==='write_contract_opinion'||tool.name==='generate_document_from_template'||tool.name==='list_document_templates'&&args.task))||
           (server==='qx_legal'&&tool.name==='list_cases')){
           const id=exec.agent?.session?.id;
-          return callTemplateForSession(tool.name,args,exec,connection.call,()=>id?ctx.serial('qx/knowledge/current-binding',id):undefined);
+          return callTemplateForSession(tool.name,args,exec,connection.call,()=>id?ctx.serial('qx/knowledge/current-binding',id):undefined,
+            args=>ctx.serial('qx/knowledge/export-proof',{session:id,args,signal:exec.signal}));
         }
         if(server==='qx_legal'&&tool.name==='export_case'){
           const session=exec.agent?.session?.id||exec.qxEvidenceSession;

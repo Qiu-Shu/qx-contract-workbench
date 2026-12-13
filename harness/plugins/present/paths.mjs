@@ -11,6 +11,8 @@ const producers = new Set([
   'mcp__qx_legal__export_case',
   'mcp__qx_legal__generate_litigation_document',
   'mcp__qx_legal__build_source_bound_litigation',
+  'mcp__qx_legal__save_source_bound_register',
+  'mcp__qx_legal__save_employment_review',
 ]);
 const key = value => process.platform === 'win32' ? value.toLowerCase() : value;
 const same = (a, b) => key(path.resolve(a)) === key(path.resolve(b));
@@ -25,17 +27,31 @@ function inside(root, file) {
   return relative && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
 }
 
+// Flat Word/HTML files predate per-case folders. Their generating receipt determines ownership.
+export function draftLocation(workspace,file) {
+  const key = path.relative(workspace,path.resolve(workspace,file)).split(path.sep).join('/');
+  const owner = /^drafts\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\//i.exec(key);
+  if (owner) return {key,caseId:owner[1].toLowerCase()};
+  if (/^drafts\/[^/]+\.(?:docx|html)$/i.test(key)) return {key,caseId:null};
+}
+
 // The native tool returns the resolved absolute files before its success event publishes them.
-export async function presentWithCaseScope(workspace, binding, execute) {
+export async function presentWithCaseScope(workspace, binding, execute, checkFlat) {
   const before = await binding();
   const result = await execute();
   const root = await fs.realpath(workspace);
-  const owner = file => path.relative(root, file).split(path.sep).join('/').match(/^drafts\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(?:\/|$)/i)?.[1].toLowerCase();
   const owners = new Set();
   for (const file of result.files) {
-    const declared = owner(file.path), actual = owner(await fs.realpath(file.path));
-    if (declared && declared !== actual) throw Error('案件草稿的文件位置已变化，请回到原案件核对。');
-    if (actual) owners.add(actual);
+    const declared = draftLocation(workspace,file.path), real = await fs.realpath(file.path);
+    const actual = draftLocation(root,real);
+    if (declared && key(declared.key) !== key(actual?.key||'')) throw Error('案件草稿的文件位置已变化，请回到原案件核对。');
+    if (!actual) continue;
+    if (!actual.caseId) {
+      const recheck = await checkFlat?.(real);
+      if (typeof recheck !== 'function'||!before?.project) throw Error('历史稿归属无法核对，请回到生成它的会话。');
+      await recheck();
+    }
+    owners.add(actual.caseId||before.project);
   }
   if (owners.size) {
     const after = await binding();
@@ -66,7 +82,7 @@ export function createDeliveryPaths(ctx, workspace) {
     if (!producers.has(name)) return;
     const value = unpack(message);
     if (!value) return;
-    const candidates = ['draft', 'partial'].includes(value.status) ? [value, value.html, value.word] : [];
+    const candidates = ['draft', 'partial', 'saved_review'].includes(value.status) ? [value, value.html, value.word] : [];
     if (value.delivery?.version === 1 && Array.isArray(value.delivery.documents)) candidates.push(...value.delivery.documents);
     for (const item of candidates) {
       if (!item || typeof item.path !== 'string' || item.path.includes('\0') || !path.isAbsolute(item.path)) continue;

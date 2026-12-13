@@ -358,6 +358,331 @@ class ContractCitationTests(unittest.TestCase):
                              (result['sha256'],case,result['path'],result['material_version']))
         self.assertNotIn('payment_review',self.cases.read_material(case,path.name))
 
+    def test_balance_timing_does_not_separate_two_rates_for_the_same_advance(self):
+        path = self.workspace / '购销订单.txt'
+        first = '预付款按合同总价的60%支付。'
+        second = '附件一：同一笔预付款按合同总价的50%支付。'
+        case = self.cases.create('购销订单（合成）')['id']
+        for gap, expected in [('验收后支付余款。', True), ('验收后支付尾款。', True),
+                              ('验收后支付余款。以下另为采购订单乙。', False),
+                              ('验收后支付余款。原预付款约定作废。', False)]:
+            with self.subTest(gap=gap):
+                text = '\n'.join(['购销订单（合成）', '买方甲公司，卖方乙公司。合同总价101元。', first, gap, second])
+                path.write_text(text, 'utf8')
+                self.cases.store.register(path.name)
+                parse(self.cases.store, path.name)
+                self.cases.link_materials(case, [path.name])
+                review = self.cases.read_material(case, path.name, issue_receipts=True)['payment_review']
+                refs = [t['source'] for t in review['terms']]
+                self.assertEqual([r['quote'] for r in refs], [first, second])
+                note = self.cases.add_note(case, 'contract_review', '购销订单付款条款。', citations=refs)
+                self.assertEqual([c['status'] for c in note['citations']], ['matched', 'matched'])
+                warned = any('60%' in w and '50%' in w and '适用比例待核' in w for w in note['warnings'])
+                self.assertEqual((bool(review['conflicts']), warned), (expected, expected))
+
+    def test_payment_receipts_can_be_saved_and_reopened_without_losing_the_conflict(self):
+        from docx import Document
+        import business_server as legal
+
+        case = self.cases.create('合成采购订单')['id']
+        source = self.workspace / '采购订单.docx'
+        first = '第七段：预付款按合同总价的60%支付。'
+        second = '附件一：同一笔预付款按合同总价的50%支付。'
+        document = Document()
+        lines = ['采购订单', '合同总价101元。', '双方确认订单。', '按清单发货。', '包装完好。', '送货单随附。',
+                 first, '交付前通知。', '双方各执一份。', '附件为订单组成部分。', second]
+        for line in lines:
+            document.add_paragraph(line)
+        document.save(source)
+        self.cases.store.register(source.name)
+        parse(self.cases.store, source.name)
+        self.cases.link_materials(case, [source.name])
+        read = self.cases.read_material(case, source.name, start=6, issue_receipts=True)
+        self.assertEqual(read['total_chunks'], 11)
+        refs = [term['source'] for term in read['payment_review']['terms']]
+        self.assertEqual([c['quote'] for c in refs], [first, second])
+        note = self.cases.add_note(case, 'contract_review', '订单总价101元，预付款比例请核对。', citations=refs)
+        reopened = CaseStore(self.workspace).read_note(case, note['id'])
+        self.assertEqual([(c['status'], c['chunk'], c['quote']) for c in reopened['citations']],
+                         [('matched',6,first), ('matched',10,second)])
+        self.assertEqual(reopened['verification'], 'unverified')
+        self.assertTrue(any('60%' in w and '50%' in w and '待核' in w for w in reopened['warnings']))
+        with patch.object(legal, 'cases', self.cases), patch.object(legal.material_server, 'store', self.cases.store):
+            expected = {k:note[k] for k in ('id','kind','content_sha256','citations','warnings','source')}
+            card = legal.export_case(case, note_ids=[note['id']], expected_note=expected)
+        self.assertTrue(card['relative_path'].startswith(f'drafts/{case}/'))
+        body = '\n'.join(p.text for p in Document(card['path']).paragraphs)
+        self.assertIn(first, body)
+        self.assertIn(second, body)
+        self.assertIn(reopened['warnings'][0], body)
+
+    def test_corrected_rate_cannot_keep_verification_from_an_unchanged_old_claim(self):
+        path = self.workspace / '合成约定.txt'
+        original = '预付款为合同总价的60%。'
+        path.write_text(original, 'utf8')
+        case = self.cases.create('预付款更正')['id']
+        self.cases.store.register(path.name)
+        parse(self.cases.store, path.name)
+        self.cases.link_materials(case, [path.name])
+        refs = [{'path':path.name, 'quote':original, 'claim':original}]
+        first = self.cases.add_note(case, 'contract_review', original, citations=refs)
+        second = self.cases.add_note(case, 'contract_review', '预付款为合同总价的50%。',
+                                     supersedes=first['id'], citations=refs)
+        self.assertEqual(first['verification'], 'matched')
+        self.assertEqual(second['verification'], 'unverified')
+        self.assertEqual(second['citations'][0]['status'], 'matched')
+        self.assertTrue(any('50%' in warning for warning in second['warnings']))
+        self.assertEqual(self.cases.read_note(case, first['id'])['content'], original)
+        third = self.cases.add_note(case, 'contract_review', '预付款为合同总价的６０．００％。',
+                                    supersedes=second['id'], citations=refs)
+        self.assertEqual(third['verification'], 'matched')
+
+    def test_short_payment_correction_cannot_inherit_an_unchanged_claim(self):
+        path = self.workspace / '合成订单.txt'
+        contract = '第七段：预付款60%。尾款40%。'
+        path.write_text(contract, 'utf8')
+        case = self.cases.create('比例简写')['id']
+        self.cases.store.register(path.name)
+        parse(self.cases.store, path.name)
+        self.cases.link_materials(case, [path.name])
+        refs = [{'path':path.name,'quote':contract,'claim':contract}]
+        original = self.cases.add_note(case, 'contract_review', contract, citations=refs)
+        self.assertEqual(original['verification'], 'matched')
+        for body in ('预付款为６０．００％。', '预付款不超过50%。', '交货后预付款50%。', '修改建议：\n预付款50%。'):
+            self.assertFalse(self.cases.add_note(case, 'contract_review', body, citations=refs)['warnings'])
+        corrected = self.cases.add_note(case, 'contract_review', '预付款50%。', supersedes=original['id'], citations=refs)
+        self.assertEqual(corrected['verification'], 'unverified')
+        self.assertIn('预付款', corrected['warnings'][0])
+        self.assertIn('50%', corrected['warnings'][0])
+        self.assertIn('60%', corrected['warnings'][0])
+        self.assertNotIn('40%', corrected['warnings'][0])
+        for label in ('原文：', '原文约定：', '**原文**：', '修改建议：\n预付款50%。\n**原文：**'):
+            with self.subTest(label=label):
+                content = label + '预付款50%。'
+                note = self.cases.add_note(case, 'contract_review', content, citations=refs)
+                saved = self.cases.read_note(case, note['id'])
+                self.assertEqual(saved['content'], content)
+                self.assertEqual(saved['verification'], 'unverified')
+                self.assertIn('60%', saved['warnings'][0])
+        self.assertFalse(self.cases.add_note(case, 'contract_review', '修改建议：预付款50%。', citations=refs)['warnings'])
+
+    def test_reused_claim_cannot_supply_a_new_basis_or_change_only_a_conditional_rate(self):
+        case = self.cases.create('带条件的支付条款')['id']
+        path = self.workspace / '补充约定.txt'
+        conditional = '若买方按期开票，预付款按合同总价60%支付。'
+        original = conditional + '尾款40%。'
+        path.write_text(original, 'utf8')
+        self.cases.store.register(path.name)
+        parse(self.cases.store, path.name)
+        self.cases.link_materials(case, [path.name])
+        read = self.cases.read_material(case, path.name, issue_receipts=True)
+        refs = [dict(t['source'], claim=t['source']['quote']) for t in read['payment_review']['terms']]
+        changed = conditional.replace('60%', '50%')
+        for body, reason in [
+            (original, ''), (changed, '60%'), ('尾款按合同总价50%支付。', '基数'),
+            ('尾款按合同总价40%支付。', '基数'), ('修改建议：\n' + changed, ''),
+            (changed.replace('按期开票', '验收合格'), ''),
+        ]:
+            with self.subTest(body=body):
+                note = self.cases.add_note(case, 'contract_review', body, citations=refs)
+                self.assertEqual(bool(note['warnings']), bool(reason))
+                if reason:
+                    self.assertIn(reason, note['warnings'][0])
+                    self.assertEqual(note['verification'], 'unverified')
+
+    def test_saved_payment_terms_do_not_compare_different_stages_or_bases(self):
+        case = self.cases.create('预付款分期')['id']
+        path = self.workspace / '采购订单.txt'
+        lines = ['预付款按合同总价的60%支付。', '附件一：同一笔预付款按设备总价的50%支付。',
+                 '交付后同一笔预付款按合同总价的50%支付。', '另有一份合同。附件二：同一笔预付款按合同总价的50%支付。']
+        path.write_text('\n'.join(lines), 'utf8')
+        self.cases.store.register(path.name)
+        parse(self.cases.store, path.name)
+        self.cases.link_materials(case, [path.name])
+        read = self.cases.read_material(case, path.name, issue_receipts=True)
+        refs = [term['source'] for term in read['payment_review']['terms']]
+        self.assertEqual(len(refs), 4)
+        for other in refs[1:]:
+            note = self.cases.add_note(case, 'contract_review', '分期条款。', citations=[refs[0], other])
+            self.assertEqual([c['status'] for c in note['citations']], ['matched','matched'])
+            self.assertFalse(note['warnings'])
+        altered = dict(refs[0], ordinal=8)
+        note = self.cases.add_note(case, 'contract_review', '位置错误。', citations=[altered])
+        self.assertEqual(note['citations'][0]['status'], 'unverified')
+
+    def test_payment_body_must_match_the_same_item_even_if_old_claims_still_match(self):
+        case = self.cases.create('预付款与尾款')['id']
+        path = self.workspace / '采购订单.txt'
+        original = '预付款按合同总价的60%支付。尾款按合同总价的40%支付。'
+        path.write_text(original, 'utf8')
+        self.cases.store.register(path.name)
+        parse(self.cases.store, path.name)
+        self.cases.link_materials(case, [path.name])
+        read = self.cases.read_material(case, path.name, issue_receipts=True)
+        refs = [dict(t['source'], claim=t['source']['quote']) for t in read['payment_review']['terms']]
+        def save(content, previous=''):
+            return self.cases.add_note(case, 'contract_review', content, citations=refs, supersedes=previous)
+        first = save(original)
+        self.assertEqual(first['verification'], 'matched')
+        for body in ['修改建议：预付款按合同总价的50%支付。', '修改建议：\n预付款按合同总价的50%支付。\n尾款按合同总价的50%支付。',
+                     '预付款不超过合同总价的50%。', '完成率50%。', '预付款按设备总价的50%支付。']:
+            with self.subTest(body=body):
+                self.assertFalse(save(body)['warnings'])
+        fresh = save('预付款按合同总价的50%支付。')
+        swapped = save('预付款按合同总价的40%支付。尾款按合同总价的60%支付。', first['id'])
+        for note, items in [(fresh, ['预付款']), (swapped, ['预付款', '尾款'])]:
+            with self.subTest(body=note['content']):
+                self.assertEqual(note['verification'], 'unverified')
+                self.assertEqual([c['status'] for c in note['citations']], ['matched','matched'])
+                for item in items:
+                    self.assertTrue(any(item in w and '60%' in w for w in note['warnings']))
+
+    def test_payment_attachment_requires_an_explicit_matching_order_and_view(self):
+        from docx import Document
+        case = self.cases.create('独立附件')['id']
+        first = '预付款按合同总价的60%支付。'
+        second = '附件一：同一笔预付款按合同总价的50%支付。'
+        def order(name, lines):
+            doc = Document()
+            for line in lines:
+                doc.add_paragraph(line)
+            doc.save(self.workspace / name)
+            self.cases.store.register(name)
+            parse(self.cases.store, name, revision_mode='original')
+            self.cases.link_materials(case, [name])
+            result = self.cases.read_material(case, name, revision_mode='original', limit=12, issue_receipts=True)
+            return [term['source'] for term in result['payment_review']['terms']]
+        def save(refs):
+            return self.cases.add_note(case, 'contract_review', '付款约定。', citations=refs)
+        main, = order('采购订单.docx', ['双方确认订单。'] * 6 + [first])
+        attachment, = order('采购订单-附件一.docx', [second])
+        for refs in ([main, attachment], [attachment, main]):
+            with self.subTest(first=refs[0]['path']):
+                note = save(refs)
+                self.assertEqual([c['status'] for c in note['citations']], ['matched','matched'])
+                self.assertTrue(any('60%' in w and '50%' in w and '待核' in w for w in note['warnings']))
+        parse(self.cases.store, attachment['path'], revision_mode='accepted_view')
+        other_view = self.cases.read_material(case, attachment['path'], revision_mode='accepted_view', issue_receipts=True)
+        for refs in [
+            order('两笔订单.docx', [first, '以下另为采购订单乙，合同总价405元。', second]),
+            [main, *order('其他订单-附件一.docx', [second])],
+            [main, *order('采购订单-附件二.docx', [second.replace('附件一', '附件二').replace('同一笔', '')])],
+            [main, *order('采购订单-附件三.docx', [second.replace('附件一', '附件三').replace('合同', '设备')])],
+            [main, *order('采购订单-附件四.docx', [second.replace('附件一', '附件四').replace('同一笔', '交付后同一笔')])],
+            [main, *order('采购订单-附件五.docx', ['以下另为采购订单乙，合同总价405元。', second.replace('附件一', '附件五')])],
+            [main, *order('采购订单-附件六.docx', ['交付后支付预付款。', second.replace('附件一', '附件六')])],
+            [main, other_view['payment_review']['terms'][0]['source']],
+        ]:
+            with self.subTest(path=refs[1]['path']):
+                self.assertFalse(save(refs)['warnings'])
+        order(main['path'], [first.replace('60%', '70%')])
+        stale = save([main, attachment])
+        self.assertEqual(stale['citations'][0]['status'], 'unverified')
+        self.assertFalse(any('60%' in w for w in stale['warnings']))
+
+    def test_payment_attachments_use_archived_order_numbers_before_file_names(self):
+        from docx import Document
+        case = self.cases.create('订单及补充条款')['id']
+        first = '预付款按合同总价的60%支付。'
+        second = '附件一：同一笔预付款按合同总价的50%支付。'
+        def read(name, number, clause):
+            doc = Document()
+            if number:
+                doc.add_paragraph(f'采购订单编号：{number}。')
+            doc.add_paragraph(clause)
+            doc.save(self.workspace / name)
+            self.cases.store.register(name)
+            parse(self.cases.store, name)
+            self.cases.link_materials(case, [name])
+            result = self.cases.read_material(case, name, issue_receipts=True)
+            return result['payment_review']['terms'][0]['source']
+        def save(*refs):
+            return self.cases.add_note(case, 'contract_review', '核对付款条款。', citations=list(refs))
+
+        main = read('采购订单.docx', 'PO-101', first)
+        other = read('采购订单副本.docx', 'PO-405', first.replace('60%', '25%'))
+        attachment = read('补充页（签章件）.docx', 'PO-101', second)
+        unnamed = read('扫描 02.docx', '', second)
+        with self.subTest(label='编号定位'):
+            note = save(attachment, other, main)
+            self.assertEqual([c['status'] for c in note['citations']], ['matched'] * 3)
+            self.assertEqual(len(note['warnings']), 1)
+            warning = note['warnings'][0]
+            self.assertTrue('60%' in warning and '50%' in warning and '待核' in warning)
+            self.assertNotIn('25%', warning)
+        with self.subTest(label='无法确认归属'):
+            note = save(main, unnamed)
+            self.assertEqual(note['verification'], 'unverified')
+            self.assertTrue(any('附件' in w and '待核' in w and '60%' in w and '50%' in w for w in note['warnings']))
+            self.assertFalse(any('均按' in w for w in note['warnings']))
+        with self.subTest(label='编号一致而另外一份订单缺编号'):
+            loose = read('散件.docx', '', first.replace('60%', '20%'))
+            note = save(main, loose, attachment)
+            self.assertTrue(any('60%' in w and '50%' in w and '20%' not in w for w in note['warnings']))
+        with self.subTest(label='只有附件文件名和同笔提示'):
+            loose = read('附件一（盖章）.docx', '', second.split('：')[1])
+            note = save(main, loose)
+            self.assertTrue(any('附件归属' in w for w in note['warnings']))
+        for refs in [
+            [main, read('采购订单-附件一.docx', 'PO-405', second)],
+            [other, attachment],
+            [main, other, unnamed],
+            [main, read('附件一.docx', 'PO-101', second.replace('合同总价', '设备总价'))],
+            [main, read('补充页.docx', 'PO-101', second.replace('同一笔', '验收后同一笔'))],
+        ]:
+            with self.subTest(path=refs[-1]['path']):
+                self.assertFalse(save(*refs)['warnings'])
+
+    def test_qualified_payment_pairs_stay_pending_without_treating_them_as_fixed(self):
+        case = self.cases.create('付款条件与基数')['id']
+        def read(index, first, second):
+            path = self.workspace / f'订单{index}.txt'
+            path.write_text(first + '。附件一：' + second + '。', 'utf8')
+            self.cases.store.register(path.name)
+            parse(self.cases.store, path.name)
+            self.cases.link_materials(case, [path.name])
+            result = self.cases.read_material(case, path.name, issue_receipts=True)['payment_review']
+            refs = [term['source'] for term in result['terms']]
+            note = self.cases.add_note(case, 'contract_review', '请核对。', citations=refs[::-1])
+            return result, CaseStore(self.workspace).read_note(case, note['id'])
+
+        first, second = '预付款按合同总价60%支付', '同一笔预付款按合同总价50%支付'
+        for i, (left, right, reason) in enumerate([
+            ('预付款为60%', '同一笔预付款为50%', '基数'),
+            (first, '同一笔预付款50%', '基数'),
+            ('若买方按期开票，' + first, '若买方按期开票，' + second, '条件'),
+            (first, '同一笔预付款不超过合同总价的50%', '条件'),
+            ('若买方按期开票，' + first, '若买方按期开票，' + second.replace('合同', '设备'), ''),
+            ('交付前' + first, '验收后' + second, ''),
+            ('预付款在交付后7日内按合同总价60%支付', '同一笔预付款在交付后30日内按合同总价50%支付', ''),
+            ('预付款在交付后7日内按合同总价60%支付', '同一笔预付款在交付后7日内按合同总价50%支付', '条件'),
+            ('第一期预付款60%', '同一笔第二期预付款50%', ''),
+            ('甲方预付款60%', '乙方同一笔预付款50%', ''),
+            (first, '同一笔预付款按合同总价60.00%支付', ''),
+            ('合同总价1000美元，' + first, '合同总价1000欧元，' + second, '金额或币种'),
+            ('合同总价1000元，' + first, '合同总价2000元，' + second, '金额或币种'),
+        ]):
+            with self.subTest(left=left, right=right):
+                result, note = read(i, left, right)
+                self.assertEqual([c['status'] for c in note['citations']], ['matched', 'matched'])
+                self.assertFalse(result['conflicts'])
+                self.assertEqual(bool(result['pending']), bool(reason))
+                self.assertEqual(bool(note['warnings']), bool(reason))
+                if reason:
+                    self.assertEqual(note['verification'], 'unverified')
+                    warning = note['warnings'][0]
+                    self.assertTrue(all(s in warning for s in ('60%', '50%', reason, '待核')))
+                    self.assertNotIn('均按', warning)
+
+        for stage in ('首期', '第二期'):
+            with self.subTest(stage=stage):
+                result, note = read(stage, '首期进度款按工程总价5.2%支付', stage+'进度款按工程总价7.6%计算')
+                self.assertEqual(bool(result['conflicts']), stage == '首期')
+                self.assertEqual(bool(note['warnings']), stage == '首期')
+                if stage == '首期':
+                    self.assertEqual(note['verification'], 'unverified')
+                    self.assertTrue(all(s in note['warnings'][0] for s in ('5.2%', '7.6%', '适用比例待核')))
+
     def test_payment_terms_distinguish_item_base_bounds_conditions_and_contracts(self):
         from contract_payment_review import payment_review
         prefix='预付款按合同总价35%支付。'
@@ -637,6 +962,16 @@ class ContractCitationTests(unittest.TestCase):
             self.assertEqual(historical['revision_mode'], cite['revision_mode'])
             self.assertIn(cite['quote'], historical['chunks'][0]['text'])
             self.assertEqual(historical['chunks'][0]['location'], cite['location'])
+            from contract_opinion import write_contract_opinion
+            from docx import Document
+            exported = write_contract_opinion(self.workspace, '已保存意见', meta={'qxProject':cid},
+                                              note_id=note['id'], content_sha256=note['content_sha256'])
+            bodies = (Path(exported['html_path']).read_text('utf8'),
+                      '\n'.join(p.text for p in Document(exported['word_path']).paragraphs))
+            for body in bodies:
+                self.assertIn(cite['quote'], body)
+                self.assertNotIn('50%' if cite['quote']=='60%' else '60%', body)
+                self.assertIn('原始稿' if cite['revision_mode']=='original' else '接受修订稿', body)
 
     def test_missing_view_never_falls_back_or_uses_a_different_case_version(self):
         cases = self.cases
@@ -924,6 +1259,25 @@ class ContractCitationMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(original['chunks'][0]['text'], '签署后' + quote)
                 saved = await call(legal, 'read_case_note', case_id=cid, note_id=note['id'])
                 self.assertEqual(saved['citations'][0]['location'], original['chunks'][0]['location'])
+                selection = {'filename':'历史意见', 'note_id':saved['id'], 'content_sha256':saved['content_sha256']}
+                refused = await materials.call_tool('write_contract_opinion', selection)
+                self.assertTrue(refused.is_error)
+                bound = await materials.call_tool('write_contract_opinion', selection, meta={'qxProject':cid})
+                self.assertFalse(bound.is_error, bound)
+                result = bound.structured_content or json.loads(bound.content[0].text)
+                self.assertEqual(result['case_id'], cid)
+                self.assertEqual(result['citations'], saved['citations'])
+                self.assertEqual(result['citations'][0]['sha256'], original['sha256'])
+                for text in [Path(result['html_path']).read_text('utf8'),
+                             '\n'.join(p.text for p in Document(result['word_path']).paragraphs)]:
+                    self.assertIn(quote, text)
+                    self.assertIn(source.name, text)
+                    self.assertIn('版本 1', text)
+                    self.assertIn(f"正文第 1 至 {len(original['chunks'][0]['text'])} 个字符", text)
+                    self.assertNotIn(original['chunks'][0]['location'], text)
+                    self.assertNotIn(original['sha256'], text)
+                    self.assertNotIn('SHA-256', text)
+                    self.assertNotIn('验收后', text)
                 exported = await call(legal, 'export_case', case_id=cid, audience='internal',
                                       note_ids=[note['id'], wrong['id']], filename='历史引文.docx')
                 paragraphs = '\n'.join(p.text for p in Document(exported['path']).paragraphs)

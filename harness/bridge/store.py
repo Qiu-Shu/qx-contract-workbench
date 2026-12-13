@@ -65,6 +65,17 @@ def io_path(path):
     return '\\\\?\\UNC\\' + value[2:] if value.startswith('\\\\') else '\\\\?\\' + value
 
 
+def io_target(path):
+    """Use a Windows namespace path only for filesystem calls near MAX_PATH.
+
+    A directory creation can fail at 248 UTF-16 code units. Keep the original
+    Path for relative keys, return values and all ordinary-length operations.
+    """
+    if os.name == 'nt' and len(str(path).encode('utf-16-le', errors='surrogatepass')) >= 248 * 2:
+        return Path(io_path(path))
+    return path
+
+
 def material_extension(source):
     """Harness image objects have no suffix; inspect their header without copying."""
     if source.suffix:
@@ -144,14 +155,19 @@ class MaterialStore:
         # Reject junctions/symlinks even when their current target happens to be inside.
         current = path.absolute()
         while current != self.root:
-            if current.exists() or current.is_symlink():
-                info = current.lstat()
+            try:
+                info = Path(io_path(current)).lstat()
+            except FileNotFoundError:
+                pass
+            else:
                 if stat.S_ISLNK(info.st_mode) or getattr(info,'st_file_attributes',0) & 0x400:
                     raise ValueError('不读取链接或目录联接，请将实际文件放入工作区。')
             if current.parent == current: raise ValueError('工作区路径无效。')
             current = current.parent
-        if must_exist and not resolved.is_file() and not (internal and resolved.is_dir()):
-            raise ValueError('文件不存在，请先将文件放入工作区。')
+        if must_exist:
+            target = Path(io_path(resolved))
+            if not target.is_file() and not (internal and target.is_dir()):
+                raise ValueError('文件不存在，请先将文件放入工作区。')
         return resolved
 
     def key(self, path):
@@ -231,11 +247,12 @@ class MaterialStore:
 
     def register(self, path, *, if_missing=False):
         source = self.safe(path)
+        key = source.relative_to(self.root).as_posix()
+        source = io_target(source)
         if material_extension(source) not in SUPPORTED:
             raise ValueError('暂不支持此格式；支持常见文档、表格、幻灯片和图片，不处理音视频。')
         before = source.stat()
         with source.open('rb') as stream: digest = hashlib.file_digest(stream,'sha256').hexdigest()
-        key = source.relative_to(self.root).as_posix()
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             after = source.stat()
@@ -276,7 +293,7 @@ class MaterialStore:
         source = self.safe(path)
         key = source.relative_to(self.root).as_posix()
         row = db.execute('SELECT * FROM materials WHERE path=?',(key,)).fetchone()
-        info = source.stat()
+        info = io_target(source).stat()
         if row is None: raise MaterialNotRegistered('请先调用 import_material 注册材料。')
         if (row['size'],row['mtime']) != (info.st_size,info.st_mtime_ns):
             raise ValueError('原文件已修改，请重新 import_material 和 parse_material。')

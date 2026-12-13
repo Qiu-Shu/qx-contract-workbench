@@ -71,7 +71,7 @@ function samePayment(a,b) {
     const clause=text.replace(/^\s*(?:(?:第[一二三四五六七八九十百\d]+条|附件[一二三四五六七八九十百\d]+)\s*[、:：]?\s*)+/u,'').trim();
     if (!clause) continue;
     const timing=/^(?:签约|交付|验收|发货|交货)(?:之|以)?(?:前|后)(?:应当|应|须)?支付(?:该笔|同一笔)?(.+)$/u.exec(clause);
-    if (timing?.[1]!==right.item) return false;
+    if (!timing || timing[1]!==right.item && (b.confirmedLeft!==a || !['余款','尾款'].includes(timing[1]))) return false;
   }
   return true;
 }
@@ -194,11 +194,19 @@ export function paymentConflicts(reads,caseId) {
     const key=JSON.stringify([caseId,read.path,read.sha256,read.material_version,read.revision_mode??null]);
     if (!docs.has(key)) docs.set(key,new Map());
     const entries=docs.get(key);
-    for (const term of read.payment_review.terms) {
+    const anchors=read.payment_review.terms.map(term=>{
       const anchor=checkedTerm(term,read);
-      if (!anchor) continue;
+      if (!anchor) return null;
       const s=term.source;
-      entries.set(JSON.stringify([s.read_id,s.start,s.end,term.percent]),anchor);
+      const key=JSON.stringify([s.read_id,s.start,s.end,term.percent]);
+      if (!entries.has(key)) entries.set(key,anchor);
+      return entries.get(key);
+    });
+    // The bridge only confirms pairs within a single read. Keep that link across repeated pages.
+    if (Array.isArray(read.payment_review.conflicts)) for (const pair of read.payment_review.conflicts) {
+      if (pair?.status==='different_rates_for_same_payment' && Number.isInteger(pair.left) &&
+          pair.right===pair.left+1 && anchors[pair.left] && anchors[pair.right])
+        anchors[pair.right].confirmedLeft=anchors[pair.left];
     }
   }
   const conflicts=[];

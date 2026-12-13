@@ -230,6 +230,10 @@ class CaseStore(MaterialStore):
                                             WHERE link_id=? AND read_id=?''', (link['link_id'], item['read_id'])).fetchone()
                 if receipt is None:
                     issues.append('读取回执与本案已关联的材料版本不符')
+                elif 'ordinal' in item and (type(item['ordinal']) is not int or item['ordinal'] != receipt['ordinal']):
+                    issues.append('片段号与读取回执不符')
+                elif item.get('revision_mode') is None and receipt['revision_mode'] is None:
+                    item.pop('revision_mode', None)
             material = db.execute('SELECT * FROM materials WHERE path=?', (link['path'],)).fetchone()
             mode = item.get('revision_mode')
             explicit_mode = 'revision_mode' in item
@@ -373,6 +377,36 @@ class CaseStore(MaterialStore):
             return {'citations': values, 'warnings': warnings}
 
     @staticmethod
+    def archived_citation(db, case_id, ref):
+        """Return only the original archived chunk, never the current file at the same path."""
+        if ref.get('status') != 'matched' or ref.get('case_id', case_id) != case_id:
+            return
+        mode = ref.get('revision_mode')
+        if 'read_id' in ref:
+            table, condition, args = 'legal_read_sources', ' AND read_id=? AND revision_mode IS ?', (ref['read_id'], mode)
+        elif mode:
+            table, condition, args = 'legal_word_revision_chunks', ' AND revision_mode=?', (mode,)
+        else:
+            table, condition, args = 'legal_material_chunks', '', ()
+        row = db.execute(f'''SELECT c.text,c.location,c.page FROM {table} c JOIN legal_material_links l USING(link_id)
+                             WHERE l.case_id=? AND l.link_id=? AND l.path=? AND l.sha256=? AND l.version=?
+                             AND c.ordinal=? {condition}''', (case_id, ref.get('link_id'), ref.get('path'),
+                             ref.get('sha256'), ref.get('version'), ref.get('chunk'), *args)).fetchone()
+        if not row or any(ref.get(k, row[k]) != row[k] for k in ('location', 'page')):
+            return
+        quote = ref.get('quote') or ref.get('exact_quote')
+        if not isinstance(quote, str) or not quote:
+            return
+        if 'start' in ref or 'end' in ref:
+            start, end = ref.get('start'), ref.get('end')
+            if not (type(start) is int and type(end) is int and 0 <= start < end <= len(row['text'])
+                    and row['text'][start:end] == quote):
+                return
+        elif row['text'].count(quote) != 1:
+            return
+        return row['text']
+
+    @staticmethod
     def _note(row, start=0, limit=4000):
         value = dict(row)
         for field in ('citations', 'warnings'):
@@ -444,8 +478,9 @@ class CaseStore(MaterialStore):
                         'reason': 'correction_kind_mismatch' if old['kind'] != kind else 'correction_conflict',
                         'message': '更正须沿用原类别，客户回复和内部底稿分别新增。' if old['kind'] != kind else '原记录已有更正，请回读当前记录后再续接更正。',
                         'unsaved_note': unsaved}
-        values, warnings = self._citations(db, case_id, citations, archive=True, contract_review=kind in ('review', 'contract_review'))
-        if kind in ('review', 'contract_review'):
+        review = kind in ('review', 'contract_review')
+        values, warnings = self._citations(db, case_id, citations, archive=True, contract_review=review)
+        if review:
             from contract_summary_sources import bind_summary_sources
             for entry in values:
                 entry.pop('summary_row',None)
@@ -453,6 +488,12 @@ class CaseStore(MaterialStore):
         if 'extra_clause_candidates_sha256' in payload:
             from verified_contract_clauses import verify_contract_clauses
             values.extend(verify_contract_clauses(self, db, case_id, extra_clause_candidates))
+        if review:
+            from contract_payment_review import saved_payment_warnings
+            matches = ((i, ref, self.archived_citation(db, case_id, ref)) for i, ref in enumerate(values, 1)
+                       if ref.get('status') == 'matched'
+                       and '%' in (ref.get('quote') or ref.get('exact_quote', '')).replace('％', '%'))
+            warnings.extend(saved_payment_warnings(db, content, matches))
         identifier = str(uuid4())
         db.execute('INSERT INTO legal_notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                    (identifier, case_id, kind, content, source, supersedes, encoded(values), encoded(warnings),

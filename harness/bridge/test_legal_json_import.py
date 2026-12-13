@@ -61,6 +61,38 @@ class JsonLawTests(unittest.TestCase):
         self.assertEqual(report["issues"], [])
         return report
 
+    def test_verified_article_survives_added_section_headings_but_not_changed_proof(self):
+        from unittest.mock import patch
+        import legal_library_adapter as adapter
+        from cn_contract.library.law_sections import import_laws
+        local = self.base / 'local'
+        local.mkdir()
+        (local / '虚构测试条例.md').write_text('第十七条 虚构普通条文。\n第十七条之一 虚构增补\n保留第二行。', encoding='utf8')
+        import_laws(self.root, local, 'independent')
+        record = self.import_one()['record_ids'][0]
+        part = next(f for f in iter_fragments(self.root, record) if f.article == '第十七条')
+        proof = provenance_for(self.root, record, part.fragment_id)
+        self.assertGreater(part.start, 0)
+        text = self.doc['articles'][1]['text']
+        # The comparison was made against the old view without the chapter headings.
+        item = dict(file_sha256=proof['file_sha256'], article=part.article, fragment_sha256=part.text_sha256,
+                    label_start=0, body_start=5, body_end=5 + len(text), source_kind='law_json',
+                    commit=proof['commit'], source_path=proof['source_path'], json_pointer='/articles/1/text',
+                    body_sha256=hashlib.sha256(text.encode()).hexdigest(), comparison='exact',
+                    official_snapshot_sha256='a'*64, official_url='https://example.invalid', official_position='1',
+                    official_fetch_utc='2026-01-01', official_body_sha256=proof['article_sha256'])
+        activate_generation(self.root, build_generation(self.root))
+        args = dict(generation_id=adapter.current_generation(self.root)['generation_id'],
+                    record_id=record, fragment_id=part.fragment_id)
+        with patch.dict(adapter._registry(), items=[item]):
+            saved = adapter.read_law_range(self.root, **args)
+            self.assertEqual(saved['quality']['official_comparison']['comparison'], 'exact')
+            self.assertIn(text, adapter.read_history(self.root, saved['receipt'])['text'])
+            with patch.dict(item, json_pointer='/articles/0/text'):
+                self.assertIsNone(adapter.read_law_range(self.root, **args)['quality']['official_comparison'])
+            with patch.dict(item, body_sha256='0'*64), self.assertRaisesRegex(ValueError, 'SNAPSHOT_MISMATCH'):
+                adapter.read_law_range(self.root, **args)
+
     def test_read_search_and_old_same_external_id(self):
         from cn_contract.library.law_sections import import_laws
         local = self.base / 'local'

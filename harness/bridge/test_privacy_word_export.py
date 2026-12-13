@@ -97,3 +97,32 @@ def test_word_export_retains_page_breaks_without_counting_them_as_reviewed_words
     target = tmp_path / 'clean.docx'
     assert write_reviewed_word(source, '第一页\n\n下一页', '第一页\n\n核准文字', target) == 'layout'
     assert len(Document(target)._element.xpath('.//w:br[@w:type="page"]')) == 2
+
+
+def test_word_reflows_manual_addition_in_hidden_vertical_merge_continuation(tmp_path):
+    source = tmp_path / '合成表格.docx'
+    doc = Document()
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).merge(table.cell(1, 0)).text = '款项'
+    table.cell(0, 1).text = '第一期30%'
+    table.cell(1, 1).text = '第二期70%'
+    doc.save(source)
+    before = source.read_bytes()
+    vault = tmp_path / 'vault'
+    result = privacy.prepare_upload(str(source), str(vault), review=True)
+    preview = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+    approved = preview['safe_text']
+    assert approved == '款项\t第一期30%\n\t第二期70%'
+
+    def export(text):
+        return privacy.finalize_review(str(vault), preview['document_id'], preview['review_token'],
+                                       text, export_format='docx')
+
+    same = export(approved)
+    assert same['layout'] == 'layout'
+    assert Document(same['safe_path']).tables[0].cell(1, 0).text == '款项'
+    edited = approved.replace('\n\t', '\n复核加注\t')
+    changed = export(edited)
+    assert changed['layout'] == 'reflow'
+    assert '\n'.join(p.text for p in Document(changed['safe_path']).paragraphs) == edited
+    assert source.read_bytes() == before

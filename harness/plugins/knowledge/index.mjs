@@ -80,6 +80,10 @@ export function apply(ctx,config={}){
         const before=await scope();
         const lawReview=path==='law-turn-access'||path==='answer-check'||path==='answer-evidence'&&new URL(request.url).searchParams.get('reference')?.startsWith('LAW:');
         if(!before?.project||session===CONTENT_SESSION&&(before.project!==CONTENT_PROJECT||!lawReview))return json({error:'资料不在当前工作范围内。'},403);
+        if(path==='upload'||path==='restore'){
+          const expected=request.headers.get('x-qx-upload-scope');
+          if(expected!==null&&expected!==uploadScope(session,before))return json({error:'工作归属已变化，请在当前工作重新选择文件。'},409);
+        }
         const result=await handler(request,(action,args)=>run(action,args,before.project,request.method==='GET'?request.signal:undefined),before,session);
         const after=await scope();
         if(before.project!==after?.project||before.revision!==after?.revision)return json({error:'案件归属已变化。'},409);
@@ -91,6 +95,14 @@ export function apply(ctx,config={}){
   const idFrom=url=>{const id=url.searchParams.get('id');if(!identifier.test(id||''))throw new Error('资料编号无效。');return id;};
   const integer=(url,key,fallback)=>{const n=Number(url.searchParams.get(key)??fallback);if(!Number.isSafeInteger(n)||n<0)throw new Error('分页参数无效。');return n;};
   const uploadScope=(session,scope)=>encodeURIComponent(JSON.stringify([session,scope.project,scope.revision]));
+  // A large file may finish streaming after the session was reassigned.
+  async function checkTransfer(request,session,initial){
+    request.signal.throwIfAborted();
+    if(!session)return;
+    const current=await ctx.serial('qx/knowledge/resolve-session',session);
+    if(current?.project!==initial.project||current.revision!==initial.revision)
+      throw Object.assign(Error('工作归属已变化，文件未导入。请在当前工作重新选择。'),{status:409});
+  }
   route('documents',['GET'],async (request,run,scope,session)=>{
     const url=new URL(request.url),data=await run('list',{offset:integer(url,'offset',0),limit:50,archived:url.searchParams.get('archived')==='1'});
     data.documents=data.documents.map(d=>({...d,busy:jobs.has(d.id),state:d.state==='indexing'&&!jobs.has(d.id)?'interrupted':d.state}));
@@ -328,13 +340,12 @@ export function apply(ctx,config={}){
     try{
       file=await transferPath(randomUUID());let bytes=0;
       const limit=new Transform({transform(chunk,encoding,callback){bytes+=chunk.length;callback(bytes>2*1024**3+16*1024**2?new Error('备份文件超过大小上限（2 GiB 加归档开销）。'):null,chunk);}});
-      await pipeline(Readable.fromWeb(request.body),limit,createWriteStream(file,{flags:'wx'}));
+      await pipeline(Readable.fromWeb(request.body),limit,createWriteStream(file,{flags:'wx'}),{signal:request.signal});
+      await checkTransfer(request,session,scope);
       return json(await run('restore',{archive:file}));
     }finally{if(file)await rm(file,{force:true}).catch(()=>{});transferring=false;}
   },'streaming');
   route('upload',['POST'],async (request,run,scope,session)=>{
-    const expected=request.headers.get('x-qx-upload-scope');
-    if(expected!==null&&expected!==uploadScope(session,scope))return json({error:'工作归属已变化，请在当前工作重新选择资料。'},409);
     const filename=decodeURIComponent(request.headers.get('x-qx-filename')||'');
     if(!filename||filename.length>180||basename(filename)!==filename||/[<>:"/\\|?*\x00-\x1f]/.test(filename)||/[. ]$/.test(filename)||/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(filename))throw new Error('文件名无效，请重命名后上传。');
     if(!formats.has(extname(filename).toLowerCase()))throw new Error('请上传文档、表格、PDF 或图片。');
@@ -351,7 +362,7 @@ export function apply(ctx,config={}){
     const temporary=join(parent,'.upload-part'),target=join(parent,filename);
     try{
       await pipeline(Readable.fromWeb(request.body),createWriteStream(temporary,{flags:'wx'}),{signal:request.signal});
-      request.signal.throwIfAborted();
+      await checkTransfer(request,session,scope);
       await rename(temporary,target);
       const document=await run('register',{document_id:id,title:filename,category});
       let linkWarning;

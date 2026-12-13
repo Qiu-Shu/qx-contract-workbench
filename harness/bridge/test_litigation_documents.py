@@ -38,6 +38,7 @@ def test_all_document_types_preserve_unverified_claim_and_make_real_words(sample
             'facts': [{'text': '甲称乙尚欠货款35000元，核账情况不详。', 'citations': [ref]}]}
     result = generate(cases, cid, kind, kind+'.docx', data)
     assert Path(result['path']).is_file() and Path(result['internal_path']).is_file()
+    assert Path(result['path']).parent == Path(result['internal_path']).parent == cases.root / 'drafts' / cid
     body = content(result['path'])
     assert '核账情况不详' in body and '待核' in body
     assert source.name not in body and source.name in content(result['internal_path'])

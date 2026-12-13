@@ -14,19 +14,7 @@ const digest=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).dig
 function tree(root){const result={};function visit(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isSymbolicLink()){result[path.relative(root,file)]='LINK:'+fs.readlinkSync(file);continue;}if(entry.isDirectory())visit(file);else result[path.relative(root,file)]=digest(file);}}visit(root);return result;}
 function protectedFiles(root){return Object.fromEntries(require('./backup-preparation.cjs').inspectScope(root).files.map(file=>{const target=path.join(root,file.path);return [file.path,{sha256:digest(target),mtimeNs:fs.statSync(target,{bigint:true}).mtimeNs.toString()}];}));}
 function safeRemove(root){const resolved=path.resolve(root),base=path.resolve(evidence);assert.ok(resolved.startsWith(base+path.sep));assert.match(path.basename(resolved),/^flow-fixture-/);fs.rmSync(resolved,{recursive:true,force:true});}
-function payloadFixture(root){
- const payload=path.join(root,'payload'),source=path.resolve(__dirname,'..'),stage=require('../packaging/stage.cjs'),manifest=[];
- fs.mkdirSync(payload,{recursive:true});
- for(const folder of ['bridge','plugins','legacy','workspace-seed']){fs.mkdirSync(path.join(payload,folder));stage.overlay(path.join(source,folder),path.join(payload,folder),manifest,folder);}
- fs.mkdirSync(path.join(payload,'config'));stage.overlay(path.join(source,'packaging/payload-config'),path.join(payload,'config'),manifest,'config');
- stage.copyBackupConfiguration(source,payload,manifest);stage.copyDesktopRunners(source,payload,manifest);
- // Runtime executables have real parent directories: production validates every path ancestor.
- fs.mkdirSync(path.join(payload,'runtime'));fs.copyFileSync(path.join(fixed,'runtime/node.exe'),path.join(payload,'runtime/node.exe'));
- fs.cpSync(path.join(fixed,'runtime/python'),path.join(payload,'runtime/python'),{recursive:true,filter:file=>!file.includes('__pycache__')});
- fs.symlinkSync(path.join(fixed,'node_modules'),path.join(payload,'node_modules'),'junction');
- const id=crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex');put(payload,'config/initialization.json',{schema:1,id});
- return payload;
-}
+const {payloadFixture}=require('../tests/helpers/restore-payload.cjs');
 async function seedSession(data,payload){
  const req=createRequire(path.join(payload,'package.json')),load=name=>import(pathToFileURL(req.resolve('@deepseek-ai/'+name)).href);
  const [{Context},{Session,SESSION_FORMAT_VERSION},persistence]=await Promise.all([load('cordis'),load('dsh-session'),load('dsh-session-persistence-jsonl')]);
@@ -80,7 +68,7 @@ function noAutomaticConnect(entries){for(const entry of entries){if(entry.id==='
 
 test('native Windows encrypted desktop restore: review, prepare, initialize, select, drafts, rollback and repeat',{skip:!enabled,timeout:600000},async t=>{
  assert.ok(fixed&&zip,'Set QX_TEST_APP and QX_TEST_RESTIC_ZIP to fixed verified prerequisites');fs.mkdirSync(evidence,{recursive:true});
- const root=fs.mkdtempSync(path.join(evidence,'flow-fixture-')),payload=payloadFixture(root),data=path.join(root,'original'),picks={};
+ const root=fs.mkdtempSync(path.join(evidence,'flow-fixture-')),payload=payloadFixture(t,root,fixed),data=path.join(root,'original'),picks={};
  for(const kind of ['backupParent','restoreParent','activationParent']){picks[kind]=path.join(root,kind);fs.mkdirSync(picks[kind]);}
  const trace=[],summary={root,payload,source:data,node:process.version,syntheticOnly:true,modelRequests:0,externalMessages:0,checkpoints:[]};
  const checkpoint=(name,details={})=>{summary.checkpoints.push({name,at:new Date().toISOString(),...details});put(evidence,'flow-latest.json',summary);};

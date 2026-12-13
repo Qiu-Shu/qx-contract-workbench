@@ -11,6 +11,23 @@ from tempfile import TemporaryDirectory
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from docx import Document
+from store import MaterialStore, io_path
+
+
+def read_drafts(workspace, case_id):
+    """Reopen only unbound and current-case drafts in a fresh synthetic workspace."""
+    store = MaterialStore(workspace)
+    drafts = []
+    for directory in (workspace/'drafts', workspace/'drafts'/case_id):
+        store.safe(directory, internal=True, must_exist=False)
+        for file in Path(io_path(directory)).glob('*.docx'):
+            path = store.safe(directory / file.name)
+            doc = Document(file)
+            text = '\n'.join([p.text for p in doc.paragraphs] +
+                             [cell.text for table in doc.tables for row in table.rows for cell in row.cells])
+            drafts.append({'path': str(path), 'text': text, 'bytes': file.stat().st_size,
+                           'sha256': hashlib.sha256(file.read_bytes()).hexdigest()})
+    return drafts
 
 
 @asynccontextmanager

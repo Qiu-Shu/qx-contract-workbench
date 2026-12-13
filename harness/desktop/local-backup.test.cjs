@@ -122,13 +122,20 @@ test('unknown paths and PostgreSQL data block backup before any repository is cr
   await assert.rejects(createLocalBackup(options),{code:'BACKUP_POSTGRES_UNVERIFIED'});
   assert.equal(fs.existsSync(options.bundle),false);
 });
-test('Windows normalization aliases are rejected before creating staging',{skip:process.platform!=='win32'||!python||!restic},async t=>{
-  const {createLocalBackup}=require('./local-backup.cjs');const options=fixture(t);
+function pathFixture(t){
+  const options=fixture(t);
+  // Path validation must reject invalid destinations before checking or executing tools.
+  const untrusted=path.join(options.data,'workspace','synthetic.txt');
+  return {...options,python:python||untrusted,restic:restic||untrusted};
+}
+test('Windows normalization aliases are rejected before creating staging',{skip:process.platform!=='win32'},async t=>{
+  const {createLocalBackup}=require('./local-backup.cjs');const options=pathFixture(t);
   for(const suffix of ['.',' '])await assert.rejects(createLocalBackup({...options,bundle:options.bundle+suffix}),{code:'BACKUP_INVALID_PATH'});
+  await assert.rejects(createLocalBackup({...options,restic:path.join(options.data,'workspace','synthetic.txt')}),{code:'BACKUP_ENGINE_UNVERIFIED'});
   assert.equal(fs.readdirSync(options.root).some(n=>n.startsWith('.qx-')),false);
 });
-test('absent drive returns an error instead of blocking the caller',{skip:process.platform!=='win32'||!python||!restic},t=>{
-  const options=fixture(t),drive='ZYXWVUTSRQPONMLKJIHGFED'.split('').find(letter=>!fs.existsSync(letter+':\\'));
+test('absent drive returns an error instead of blocking the caller',{skip:process.platform!=='win32'},t=>{
+  const options=pathFixture(t),drive='ZYXWVUTSRQPONMLKJIHGFED'.split('').find(letter=>!fs.existsSync(letter+':\\'));
   assert.ok(drive,'synthetic probe needs an absent drive');
   const result=spawnSync(process.execPath,['-e',"const fs=require('node:fs');require('./desktop/local-backup.cjs').createLocalBackup(JSON.parse(fs.readFileSync(0,'utf8'))).catch(e=>console.log(e.code));"],{
     cwd:path.resolve(__dirname,'..'),input:JSON.stringify({...options,bundle:drive+':\\synthetic-never-created'}),encoding:'utf8',windowsHide:true,timeout:3000});

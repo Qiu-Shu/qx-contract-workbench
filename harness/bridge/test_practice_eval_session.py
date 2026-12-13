@@ -18,13 +18,20 @@ def test_real_relay_isolates_case_and_reads_full_saved_artifacts(tmp_path):
     script = tmp_path/'bridge/practice_eval_session.py'
     env = {**os.environ, 'QX_LEGACY_ROOT': str(source_bridge.parent/'legacy'),
            'QX_SKILL_EVAL_CAMPAIGN': '', 'QX_SKILL_EVAL_SNAPSHOT': '', 'PYTHONDONTWRITEBYTECODE': '1'}
-    child = subprocess.Popen([sys.executable, '-X', 'utf8', str(script), 'offline-review-'+uuid4().hex, 'corporate'],
+    child = subprocess.Popen([sys.executable, '-X', 'utf8', str(script), 'offline-review', 'corporate'],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              text=True, encoding='utf-8', env=env)
     try:
         ready = json.loads(child.stdout.readline())
         assert ready['ready']
         cid = ready['case_id']
+        from docx import Document
+        for owner in (cid, str(uuid4())):
+            directory = Path(ready['workspace']) / 'drafts' / owner
+            directory.mkdir(parents=True)
+            draft = Document()
+            draft.add_paragraph(owner)
+            draft.save(directory / '分案稿.docx')
         long_body = '合成讨论保留反对意见。' * 900
         requests = [
             {'name':'read_case_material','arguments':{'case_id':'other-case','path':ready['material_path']}},
@@ -42,6 +49,7 @@ def test_real_relay_isolates_case_and_reads_full_saved_artifacts(tmp_path):
         assert actual.get('source_unchanged') is True and actual.get('notes_complete') is True
         assert actual['case']['notes'][0]['content'] == long_body
         assert actual['drafts'][0]['sha256'] and long_body in actual['drafts'][0]['text']
+        assert [item['text'] for item in actual['drafts'][1:]] == [cid]
     finally:
         if child.poll() is None:
             child.kill(); child.wait()

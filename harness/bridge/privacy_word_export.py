@@ -201,6 +201,7 @@ def _layout(source, original, reviewed):
         return None
     root, dest = _body()
     blocks = []
+    continuations = []
     for elem in body:
         if elem.tag == _w('p'):
             slot = _paragraph(elem, dest, styles, defaults)
@@ -230,6 +231,9 @@ def _layout(source, original, reviewed):
                         slots.append('\t')
                     new_cell = etree.SubElement(new_row, _w('tc'))
                     _copy_format(new_cell, 'tcPr', [cell])
+                    merge = new_cell.find(_w('tcPr') + '/' + _w('vMerge'))
+                    if merge is not None and merge.get(_w('val')) != 'restart':
+                        continuations.append(new_cell)
                     paragraphs = [_paragraph(p, new_cell, styles, defaults) for p in cell.findall(_w('p'))]
                     visible = [slot for slot in paragraphs if slot[0].strip()]
                     if not visible and not paragraphs:
@@ -262,6 +266,9 @@ def _layout(source, original, reviewed):
                     return None
                 parts.extend((sep, next(segments)))
             _fill(item, ''.join(parts))
+    # A vertical merge displays only its starting cell. Never leave an edit in a hidden row.
+    if any(node.text.strip() for cell in continuations for node in cell.iter(_w('t'))):
+        return None
     return root if next(segments, None) is None else None
 
 

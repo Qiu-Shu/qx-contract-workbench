@@ -3,6 +3,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from docx import Document
+import pytest
 from privacy import prepare_upload, finalize_review
 from realname_export import realname, digest
 from word_render import document_from_text
@@ -14,7 +15,8 @@ def test_reviewed_case_sources_and_individual_word_decisions(tmp_path):
     drafts.mkdir(parents=True)
     source = tmp_path/'source.txt'
     source.write_text('姓名：李明。甲方：虚构企业。', encoding='utf-8')
-    prepared = prepare_upload(str(source),str(vault),custom_terms=['虚构企业'],context_id='synthetic',workspace_dir=str(work),review=True)
+    owner = dict(session='test',project='unit',revision=0)
+    prepared = prepare_upload(str(source),str(vault),custom_terms=['虚构企业'],context_id='synthetic',workspace_dir=str(work),review=True,owner_scope=owner)
     preview = json.loads(Path(prepared['review_path']).read_text(encoding='utf-8'))
     token = next(r['token'] for r in preview['replacements'] if r['original']=='虚构企业')
     conflict, unknown = '【脱敏-测试-人工-1】', '【脱敏-虚构-未知-99】'
@@ -31,7 +33,7 @@ def test_reviewed_case_sources_and_individual_word_decisions(tmp_path):
     path = drafts/'匿名.docx'
     document.save(path)
     orig = path.read_bytes()
-    scope = dict(path='drafts/匿名.docx',sha256=digest(orig),case_id=None,project='unit',notes=[],sources=[],
+    scope = dict(path='drafts/匿名.docx',sha256=digest(orig),case_id=None,**owner,notes=[],sources=[],
                  attachments=[dict(path=str(attachment),name=attachment.name,sha256=digest(attachment.read_bytes()))])
     args=dict(scope=scope,workspace_dir=str(work),vault_dir=str(vault))
     result = realname('realname-preview',**args)
@@ -75,17 +77,17 @@ def test_legacy_word_must_match_whole_producer_document(tmp_path):
     assert realname('realname-preview',**args)['status']=='failed'
 
 
-def test_formal_case_accepts_only_owned_confirmed_material_versions(tmp_path):
+def reviewed_draft(tmp_path, *, before_case=False):
     from business_store import CaseStore
     work, vault = tmp_path/'workspace', tmp_path/'vault'
     cases = CaseStore(work)
     case = cases.create('合成甲案')['id']
-    another = cases.create('合成乙案')['id']
     (work/'drafts').mkdir()
     source = tmp_path/'synthetic.txt'
     source.write_text('电话：13800138000',encoding='utf-8')
     owner = dict(session='test',project=case,revision=1)
-    pre = prepare_upload(str(source),str(vault),context_id='synthetic',workspace_dir=str(work),review=True,owner_scope=owner)
+    upload = dict(owner,project='task-'+digest(b'test')[:32],revision=0) if before_case else owner
+    pre = prepare_upload(str(source),str(vault),context_id='synthetic',workspace_dir=str(work),review=True,owner_scope=upload)
     preview = json.loads(Path(pre['review_path']).read_text(encoding='utf-8'))
     final = finalize_review(str(vault),preview['document_id'],preview['review_token'],preview['safe_text'],[],str(work))
     attached = work/final['display_name']
@@ -95,6 +97,14 @@ def test_formal_case_accepts_only_owned_confirmed_material_versions(tmp_path):
     scope = dict(path='drafts/synthetic.docx',sha256=digest(file.read_bytes()),case_id=case,**owner,notes=[],sources=[],
                  attachments=[dict(path=str(attached),name=attached.name,sha256=digest(attached.read_bytes()))])
     args = dict(workspace_dir=str(work),vault_dir=str(vault),scope=scope)
+    return cases, attached, args, Path(pre['review_path']).with_name('manifest.json')
+
+
+def test_formal_case_accepts_only_owned_confirmed_material_versions(tmp_path):
+    cases, attached, args, _ = reviewed_draft(tmp_path)
+    scope = args['scope']
+    case = scope['case_id']
+    another = cases.create('合成乙案')['id']
     def preview_status():
         return realname('realname-preview',**args)['occurrences'][0]['status']
     assert preview_status()=='matched'  # current session's confirmed upload before registration
@@ -106,3 +116,107 @@ def test_formal_case_accepts_only_owned_confirmed_material_versions(tmp_path):
     assert preview_status()=='matched'  # registered material can be used by the case's later working session
     attached.write_text('另一个版本',encoding='utf-8')
     assert realname('realname-preview',**args)['status']=='failed'
+
+
+def test_new_session_cannot_unmask_another_cases_reviewed_attachment(tmp_path):
+    cases, attached, args, manifest = reviewed_draft(tmp_path)
+    scope = args['scope']
+    scope.update(case_id=None, session='other',project='task-other',revision=0)
+    def candidates():
+        result = realname('realname-preview',**args)
+        return result['occurrences'][0]['candidates']
+    assert candidates() == []
+    other = cases.create('乙案')['id']
+    cases.link_materials(other,[attached.name])
+    scope.update(case_id=other,project=other,revision=1)
+    assert candidates() == []
+    history = json.loads(manifest.read_text(encoding='utf-8'))
+    del history['owner_scope']
+    manifest.write_text(json.dumps(history), encoding='utf-8')
+    assert candidates() == ['13800138000']  # Exact case link is still an owner for a historical record.
+    scope.update(case_id=None,project='task-other',revision=0)
+    reuploaded = cases.root/'inbox'/attached.name
+    reuploaded.parent.mkdir()
+    reuploaded.write_bytes(attached.read_bytes())
+    scope['attachments'][0]['path'] = str(reuploaded)
+    assert candidates() == []
+
+
+def test_review_before_automatic_case_creation_requires_same_session_and_exact_registration(tmp_path):
+    cases, attached, args, _ = reviewed_draft(tmp_path,before_case=True)
+    def candidates():
+        return realname('realname-preview',**args)['occurrences'][0]['candidates']
+    assert candidates()==[]
+    cases.link_materials(args['scope']['case_id'],[attached.name])
+    assert candidates()==['13800138000']
+    args['scope']['session']='different'
+    assert candidates()==[]
+    other=cases.create('乙案')['id']
+    cases.link_materials(other,[attached.name])
+    args['scope'].update(session='test',case_id=other,project=other,revision=2)
+    assert candidates()==[]  # A shared attachment cannot establish which case owns its unbound original.
+
+
+@pytest.mark.parametrize('kind', ['internal_note', 'contract_review'])
+def test_realname_rechecks_case_document_and_note_after_switch(tmp_path, monkeypatch, kind):
+    from types import SimpleNamespace
+    from business_store import CaseStore
+    import server
+    work, vault = tmp_path/'workspace', tmp_path/'vault'
+    cases = CaseStore(work)
+    monkeypatch.setattr(server, 'store', cases.store)
+    case = cases.create('合成甲案')['id']
+    other = cases.create('合成乙案')['id']
+    owner = dict(session='test',project=case,revision=1)
+    source = tmp_path/'source.txt'
+    source.write_text('电话：13800138000',encoding='utf-8')
+    original = source.read_bytes()
+    pre = prepare_upload(str(source),str(vault),workspace_dir=str(work),review=True,owner_scope=owner)
+    review = json.loads(Path(pre['review_path']).read_text(encoding='utf-8'))
+    confirmed = finalize_review(vault,review['document_id'],review['review_token'],review['safe_text'],[],work)
+    attached = work/confirmed['display_name']
+    attached.write_bytes(Path(confirmed['safe_path']).read_bytes())
+    ctx = SimpleNamespace(request_context=SimpleNamespace(meta={'qxProject':case}))
+    if kind=='internal_note':
+        data = {'parties':['原告：甲。','被告：乙。'],'claims':['交付货物'],'facts':[review['safe_text']],
+                'court':'合成法院','signature':'甲','date':'2026年11月3日'}
+        file = server.generate_document_from_template('complaint-sales','模板稿.docx',data,ctx=ctx)
+        notes,sources = file['delivery']['notes'],file['delivery']['sources']
+    else:
+        from reader import parse
+        order = work/'采购订单.txt'
+        def link_order(line):
+            order.write_text(line,encoding='utf-8')
+            cases.store.register(order.name)
+            parse(cases.store,order.name)
+            cases.link_materials(case,[order.name])
+        link_order('预付60%。')
+        note = cases.add_note(case,kind,review['safe_text']+'预付60%。',citations=[dict(path=order.name,quote='预付60%。')])
+        link_order('预付50%。')
+        result = server.write_contract_opinion('已核意见',note_id=note['id'],content_sha256=note['content_sha256'],ctx=ctx)
+        file,notes,sources = result['word'],result['note_versions'],result['citations']
+        assert sources[0]['status']=='matched' and sources[0]['version']==1
+    scope = dict(path=file['relative_path'],sha256=file['sha256'],case_id=case,**owner,
+                 notes=notes,sources=sources,
+                 attachments=[dict(path=str(attached),name=attached.name,sha256=digest(attached.read_bytes()))])
+    preview = realname('realname-preview',work,vault,scope)
+    assert preview['status']=='ready',preview
+    assert preview['occurrences'][0]['candidates']==['13800138000']
+    scope.update(project=other,case_id=other,revision=2,notes=[])
+    assert realname('realname-preview',work,vault,scope)['status']=='failed'
+    scope.update(project=case,case_id=case,revision=3,notes=notes)
+    fresh = realname('realname-preview',work,vault,scope)
+    assert fresh['occurrences'][0]['candidates']==['13800138000']
+    decisions=[dict(id='1',action='restore',value='13800138000')]
+    assert realname('realname-export',work,vault,scope,preview['version'],decisions)['status']=='failed'
+    copy = realname('realname-export',work,vault,scope,fresh['version'],decisions)
+    body = '\n'.join(p.text for p in Document(copy['export_path']).paragraphs)
+    assert '13800138000' in body
+    if kind=='contract_review':
+        assert '60%' in body and '50%' not in body
+        scope['sources'] = [dict(sources[0],version=2)]
+        assert realname('realname-preview',work,vault,scope)['status']=='failed'
+        scope['sources'] = sources
+    assert source.read_bytes()==original and digest(Path(file['path']).read_bytes())==file['sha256']
+    cases.add_note(case,kind,'更正原稿',supersedes=notes[0]['id'])
+    assert realname('realname-export',work,vault,scope,fresh['version'],decisions)['status']=='failed'

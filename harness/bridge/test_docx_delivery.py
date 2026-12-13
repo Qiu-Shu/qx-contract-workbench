@@ -227,6 +227,22 @@ def all_text(path):
     return '\n'.join(''.join(ET.fromstring(data).itertext()) for name, data in parts.items() if name.endswith('.xml'))
 
 
+def test_template_details_show_array_fields_before_drafting(tmp_path):
+    for template_id in ('complaint-sales', 'evidence-table'):
+        item, = api.list_templates(template_id=template_id)['templates']
+        if item['kind'] == 'complaint':
+            for field in ('parties', 'claims', 'facts'):
+                assert item['field_types'][field] == '非空字符串数组'
+            data = {'parties': ['原告甲', '被告乙'], 'claims': ['支付101元'], 'facts': ['付款待核']}
+            with pytest.raises(ValueError, match='parties'):
+                api.generate_template_document(tmp_path, template_id, '错类型.docx', {**data, 'parties': '甲和乙'})
+        else:
+            assert '对象数组' in item['field_types']['evidence'] and 'name' in item['field_types']['evidence']
+            data = {'evidence': [{'name':'签收单'}]}
+        output = api.generate_template_document(tmp_path, template_id, template_id+'.docx', data)
+        assert ('1. 支付101元' if 'claims' in data else '签收单') in all_text(output['path'])
+
+
 def test_every_template_keeps_all_long_items_without_source_examples(tmp_path):
     templates = [t for t in api.list_templates()['templates'] if t['kind'] in ('complaint', 'evidence')]
     assert {t['id'] for t in templates} == {

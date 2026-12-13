@@ -1,11 +1,10 @@
 """Source-only editable drafts; arithmetic is not a legal or factual finding."""
 from decimal import Decimal, localcontext
-import hashlib
 import json
 from pathlib import Path
 import re
 
-from docx_delivery import _filename, _publish
+from docx_delivery import _filename, _publish, _remove_published
 from litigation_documents import TYPES as BASE_TYPES, _bytes, _document
 
 TYPES = {**BASE_TYPES,
@@ -504,16 +503,14 @@ def build_source_bound_litigation(cases, case_id, document_type, filename, excer
 
     body_bytes, audit_bytes = _bytes(draft), _bytes(audit)
     check_sources()
-    internal = _publish(cases.store, Path(filename).stem + '-内部核对.docx', audit_bytes)
+    internal = _publish(cases.store, Path(filename).stem + '-内部核对.docx', audit_bytes, case_id)
     check_sources()
-    output = _publish(cases.store, filename, body_bytes)
+    output = _publish(cases.store, filename, body_bytes, case_id)
     try:
         check_sources()
     except Exception:
         # Only remove our just-created outward file, never a pre-existing draft.
-        target = cases.store.safe(output['path'])
-        if hashlib.sha256(target.read_bytes()).hexdigest() == output['sha256']:
-            target.unlink()
+        _remove_published(cases.store, output)
         raise
     return {**output, 'internal_path': internal['path'], 'internal_sha256': internal['sha256'],
             **({'research_note_id': research_note['id']} if research_note else {}),

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sys
 from docx import Document
-from check_business_mcp import client, call
+from check_business_mcp import client, call, read_drafts
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {'read_case_material','ground_case_extractions','save_evidence_analysis',
@@ -140,14 +140,7 @@ async def run():
                         note['content']+=page['content'];note['next_start']=page.get('next_start')
                 notes_complete=(len(view['notes'])==view['total_notes'] and
                                 all(len(n['content'])==n['content_chars'] for n in view['notes']))
-                drafts=[]
-                for path in (workspace/'drafts').glob('*.docx'):
-                    if not path.resolve().is_relative_to(workspace.resolve()):
-                        raise ValueError('Draft resolves outside synthetic workspace')
-                    doc=Document(path)
-                    text='\n'.join([p.text for p in doc.paragraphs]+[cell.text for table in doc.tables for row in table.rows for cell in row.cells])
-                    drafts.append({'path':str(path),'text':text,'bytes':path.stat().st_size,
-                                   'sha256':sha256(path.read_bytes()).hexdigest()})
+                drafts = read_drafts(workspace, cid)
                 emit({'finalized':True,'case':view,'drafts':drafts,'notes_complete':notes_complete,
                       'source_sha256':source_hashes[sources[0].name],'source_hashes':source_hashes,
                       'source_unchanged':all(source.is_file() and sha256(source.read_bytes()).hexdigest()==source_hashes[source.name]

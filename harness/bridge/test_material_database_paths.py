@@ -68,6 +68,44 @@ def test_material_case_index_commit_reopen_rollback_and_source_identity(tmp_path
     assert store.db_path == workspace.resolve() / '.qx-materials/index.sqlite'
 
 
+def test_case_drafts_cross_windows_path_limit_without_losing_ownership(tmp_path, monkeypatch):
+    import business_server as api
+    from contract_opinion import write_contract_opinion
+    from check_business_mcp import read_drafts
+    from docx_delivery import _load
+    from store import io_path
+
+    root = sized_root(tmp_path / '中文 空格#%', '.qx-materials/index.sqlite', 252)
+    cases = CaseStore(root)
+    monkeypatch.setattr(api, 'cases', cases)
+    monkeypatch.setattr(api.material_server, 'store', cases.store)
+    cid = cases.create('虚构长目录案件')['id']
+    note = cases.add_note(cid, 'contract_review', '仅核对合成付款约定。')
+    filename = '长目录合同意见.docx'
+    first = api.export_case(cid, filename, note_ids=[note['id']])
+    result = write_contract_opinion(root, filename, note_id=note['id'],
+                                    content_sha256=note['content_sha256'], meta={'qxProject':cid})
+    assert first['path'] != result['word_path']
+    for file in (first, result['word'], result['html']):
+        assert file['relative_path'].startswith(f'drafts/{cid}/')
+        path = cases.store.safe(file['relative_path'])
+        assert len(str(path)) > 260 and str(path) == file['path']
+        assert hashlib.sha256(Path(io_path(path)).read_bytes()).hexdigest() == file['sha256']
+        if path.suffix == '.docx':
+            assert _load(cases.store, path)[-1] == file['sha256']
+        else:
+            assert note['content'] in Path(io_path(path)).read_text(encoding='utf-8')
+    assert {row['sha256'] for row in read_drafts(root, cid)} == {first['sha256'], result['word']['sha256']}
+    def fail_html(*args):
+        raise OSError('synthetic disk full')
+    monkeypatch.setattr('contract_opinion._publish_html', fail_html)
+    with pytest.raises(OSError, match='synthetic disk full'):
+        write_contract_opinion(root, filename, note_id=note['id'],
+                               content_sha256=note['content_sha256'], meta={'qxProject':cid})
+    assert {p.name for p in Path(io_path(path.parent)).iterdir()} == {
+        Path(file['path']).name for file in (first, result['word'], result['html'])}
+
+
 def test_long_index_preserves_live_wal(tmp_path):
     workspace = sized_root(tmp_path / 'wal', '.qx-materials/index.sqlite', 258)
     store = MaterialStore(workspace)

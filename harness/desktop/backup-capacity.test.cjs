@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {createLocalBackup,restoreLocalBackup}=require('./local-backup.cjs');
 const {assertRestoreReviewed}=require('./installed-stop.cjs');
 const enabled=process.platform==='win32'&&process.env.QX_BACKUP_CAPACITY==='1';
+const largeFixture=process.platform==='win32'&&process.env.QX_BACKUP_LARGE_FIXTURE==='1';
 const root=process.env.QX_BACKUP_CAPACITY_EVIDENCE,volume=process.env.QX_BACKUP_TEST_VOLUME;
 const python=process.env.QX_TEST_PYTHON,restic=process.env.QX_TEST_RESTIC;
 const password='synthetic-capacity-passphrase-only-2026';
@@ -38,8 +39,18 @@ test('real bounded NTFS disk exhaustion preserves source and permits backup and 
  await restoreLocalBackup({bundle:localBundle,destination,python,restic,password});assert.deepEqual(tree(path.join(destination,'workspace')),before);assert.throws(()=>assertRestoreReviewed(destination),{code:'BACKUP_RESTORE_REVIEW_REQUIRED'});
  write(path.join(root,'disk-full-result.json'),{passed:true,nativeEnospcObserved:true,backupError,restoreError,sourceProtectedFiles:1,sourceBytes:32*1024*1024,oldBackupUnchanged:true,backupRetry:true,restoreRetry:true,restoredStillInactive:true,durationMs:Date.now()-started});
 });
-test('ten thousand files plus a 128 MiB attachment survive encrypted backup and restore',{skip:!enabled,timeout:900000},async()=>{
- const started=Date.now();validateVolume();const data=seed('many-files-source');
+test('ten thousand files plus a 128 MiB attachment survive encrypted backup and restore',{skip:!enabled&&!largeFixture,timeout:900000},async()=>{
+ const started=Date.now();
+ if(enabled)validateVolume();
+ else{
+  // This case uses only the evidence directory. It never writes to or fills the bounded volume.
+  assert.match(root,/^[A-Za-z]:[\\/]/);
+  assert.equal(path.relative(path.resolve(root),fs.realpathSync.native(root)),'');
+  assert.deepEqual(fs.readdirSync(root),[],'Use a fresh QX_BACKUP_CAPACITY_EVIDENCE directory');
+  const stat=fs.statfsSync(root);
+  assert.ok(stat.bavail*stat.bsize>=4*1024**3,'At least 4 GiB free required');
+ }
+ const data=seed('many-files-source');
  for(let i=0;i<10000;i++){const content=Buffer.alloc(1024,46);content.write('独立虚构资料 '+i+'\n');write(path.join(data,'workspace','材料-'+Math.floor(i/500),'记录-'+i+'.txt'),content);}
  randomFile(path.join(data,'workspace/合成大附件.bin'),128);const before=tree(path.join(data,'workspace'));
  const bundle=path.join(root,'many-files-backup'),destination=path.join(root,'many-files-restored');

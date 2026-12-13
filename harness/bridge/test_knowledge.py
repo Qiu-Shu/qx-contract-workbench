@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,6 +64,20 @@ class KnowledgeTests(unittest.TestCase):
         case.adopt_library('temp_job',[one,two,'non-library-resource'])
         self.assertEqual([d['id'] for d in case.list()['documents']],[one])
         self.assertEqual(KnowledgeStore(self.directory.name,'*').list()['total'],0)
+
+    def test_command_cannot_select_unscoped_maintenance_mode_with_null(self):
+        identifier, _ = self.document(['仅供甲案内部使用'])
+        with self.kb.store.db() as db:
+            db.execute("INSERT INTO kb_access VALUES(?,'case-a')", (identifier,))
+        def run(**scope):
+            raw = subprocess.check_output(
+                [sys.executable, '-X', 'utf8', str(Path(__file__).with_name('knowledge.py')),
+                 '--workspace', self.directory.name],
+                input=json.dumps({'action': 'list', **scope}), encoding='utf8')
+            return json.loads(raw)
+        self.assertEqual(run(project='case-a')['result']['total'], 1)
+        self.assertEqual(run()['result']['total'], 0)
+        self.assertFalse(run(project=None)['ok'])
 
     def test_registered_archive_quality_in_search_read_history_and_backup(self):
         a = KnowledgeStore(self.directory.name, project='case-a')
@@ -153,6 +170,43 @@ class KnowledgeTests(unittest.TestCase):
             self.assertTrue(first['has_more'])
             self.assertEqual(len(second['matches']), 1)
             self.assertNotIn(second['matches'][0]['document_id'], [m['document_id'] for m in first['matches']])
+
+    def test_boundary_does_not_invent_a_phrase_across_an_unread_page(self):
+        identifier, _ = self.document(['审查结果为不', '合格，予以验收。'])
+        with self.kb.store.db() as db:
+            db.execute('UPDATE chunks SET page=1+ordinal*2')
+        self.kb.set_state(identifier, 'partial')
+        self.assertFalse(self.kb.search('不合格')['matches'])
+        self.assertEqual(len(self.kb.search('合格')['matches']), 1)
+        with self.kb.store.db() as db:
+            db.execute('UPDATE chunks SET page=2 WHERE ordinal=1')
+        self.assertEqual(len(self.kb.search('不合格')['matches'][0]['citations']), 2)
+
+    def test_search_rechecks_the_source_even_if_sync_preserved_size_and_timestamp(self):
+        from unittest.mock import patch
+        _, path = self.document(['合同价款', '合同价款约定'])
+        with patch.object(self.kb, '_check_source', wraps=self.kb._check_source) as check:
+            self.assertEqual(len(self.kb.search('合同价款')['matches']), 2)
+            checked = check.call_count
+        info = path.stat()
+        path.write_bytes(path.read_bytes().replace('价款'.encode(), '内容'.encode()))
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        for query in ('合同价款', '价款', '价款合同'):
+            result = self.kb.search(query)
+            self.assertEqual(result['matches'], [])
+            self.assertEqual(result['skipped_changed_documents'], 1)
+        self.assertEqual(checked, 1)
+
+    def test_rejected_re_registration_does_not_remove_existing_index(self):
+        identifier, path = self.document(['劳动合同摘录'])
+        stat, original = path.stat(), path.read_bytes()
+        ref = self.kb.search('劳动合同')['matches'][0]['citation']
+        path.write_text('已修改的版本', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '覆盖|变化'):
+            self.kb.register(identifier, path.name)
+        path.write_bytes(original)
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertEqual(self.kb.citation(ref)['text'], '劳动合同摘录')
 
     def test_existing_chunks_are_backfilled_when_fts_is_created(self):
         self.document(['劳动合同'])

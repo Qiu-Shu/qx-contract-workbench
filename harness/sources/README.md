@@ -6,6 +6,13 @@
 
 两个法律库 ZIP 来自用户提供的上游英文版与中文版，原包内均含 Apache-2.0 LICENSE；保留原始归档，适配代码不执行包内脚本。运行 `python scripts/prepare_legal_skills.py --workspace <路径>` 重建法律库与 Skill 目录，参数相对 `harness/` 执行。原库中的外部服务说明不代表已配置对应账号。
 
+2026-12-11，按[中文包原始归档提交至此次核对提交的差异](https://github.com/CSlawyer1985/claude-for-legal-ZH/compare/171903c9e5e91b3b7625f1dd557d146ba5a25adc...59f37f1c8851b8277e24f7a45f4e773bee97bab9)，将以下两份已接入的工作流修订合入庭序适配。表中 SHA-256 指向上游原文件字节，安装迁移另行核验庭序适配后的文件指纹。原 ZIP、`legal-library/zh` 和原许可证保留不变。
+
+| 庭序技能 | 固定来源，Apache-2.0 | 原文件 SHA-256 | 本次采用的内容 |
+| --- | --- | --- | --- |
+| `legal-zh-employment-internal-investigation` | [内部调查](https://github.com/CSlawyer1985/claude-for-legal-ZH/blob/59f37f1c8851b8277e24f7a45f4e773bee97bab9/employment-legal/skills/internal-investigation/SKILL.md) | `46a196e94533dc528a0427e0528ec1c0de777c23fcac57d8db578bb9a4bf5864` | 中国大陆事项沿用现有五个中文办理步骤，美国访谈程序依事项和负责律师确认的适用性使用。 |
+| `legal-zh-ip-takedown` | [著作权通知与反通知](https://github.com/CSlawyer1985/claude-for-legal-ZH/blob/59f37f1c8851b8277e24f7a45f4e773bee97bab9/ip-legal/skills/takedown/SKILL.md) | `a23091128898d5ae0185053969f53e4ea0a8faee386927aa474ab7899a416b37` | 区分中国法的合理使用判断、电商平台声明转送与网络传播服务书面说明程序；适用条件和实际到达时间需逐案核实。 |
+
 微信归档来源、版本和提交见 [wechat-sources.json](wechat-sources.json)，MIT 许可保存在本目录。该文件的 `unverified` 为最初引入时的历史状态；本人扫码及手机收发的后续实测见 [本机交接](../docs/2026-11-03-本机交接.md)。Harness npm 固定为 0.2.2-alpha.2，许可见 [Harness-MIT-LICENSE.txt](Harness-MIT-LICENSE.txt)。
 
 | 归档 | SHA-256 |

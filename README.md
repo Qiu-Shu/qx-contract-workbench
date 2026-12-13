@@ -2,7 +2,15 @@
 
 庭序是面向律师的 Windows 桌面工作台。在案件对话中添加合同或卷宗，可以审查条款、回看引文对应的原件、整理材料，也可以起草 Word 文书并保留修改前的版本。
 
-本版为 **庭序 律师 AI 0.2.27**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.27-Setup.exe`。[0.2.27 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.27) · [桌面使用说明](harness/README.md)
+本版为 **庭序 律师 AI 0.2.28**，适用于 Windows 10/11 x64。安装或手动升级时，请下载发布页中的 `Qunxing-Workbench-0.2.28-Setup.exe`。[0.2.28 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.28) · [桌面使用说明](harness/README.md)
+
+## 0.2.28 更新
+
+- 合同审查意见可回到当时审查的原始稿或接受修订稿。对比合同时，可核对付款比例、计算基数和条件的变化。
+- 上传身份证明、银行流水、证据清单和合同附件时，改进了姓名、账号和扫描件中分隔号码的识别。对外发送前请逐项复核，尤其留意扫描件和与手机号相同的合同编号。
+- 从匿名 Word 导出实名副本时，按案件和会话核对映射。遇到重名或缺少对应记录，可以逐处确认或保留占位符，匿名原稿不变。
+- 知识库检索按资料权限筛选。点击回答中的依据，可核对当次读取的内容。升级内置技能时保留自行修改的版本。
+- 已安装 0.2.27 的用户可沿原程序目录升级。
 
 ## 0.2.27 更新
 
@@ -25,15 +33,15 @@ Windows 意外关机后，重新打开庭序即可自动恢复后台，无需手
 
 ### 安装包核验
 
-0.2.27 的 Windows x64 安装器大小为 657,501,998 字节，SHA-256 为 `35025bc8bfc6e65229ba58c711b050897dca67303974d1e4bd8bbc8251e6dd4e`。[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.27/Qunxing-Workbench-0.2.27-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.27/SHA256SUMS.txt)
+[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.28/Qunxing-Workbench-0.2.28-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.28/SHA256SUMS.txt)
 
 从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
 ```powershell
-Get-FileHash .\Qunxing-Workbench-0.2.27-Setup.exe -Algorithm SHA256
+Get-FileHash .\Qunxing-Workbench-0.2.28-Setup.exe -Algorithm SHA256
 ```
 
-工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.27 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
+工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.28 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
 
 ## 源码与文档
 

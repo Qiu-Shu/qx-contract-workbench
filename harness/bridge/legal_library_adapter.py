@@ -89,6 +89,12 @@ def _database(root, generation):
     return db
 
 
+def _article_source(db):
+    # Earlier generations have the same columns but no partial article index.
+    indexed = db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ix_units_law_article'").fetchone()
+    return 'units INDEXED BY ix_units_law_article' if indexed else 'units'
+
+
 def _title_key(text):
     # Source filenames use space, +, and _ as layout separators and vary in their book-title marks.
     normalized = unicodedata.normalize('NFKC', text).translate(str.maketrans('“”‘’','""\'\''))
@@ -184,7 +190,7 @@ def _catalog_titles(root, generation):
         if has_sections:
             for section in db.execute('SELECT record_id,start,end,title,role,fragment_id FROM law_instruments ORDER BY record_id,start'):
                 sections.setdefault(section['record_id'], []).append(section)
-        rows = db.execute("""SELECT record_id,version_id,title,title_aliases FROM units INDEXED BY ix_units_law_article
+        rows = db.execute(f"""SELECT record_id,version_id,title,title_aliases FROM {_article_source(db)}
             WHERE kind='law_markdown' AND article IS NULL AND fragment_id IS NULL""")
         for row in rows:
             rid, indexed = row['record_id'], row['title']
@@ -314,9 +320,7 @@ def _exact(root, generation, title, match, versions, limit, cursor, reviews):
             return [], None
     clauses = ["kind='law_markdown'"]
     args = []
-    source = 'units'
     if labels:
-        source += ' INDEXED BY ix_units_law_article'
         clauses.append('article IN (' + ','.join('?' for _ in labels) + ')')
         args.extend(labels)
     if title:
@@ -347,8 +351,9 @@ def _exact(root, generation, title, match, versions, limit, cursor, reviews):
                 order += 'CASE WHEN record_id IN (?,?) THEN ? ELSE record_id END,CASE WHEN record_id=? THEN 0 ELSE 1 END,'
                 args.extend((rid,complete,min(rid,complete),complete))
                 break
-    sql = ('SELECT * FROM '+source+' WHERE ' + ' AND '.join(clauses) + ' ORDER BY '+order+'record_id,start')
     with closing(_database(root, generation)) as db:
+        source = _article_source(db) if labels else 'units'
+        sql = 'SELECT * FROM '+source+' WHERE ' + ' AND '.join(clauses) + ' ORDER BY '+order+'record_id,start'
         if title and any(reviews.get(span.record, {}).get('equivalent_edition_group') for span in versions.values()):
             row_groups = _edition_rows(db.execute(sql, args).fetchall(), reviews)[offset:offset+limit+1]
         else:
@@ -566,7 +571,7 @@ def _related_reads(root, generation, relations, context):
     return {key: value for key, value in (('related_reads', candidates), ('missing_evidence', damaged)) if value}
 
 
-def _official_comparison(original, fragment, start, end):
+def _official_comparison(original, fragment, start, end, provenance):
     for row in _registry()['relations']:
         source = row.get('local_source')
         if (not source or original.source.sha256 != source['file_sha256'] or
@@ -585,13 +590,19 @@ def _official_comparison(original, fragment, start, end):
         if (item['file_sha256'], item['article'], item['fragment_sha256']) != (
                 original.source.sha256, fragment.article, fragment.text_sha256):
             continue
-        body = original.text[item['body_start']:item['body_end']]
+        label, lower, upper = item['label_start'], item['body_start'], item['body_end']
+        if original.source.kind == 'law_json':
+            # The original register predates chapter headings. Re-anchor only at the
+            # exact JSON field verified against the source bytes and fragment above.
+            if any(provenance[key] != item[key] for key in ('commit', 'source_path', 'json_pointer')):
+                continue
+            label, lower, upper = fragment.start, provenance['view_text_start'], provenance['view_text_end']
+        body = original.text[lower:upper]
         if digest(body.encode()) != item['body_sha256']:
             raise ValueError('LAW_VERIFICATION_SNAPSHOT_MISMATCH')
         # Only the identified official span is checked. A later heading or annex is outside it.
-        if (end <= item['label_start'] or start >= item['body_end'] or
-                original.text[start:min(end, item['label_start'])].strip() or
-                original.text[max(start, item['body_end']):end].strip()):
+        if (end <= label or start >= upper or original.text[start:min(end, label)].strip() or
+                original.text[max(start, upper):end].strip()):
             return None
         return {key: item[key] for key in ('comparison', 'official_url', 'official_snapshot_sha256',
                                             'official_position', 'official_fetch_utc', 'official_body_sha256')}
@@ -615,8 +626,7 @@ def _quality(original, fragment, start, end, attachments, report_start, source_t
     relations = [{k:r[k] for k in ('relation','target','source_title','source_position','effective_from',
                                      'official_url','official_snapshot_sha256','verified_scope')} for r in relations]
     return dict(legal_status='unverified', support_status='unverified', applicability_status='unverified',
-                flags=flags, relations=relations, missing_attachment_count=len(attachments),
-                official_comparison=_official_comparison(original, fragment, start, end))
+                flags=flags, relations=relations, missing_attachment_count=len(attachments))
 
 
 def _hash(value):
@@ -746,6 +756,7 @@ def read_law_range(root, generation_id, record_id, fragment_id=None, offset=0, l
         elif code=='A' and reference:
             quality['source_number_note']='这一条的编号和对应原句已与本地独立收录的法规原件核对。'
 
+    quality['official_comparison'] = _official_comparison(original, fragment, start, end, provenance)
     following = None
     if end < fragment.end:
         if end != chapter or continue_document:

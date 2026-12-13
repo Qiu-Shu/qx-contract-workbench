@@ -2,12 +2,66 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WorkflowStore,instructionsFor,installWorkflows} from './business-workflows.mjs';
 
 function fixture(t){const dir=mkdtempSync(join(tmpdir(),'qx-flow-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));return {dir,store:new WorkflowStore(dir)};}
+
+test('lost contract save response reuses the persisted request after restart without folding a changed opinion into it',async t=>{
+  const {dir,store}=fixture(t),session={id:'contract'},workspace=join(dir,'workspace');
+  const python=process.env.QX_TEST_PYTHON||(process.platform==='win32'?'python':'python3');
+  function persist(args){
+    const result=spawnSync(python,['-B','-X','utf8','-c',`
+import json,sys
+from pathlib import Path
+from business_store import CaseStore
+s=CaseStore(Path(sys.argv[1]))
+args=json.load(sys.stdin)
+print(json.dumps(s.add_note(**args) if args else s.create("合成采购案")))
+`,workspace],{input:JSON.stringify(args),encoding:'utf8',cwd:fileURLToPath(new URL('../../bridge/',import.meta.url)),windowsHide:true});
+    if(result.status!==0)throw Error(result.stderr||result.error?.message);
+    return JSON.parse(result.stdout);
+  }
+  mkdirSync(workspace);
+  const case_id=persist(null).id,content='预付款60%。',kind='contract_review';
+  store.update(session.id,{mode:'contract',revision:0});
+  const saved=[];
+  async function save(turn,args,interrupt=false){
+    const hooks=new Map(),agent={session},signal=new AbortController().signal;
+    installWorkflows({on:(key,fn)=>hooks.set(key,fn),serial:async()=>({project:case_id,revision:1}),
+      effect:fn=>fn(),systemPrompt:{context:()=>()=>{}},connection:{fetch:{register(){}}}},{directory:dir,materialWorkspace:workspace});
+    assert.equal((await hooks.get('agent/pre-step')({agent,turn,signal},async()=>({kind:'enter'}))).kind,'enter');
+    const name='mcp__qx_legal__record_case_note',callId='call-'+turn;
+    hooks.get('session/event')(session,{type:'assistant/message',data:{turn,message:{content:[{type:'tool-call',id:callId,name}]}}});
+    const exec={agent,callId,name,arguments:args,signal};
+    await hooks.get('tools/execute')(exec,async()=>{
+      const result=persist(exec.arguments);
+      saved.push(result);
+      if(interrupt)throw Error('合成中断：SQLite 已提交，回执丢失');
+      return {value:{structuredContent:result}};
+    });
+    hooks.get('session/event')(session,{type:'tool/result',data:{turn,message:{toolCallId:callId,content:[{type:'text',text:JSON.stringify(saved.at(-1))}]}}});
+  }
+  await assert.rejects(save(1,{case_id,kind,content},true),/回执丢失/);
+  assert.equal(Object.values(store.get(session.id).runScope.pendingReviews)[0].id,saved[0].request_id);
+  await save(2,{kind,case_id,content,source:'',citations:[]});
+  assert.equal(store.get(session.id).runScope.pendingReviews,undefined);
+  assert.equal(saved[1].id,saved[0].id);
+  assert.ok(saved[0].request_id);
+  assert.equal(saved[1].request_id,saved[0].request_id);
+  assert.doesNotMatch(JSON.stringify(store.get(session.id)),/预付款/);
+  await save(3,{case_id,kind,content:'补充意见50%。'});
+  assert.notEqual(saved[2].request_id,saved[0].request_id);
+  await assert.rejects(save(4,{case_id,kind,content:'替换为50%。',request_id:saved[0].request_id}),/同一请求编号/);
+  await save(5,{case_id,kind,content:'替换为50%。'});
+  assert.notEqual(saved[3].request_id,saved[0].request_id);
+  const db=new DatabaseSync(join(workspace,'.qx-materials','index.sqlite'),{readOnly:true});
+  try{assert.equal(db.prepare('SELECT count(*) AS n FROM legal_notes').get().n,3);}finally{db.close();}
+});
 test('mode persists across restart and cannot silently change an existing conversation',t=>{
   const {dir,store}=fixture(t);const a=store.update('session-a',{mode:'contract',revision:0});
   assert.equal(a.revision,1);assert.equal(new WorkflowStore(dir).get('session-a').mode,'contract');
@@ -22,6 +76,7 @@ test('contract waits for role and explicit review confirmation; focused review r
   assert.throws(()=>store.update('contract',{revision:a.revision,review:'focused',confirmed:true}),/重点/);
   a=store.update('contract',{revision:a.revision,review:'full',confirmed:true});
   assert.match(instructionsFor(a),/乙方/);assert.match(instructionsFor(a),/全面/);
+  assert.match(instructionsFor(a),/校验值.*不写入意见正文/);
   assert.doesNotMatch(instructionsFor(a),/不得开始正式审查/);
 });
 test('only focused review sends the saved focus to the model, including after reopening',t=>{
@@ -317,6 +372,13 @@ test('bound legal workflows and ordinary conversations share case and material v
     const {run}=await enter(id,mode);
     assert.deepEqual(store.get(id).runScope.materialVersions,[{path:'terms.txt',link_id:'old',version:1,sha256:old}]);
     await assert.rejects(run('mcp__qx_legal__record_case_note',{case_id:b}),/案件|归属/);
+    const dossier='mcp__qx_legal__generate_judge_dossier';
+    await assert.rejects(run(dossier,{case_id:a,spec:{case_id:b}}),/案件|归属/);
+    await assert.rejects(run(dossier,{spec:JSON.stringify({case_id:b})}),/案件|归属/);
+    await run(dossier,{spec:{title:'提纲'}},async args=>{
+      assert.equal(args.spec.case_id,a);
+      return {value:{case_id:a}};
+    });
     await assert.rejects(run('mcp__qx_legal__record_hearing_turn',{hearing_id:'hearing-b'}),/案件|归属/);
     active.push({id,run});
   }

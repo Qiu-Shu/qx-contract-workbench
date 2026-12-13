@@ -24,6 +24,6 @@ description: >
 - 已有充分原文支持的新增事项，先注明首稿编号用 `record_case_note` 追加并交付，可将多项合并为一份补充。个别短引未命中或有歧义，只按候选原文所在片段回读一次；仍无法定位，就将该项单列待核，结束该项核对。不要借相邻引文证明这一项，也不要为了填满未选的模板栏目或把忠实改写变成逐字复述而反复调用。仅要求聊天回复时直接交付已核内容。
 - 具体议题及 NDA、供应/SaaS、DPA 分工见 [references/specializations.md](references/specializations.md)，按合同实质需要选择，不一次加载所有专项 Skill。
 - **合同修改默认批注模式**：先 `inspect_word_document` 定位，调用 `write_review_word` 不传mode或传 `comments`；正文保留，理由和建议文本写入批注。只有用户明确要求带修订痕迹改正文时才用 `tracked_changes`，不要仅凭“修改合同”切换。
-- 正式意见书用 `write_contract_opinion` 生成同内容的HTML阅读版与Word版，再 `present`。采用“结论 → 已确认事实与待核实事项 → 风险表 → 必要法律判断 → 谈判条款 → 补件 → 材料范围”的顺序；章节按事项增减，不凑问题数量。排版和判断质量见本机方法。
+- 正式意见书先保存并回读本案意见，核对正文、引文版本和待核项。用 `write_contract_opinion(filename, note_id, content_sha256)` 传该记录的编号和正文摘要，不重写正文。核对返回的案件、编号、摘要及 HTML 与 Word 成果后再 `present`。改写先另存并复核受影响内容。仅独立起草时传标题和章节，明确标为未核草稿。导出失败保留原记录，按同一版本重试。
 
 来源记录见 [references/sources.json](references/sources.json)。旧私有知识包未恢复；原方法中的审批人、阈值和外部系统不是已配置事实。

@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     return function KnowledgePanel({onClose,onGraph}){
       const dialog=React.useRef(null),file=React.useRef(null),backupFile=React.useRef(null),alive=React.useRef(true);
       const [catalog,setCatalog]=React.useState(emptyCatalog);
-      const view=React.useRef({epoch:0,visible:true}),picker=React.useRef(null),batch=React.useRef(null),scope=React.useRef('');
+      const view=React.useRef({epoch:0,visible:true}),picker=React.useRef(null),restorePicker=React.useRef(null),batch=React.useRef(null),scope=React.useRef('');
       const [refreshId,refreshList]=React.useReducer(n=>n+1,0),[uploading,setUploading]=React.useState(false);
       const [offset,setOffset]=React.useState(0),[archived,setArchived]=React.useState(false),[category,setCategory]=React.useState('');
       const [query,setQuery]=React.useState(''),[results,setResults]=React.useState(null),[searchOffset,setSearchOffset]=React.useState(0);
@@ -160,9 +160,15 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
         const data=await api('backup',{method:'POST'});setBackupUrl(data.download);
         setNotice(`已生成 ${data.documents} 份资料的备份。请点击“下载备份”保存到安全位置，下载链接 30 分钟内有效。`);
       });}
-      async function restore(item){if(!item)return;await act(async()=>{
+      async function restore(item){
+        const origin=restorePicker.current||selection();restorePicker.current=null;
+        if(!item)return;
+        if(!origin.scope||origin.session!==selection().session||origin.scope!==scope.current){
+          setError('工作归属已变化，请在当前工作重新选择备份。');return;
+        }
+        await act(async()=>{
         setNotice('正在校验并合并备份，请保持工作台开启。');
-        const data=await api('restore',{method:'POST',headers:{'content-type':'application/zip'},body:item});
+        const data=await api('restore',{method:'POST',headers:{'content-type':'application/zip','x-qx-session':origin.session,'x-qx-upload-scope':origin.scope},body:item});
         setNotice(`已恢复 ${data.imported} 份资料，跳过 ${data.skipped} 份已有资料。现有资料保留。`);
         setResults(null);setSource(null);setOffset(0);await load();
       });}
@@ -199,10 +205,10 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
             h('button',{disabled:busy,onClick:()=>{setArchived(!archived);setOffset(0);setResults(null);setSource(null);}},archived?'返回资料库':'已归档'),
             h('button',{disabled:busy,onClick:backup},'备份知识库'),
             h('input',{ref:backupFile,type:'file',hidden:true,accept:'.zip',onChange:e=>{void restore(e.target.files[0]);e.target.value='';}}),
-            h('button',{disabled:busy,onClick:()=>backupFile.current.click()},'从备份恢复'),
+            h('button',{disabled:busy||!catalog.uploadScope,onClick:()=>{restorePicker.current=selection();backupFile.current.click();}},'从备份恢复'),
             backupUrl&&h('a',{href:backupUrl,download:true},'下载备份'),
             h('span',{className:'qx-kb-muted'},'仅备份已入库资料，文件未加密；恢复只合并，不覆盖已有资料。')),
-          h('p',{className:'qx-kb-muted'},'包含知识库中已归档资料、入库文件和引用索引。不包含案件、对话，以及脱敏功能单独保管的原始文件和映射记录；脱敏后入库的资料只备份脱敏副本。仅恢复来源可信的本工作台备份；当前支持单份入库文件 512 MiB、展开总量 2 GiB、最多 10,000 份资料、清单 64 MiB。超过限制会停止并提示，不会生成不完整的知识库备份。恢复时请保持工作台开启。')),
+          h('p',{className:'qx-kb-muted'},'备份包括已归档资料、入库文件和引用索引，不含案件、对话、脱敏原件或映射。脱敏后入库的资料只备份脱敏副本。请只恢复来源可信的备份。旧版未记录归属的资料仅恢复到当前工作，不会自动全所共享。单份文件上限 512 MiB，展开总量 2 GiB，最多 10,000 份资料，清单 64 MiB。超限将停止并提示。恢复时请保持工作台开启。')),
           h('form',{className:'qx-kb-toolbar',onSubmit:e=>{e.preventDefault();void search();}},h('input',{type:'search',value:query,onChange:e=>setQuery(e.target.value),maxLength:300,placeholder:'检索原文关键词，如：劳动合同 解除','aria-label':'检索知识库关键词'}),h('button',{type:'submit',disabled:busy||!query.trim()},'检索'),results&&h('button',{type:'button',onClick:()=>{setResults(null);setSource(null);}},'返回列表')),
           (error||loadError)&&h('div',{className:'qx-kb-notice qx-kb-error',role:'alert'},error||loadError),notice&&h('div',{className:'qx-kb-notice',role:'status'},notice),
           source&&h('section',{className:'qx-kb-source','aria-label':'资料原文'},h('div',{className:'qx-kb-pager'},h('h3',null,source.title),h('button',{onClick:()=>setSource(null)},'收起原文')),

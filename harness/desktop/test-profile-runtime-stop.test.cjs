@@ -38,6 +38,7 @@ if (process.argv[2] === 'fixture-launcher') {
 } else {
   const assert = require('node:assert/strict');
   const test = require('node:test');
+  const hostEvents=data=>require('./host-recovery.cjs').diagnosticReport(data,'test').events;
   test('bundled Windows wrapper preserves exit status, stdout and stderr, and refuses an unavailable executable', {skip:process.platform!=='win32'}, async t=>{
     const root=fs.mkdtempSync(path.join(os.tmpdir(),'tingxu-job-'));
     t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -100,7 +101,7 @@ if (process.argv[2] === 'fixture-launcher') {
       fs.writeFileSync(path.join(data,'harness.pid'),String(process.pid));
       setInterval(()=>{
         if(fs.existsSync(path.join(data,'finish-fixture')))process.exit(0);
-        if(fs.existsSync(path.join(data,'synthetic-crash')))process.exit(3);
+        if(fs.existsSync(path.join(data,'synthetic-crash-'+process.pid)))process.exit(3);
       },25);
       console.log('dsh web: http://127.0.0.1:'+process.argv.at(-1)+'/?token=synthetic');
     `);
@@ -148,6 +149,18 @@ if (process.argv[2] === 'fixture-launcher') {
     assert.equal(previousBootJob(data,null),false);
   });
 
+  test('boot event outside the clock tolerance needs independent evidence from this startup',()=>{
+    const {bootIdentity}=require('./installed-stop.cjs');
+    const stamp={machine:'11111111-1111-1111-1111-111111111111',record:17,started:100000,
+      systemStart:96560,systemProcess:102893};
+    const same=bootIdentity({...stamp,systemStart:100000,systemProcess:null});
+    assert.equal(same.started,stamp.started);
+    assert.deepEqual(bootIdentity(stamp),same);
+    for(const change of [{systemStart:104000},{systemProcess:99000},{systemProcess:null},
+      {systemStart:1000},{systemProcess:199900},{record:0},{machine:''}])
+      assert.equal(bootIdentity({...stamp,...change}),null);
+  });
+
   test('Windows reboot replaces an unfinished job and ignores a reused live PID and HTTP port',
     {skip:process.platform!=='win32',timeout:30000},async t=>{
       const {readWindowsBoot,previousBootJob,confirmedJob,claimLauncher}=require('./installed-stop.cjs');
@@ -187,13 +200,50 @@ if (process.argv[2] === 'fixture-launcher') {
       assert.equal(processAlive(f.worker),false);assert.equal(processAlive(f.backend),false);
     });
 
+  test('Windows supervisor replaces a failed child tree once and stops the replacement before switching profiles',
+    {skip:process.platform!=='win32',timeout:30000},async t=>{
+      const f=await fixture(t,'confirmed');
+      const before=readHostState(f.data),pid=name=>Number(fs.readFileSync(path.join(f.data,name+'.pid')));
+      const original=path.join(f.data,'workspace','synthetic.txt');
+      fs.writeFileSync(original,'合成原件，保留在原工作区。');
+      // Only crash the first generation, even if this observer misses the transient recovery state.
+      f.signal('synthetic-crash-'+f.backend);
+      await until(()=>hostEvents(f.data).some(e=>e.event==='recovery_scheduled'),'supervisor did not observe the crash');
+      assert.equal(processAlive(f.worker),false);
+      assert.equal(processAlive(f.backend),false);
+      await until(()=>readHostState(f.data)?.phase==='running' && processAlive(pid('worker')) && processAlive(pid('harness')) &&
+        hostEvents(f.data).filter(e=>e.event==='child_ready').length>=2,
+        'replacement child tree did not reach running');
+      const after=readHostState(f.data),worker=pid('worker'),backend=pid('harness');
+      assert.equal(after.launcherPid,before.launcherPid);
+      assert.equal(after.attempt,before.attempt+1);
+      const events=hostEvents(f.data).filter(e=>e.pid===before.launcherPid);
+      assert.deepEqual(events.filter(e=>e.event==='child_ready').map(e=>e.childPid),[before.hostPid,after.hostPid]);
+      assert.deepEqual(events.filter(e=>e.event==='child_exit').map(e=>[e.childPid,e.code]),[[before.hostPid,3]]);
+      assert.deepEqual(events.filter(e=>e.event==='recovery_scheduled').map(e=>e.attempt),[before.attempt+1]);
+      assert.equal(openProfiles(f.data).active().accountUserId,'a');
+      f.signal('finish-cleanup');
+      await f.switchToB();
+      assert.equal(processAlive(worker),false);
+      assert.equal(processAlive(backend),false);
+      assert.equal(openProfiles(f.data).active().accountUserId,'b');
+      assert.equal(fs.readFileSync(original,'utf8'),'合成原件，保留在原工作区。');
+    });
+
   for (const mode of ['confirmed','failed','incomplete','crashed-child','crashed-wrapper','missing-state']) {
     test('Windows profile switch after native runtime shutdown: '+mode,
       {skip:process.platform!=='win32', timeout:30000}, async t => {
       const f=await fixture(t,mode);
       if (mode === 'crashed-child') {
-        f.signal('synthetic-crash');
-        await until(()=>readHostState(f.data)?.phase==='recovering','supervisor did not see child exit');
+        // A real concurrent Windows reader temporarily prevents replacing the previous complete record.
+        const state=path.join(f.data,'.local/host-state.json'),reader=fs.openSync(state,'r');
+        try{
+          f.signal('synthetic-crash-'+f.backend);
+          await until(()=>fs.existsSync(state+'.tmp')&&fs.statSync(state+'.tmp').size>0,'recovery state was not staged');
+          assert.equal(readHostState(f.data).phase,'running');
+          assert.equal(JSON.parse(fs.readFileSync(state+'.tmp')).phase,'recovering');
+        }finally{fs.closeSync(reader);}
+        await until(()=>hostEvents(f.data).some(e=>e.event==='recovery_scheduled'),'supervisor did not see child exit');
       }
       if (mode === 'crashed-wrapper') {
         const descriptor=JSON.parse(fs.readFileSync(path.join(f.data,'.local/host-job.json')));

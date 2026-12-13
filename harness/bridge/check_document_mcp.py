@@ -47,6 +47,24 @@ async def main():
             from business_store import CaseStore
             cases = CaseStore(workspace)
             owners = [cases.create('合成案件'+label)['id'] for label in ('甲','乙')]
+            custom = workspace / '自定样板.docx'
+            form = Document()
+            form.add_paragraph('{{客户}}')
+            form.save(custom)
+            for name, fields in [
+                ('write_word_draft', dict(title='内部', content='待核')),
+                ('write_review_word', dict(path=source.name, source_sha256=digest, edits=edits)),
+                ('render_custom_word_template', dict(path=custom.name, data={'客户':'合成甲'},
+                                                    source_sha256=hashlib.sha256(custom.read_bytes()).hexdigest())),
+            ]:
+                fields['filename'] = name + '.docx'
+                for owner in owners:
+                    draft = await session.call_tool(name, fields, meta={'qxProject':owner})
+                    assert not draft.is_error, draft
+                    saved = draft.structured_content or json.loads(draft.content[0].text)
+                    assert saved['relative_path'] == f"drafts/{owner}/{fields['filename']}", name
+                    assert saved['case_id'] == owner
+                assert (await session.call_tool(name, fields, meta={'qxProject':'unknown'})).is_error
             arguments = dict(template_id=agreement['id'], filename='本案[草稿]#1%.docx',
                              data={k:'合成约定' for k in agreement['input_fields'] if k not in agreement['deferrable_fields']},
                              defer_formalities=True)

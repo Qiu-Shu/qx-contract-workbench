@@ -104,7 +104,7 @@
 
 正文采用中文标点和引号，每个自然段作为paragraphs的独立一项；不要把JSON展示用的反斜杠或字面量\\n写进意见书、批注或条款正文。
 
-`qx_materials.write_contract_opinion(filename, title, sections, subtitle)` 负责排版，sections可用 heading、paragraphs、table（headers/rows）、subsections及references（label/url）。它生成同内容HTML和Word，不替代内容判断。输入普通文字，不拼HTML；现有正文不因格式字段缺少而作废，先保存自然语言审查记录。正文中不罗列模型、Skill、内部工具调用、文件哈希或“生产验收”等工程信息；确有必要的未读材料、未核实事项和版本范围应保留。
+保存前按事项组织结论、已确认事实与待核事项、风险表、必要法律判断、谈判条款、补件和材料范围。正式导出用 `qx_materials.write_contract_opinion(filename=文件名, note_id=已存编号, content_sha256=回读的正文摘要)`，只选本案已核对的记录。核对回执的案件、意见编号、摘要和两份文件。若要改写，另存新版并重新核对变动的事实、数字和引文。仅独立起草未核草稿时传 `title, sections, subtitle`，sections 可用 heading、paragraphs、table（headers/rows）、subsections 及 references（label/url）。输入普通文字，不拼 HTML。正文保留未读材料、未核事项和版本范围，省去内部调用及文件摘要。
 
 ## 补件、记录与交付
 

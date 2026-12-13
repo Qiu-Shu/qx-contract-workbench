@@ -26,6 +26,8 @@ test('a derived paraphrase keeps private source grants on capture, migration, re
   const doc='82797e8d-c8d8-499e-9ae4-c12feadcd194',phrase='甲方保密段落数值十五';
   const project=store.ensureSession('chat'),other=store.project({title:'其他合成案件'}).id;
   library.exec('CREATE TABLE kb_access(document_id TEXT,project TEXT)');
+  library.exec('CREATE TABLE kb_documents(id TEXT PRIMARY KEY,archived INTEGER NOT NULL)');
+  library.prepare('INSERT INTO kb_documents VALUES(?,0)').run(doc);
   library.prepare('INSERT INTO kb_access VALUES(?,?)').run(doc,project);
   const linked={kind:'summary',title:'数值摘要',content:phrase,sources:[{seq:5,quote:'十五'}]};
   try{
@@ -39,11 +41,36 @@ test('a derived paraphrase keeps private source grants on capture, migration, re
     store.review(old,{revision:1,action:'share',shared:true,project});
     assert.equal(store.search(other,'十五',8,{history:true}).length,0);
     await runner.run();assert.equal(store.search(project,'十五').length,2);
+    store.resource(project,{document:doc,title:'合成私有范本'});
+    library.prepare('UPDATE kb_documents SET archived=1 WHERE id=?').run(doc);
+    assert.equal(store.search(project,'十五').length,0);
+    assert.ok(!store.context(project,'十五').includes(phrase));
+    assert.throws(()=>store.entry(old,project));
+    assert.deepEqual(store.resources(project),[]);
+    assert.ok(JSON.stringify(store.export()).includes(phrase));
+    assert.ok(JSON.stringify(store.exportPage()).includes(phrase));
+    assert.equal(store.exportPage().resources[0].document,doc);
+    library.prepare('UPDATE kb_documents SET archived=0 WHERE id=?').run(doc);
+    assert.equal(store.entry(old,project).content,phrase);
+    assert.equal(store.search(project,'十五').length,2);
+    assert.equal(store.resources(project).length,1);
     store.bind('chat',other);assert.equal(store.list(other).length,0);
     assert.throws(()=>store.entry(old,other));assert.throws(()=>store.history(old,other));
     assert.ok(!store.context(other,'十五').includes(phrase));assert.ok(!JSON.stringify(store.exportPage()).includes(phrase));
     assert.equal(store.db.prepare('SELECT content FROM entries WHERE id=?').get(old).content,phrase);
     library.prepare('INSERT INTO kb_access VALUES(?,?)').run(doc,other);
     assert.equal(store.search(other,'十五').length,2);assert.equal(store.entry(old,other).content,phrase);
+    for(let n=0;n<50;n++)store.resource(other,{document:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),title:'无权访问的旧索引'});
+    store.resource(other,{document:doc,title:'可读资料'});
+    assert.deepEqual(store.resources(other).map(r=>r.document),[doc]);
+    assert.deepEqual(store.resources(other,1),[]);
   }finally{store.close();library.close();rmSync(workspace,{recursive:true,force:true});}
+});
+
+test('an empty segmented query is not a SQL expression or a request for all summaries',()=>{
+  const store=new KnowledgeStore(':memory:');
+  try{
+    const project=store.ensureSession('punctuation');
+    assert.deepEqual(store.search(project,'，。；、!?'),[]);
+  }finally{store.close();}
 });

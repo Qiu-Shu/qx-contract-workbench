@@ -10,6 +10,24 @@ const dossier='judge-background-dossier';
 const specialties=['qx-litigation-drafting','qx-employment-review','qx-corporate-records','qx-compliance-work','qx-ip-register'];
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const json=file=>JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
+const upstreamLegalRevision='59f37f1c8851b8277e24f7a45f4e773bee97bab9';
+const activeLegalSkill=name=>fs.readFileSync(path.join(root,'workspace-seed/.dsh/skills',name,'SKILL.md'),'utf8');
+
+test('mainland investigations route to the local workflows and keep US interviews conditional',()=>{
+  const body=activeLegalSkill('legal-zh-employment-internal-investigation');
+  assert.match(body,/中国大陆[\s\S]{0,160}legal-zh-employment-investigation-open/);
+  assert.match(body,/美国事项[\s\S]{0,100}负责律师[\s\S]{0,100}Weingarten/);
+  assert.doesNotMatch(body,/If either flag fires, research the applicable rules/);
+  assert.ok(body.includes(upstreamLegalRevision+'/employment-legal/skills/internal-investigation/SKILL.md'));
+  assert.match(body,/^user-invocable: false$/m);
+});
+
+test('mainland copyright notices distinguish both procedures and protect evidence-only drafts',()=>{
+  const body=activeLegalSkill('legal-zh-ip-takedown');
+  for(const term of ['第二十四条','列举','正常使用','合法权益','第六条','第四十三条','声明到达权利人','十五日','已经投诉或者起诉','第十六、十七条','待签署人核实','未发送'])assert.ok(body.includes(term),term);
+  assert.ok(body.includes(upstreamLegalRevision+'/ip-legal/skills/takedown/SKILL.md'));
+  assert.match(body,/仅有假设规则时按其明示要求/);
+});
 function temporary(t){
   const base=fs.realpathSync(os.tmpdir()),folder=fs.mkdtempSync(path.join(base,'qx-research-skills-'));
   t.after(()=>{assert.equal(path.dirname(path.resolve(folder)),base);fs.rmSync(folder,{recursive:true,force:true});});
@@ -26,20 +44,23 @@ async function discover(workspace,t,skillDir=path.join(workspace,'.dsh/skills'))
   assert.deepEqual(warnings,[]);return definitions;
 }
 
-test('the Harness provider discovers and invokes research, dossier and all five practice skills',async t=>{
+test('the Harness provider discovers and invokes the research, dossier, practice, writing and design skills',async t=>{
   const definitions=await discover(path.join(root,'workspace-seed'),t),byName=new Map(definitions.map(x=>[x.name,x]));
   const totals=json('config/practice-skill-additions.json');assert.equal(definitions.length,totals.discoveredCount);
   assert.equal(definitions.filter(x=>x.invocation.modelInvocable).length,totals.automaticallyAvailableCount);
   const {apply}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-tool-skill')).href);let tool;
   const hooks=[];
   apply({tools:{register:value=>{tool=value;},get:()=>tool},skills:{list:async()=>definitions,get:async name=>byName.get(name),snapshot:async()=>({skills:definitions,complete:true})},workingDirectory:{ensure:async()=>path.join(root,'workspace-seed')},on:(_,hook)=>hooks.push(hook)});
-  for(const name of [...names,dossier,...specialties]){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);
-    assert.equal(byName.get(name).invocation.userInvocable,true);
-    assert.equal((await tool.execute({name},{signal:new AbortController().signal})).name,name);}
+  const internal='legal-zh-employment-internal-investigation';
+  const updated=[internal,'legal-zh-ip-takedown','humanizer','impeccable','design-taste-frontend'];
+  for(const name of [...names,dossier,...specialties,...updated]){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);
+    assert.equal(byName.get(name).invocation.userInvocable,name!==internal);
+    const loaded=await tool.execute({name},{signal:new AbortController().signal});assert.equal(loaded.name,name);
+    if(updated.includes(name))assert.equal(loaded.content,activeLegalSkill(name).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'').trim(),name);}
   assert.equal(definitions.filter(x=>!x.invocation.modelInvocable).length,36,'legacy disabled methods remain disabled');
   const agent={session:{surface:{nodes:[]},seq:0}};
   const rendered=await hooks.at(-1)({agent,signal:new AbortController().signal},async()=>({kind:'continue',messages:[]}));
-  assert.ok(JSON.stringify(rendered.messages).includes(dossier));
+  for(const name of [dossier,...updated])assert.ok(JSON.stringify(rendered.messages).includes(name),name);
 });
 
 test('judge dossier exposes its Chinese label and matching workspace resources',()=>{

@@ -133,7 +133,18 @@ async function inspectHost(data){
   const runtime=control?await probeRuntime(control):null;
   return {runtime,control,state,hostAlive:runtime||control?processAlive(record?.hostPid):await hostProcessAlive(record),launcherAlive};
 }
-function writeJson(file,value,options){const temporary=file+'.tmp';fs.writeFileSync(temporary,JSON.stringify(value),options);fs.renameSync(temporary,file);}
+function writeJson(file,value,options){
+  const temporary=file+'.tmp';
+  fs.writeFileSync(temporary,JSON.stringify(value),options);
+  // A Windows reader can briefly block replacement. Keep the previous record intact and publish in order.
+  for(let delay=10;;delay*=2){
+    try{fs.renameSync(temporary,file);return;}
+    catch(error){
+      if(process.platform!=='win32'||error.code!=='EPERM'||delay>320)throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,delay);
+    }
+  }
+}
 const freePort=(preferred=0)=>new Promise((resolve,reject)=>{
   const requested=Number.isInteger(preferred)&&preferred>0&&preferred<=65535?preferred:0;
   const server=net.createServer();

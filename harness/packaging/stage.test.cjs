@@ -3,6 +3,50 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {copyMediaRegistry}=require('./stage.cjs');
 const {spawnSync}=require('node:child_process');
 
+test('new and refreshed Windows seeds use checkout files for the three owned skills only',async t=>{
+  const {copyWorkspaceSeed}=require('./stage.cjs'),{verifySources}=require('./verify-stage.cjs');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-owned-seed-'));
+  t.after(()=>{assert.equal(path.dirname(temp),path.resolve(os.tmpdir()));fs.rmSync(temp,{recursive:true,force:true});});
+  const source=path.join(temp,'repo'),base=path.join(temp,'base'),candidate=path.join(temp,'win-unpacked');
+  const prefix='resources/workbench/',skills='workspace-seed/.dsh/skills/';
+  const owned=['design-taste-frontend','humanizer','impeccable'];
+  const put=(root,name,data)=>{const file=path.join(root,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,data);};
+  for(const name of owned){
+    put(source,skills+name+'/SKILL.md','current '+name);
+    put(source,skills+name+'/references/new.md','new');
+    put(base,prefix+skills+name+'/SKILL.md','old');
+    put(base,prefix+skills+name+'/legacy/retired.md','retired');
+  }
+  const neighbour=prefix+skills+'impeccable-custom/legacy/retired.md';
+  put(base,neighbour,'inherited');
+  fs.cpSync(base,candidate,{recursive:true});
+  const records=[];
+  const payload=path.join(candidate,'resources/workbench');
+  copyWorkspaceSeed(source,payload,records);
+  assert.equal(records.length,6);
+  for(const name of owned){
+    assert.equal(fs.readFileSync(path.join(payload,skills+name+'/SKILL.md'),'utf8'),'current '+name);
+    assert.equal(fs.existsSync(path.join(payload,skills+name+'/legacy/retired.md')),false);
+    assert.equal(fs.readFileSync(path.join(base,prefix+skills+name+'/legacy/retired.md'),'utf8'),'retired');
+  }
+  assert.equal(fs.readFileSync(path.join(candidate,neighbour),'utf8'),'inherited');
+  // The fixture checkout lives outside harness, so express source records relative to its own root.
+  const files=records.map(r=>({...r,source:path.relative(source,path.resolve(__dirname,'..',r.source)).split(path.sep).join('/')}));
+  fs.writeFileSync(path.join(temp,'source-manifest.json'),JSON.stringify({files,generated:[]}));
+  await verifySources(temp,undefined,source);
+  put(candidate,prefix+skills+'humanizer/legacy/retired.md','retired');
+  await assert.rejects(verifySources(temp,undefined,source),/unexpected files/);
+  copyWorkspaceSeed(source,payload,[]);
+  await verifySources(temp,undefined,source);
+  const fresh=path.join(temp,'fresh');copyWorkspaceSeed(source,fresh,[]);
+  assert.ok(fs.existsSync(path.join(fresh,skills+'humanizer/references/new.md')));
+  assert.throws(()=>copyWorkspaceSeed(source,source,[]),/checkout/);
+  const redirected=path.join(temp,'redirected');fs.mkdirSync(redirected);
+  fs.symlinkSync(path.join(source,'workspace-seed'),path.join(redirected,'workspace-seed'),'junction');
+  assert.throws(()=>copyWorkspaceSeed(source,redirected,[]),/redirected/);
+  assert.equal(fs.readFileSync(path.join(source,skills+'humanizer/SKILL.md'),'utf8'),'current humanizer');
+});
+
 test('source verification reopens a rebuilt ASAR at the same path and rejects different bytes',async t=>{
   const {load}=require('./toolchain.cjs'),asar=load('@electron/asar');
   const {hash}=require('./incremental-package.cjs'),{verifySources}=require('./verify-stage.cjs');

@@ -3,6 +3,7 @@ const path=require('node:path');
 const {createHash}=require('node:crypto');
 const {inventory,hash}=require('./incremental-package.cjs');
 const {load}=require('./toolchain.cjs');
+const {ownedSeedDirs}=require('./stage.cjs');
 const lock=require('./bootstrap.lock.json');
 async function verifyBase(stage){
   const files=[...await inventory(path.join(stage,'base'))].sort(([a],[b])=>a<b?-1:a>b?1:0);
@@ -40,6 +41,10 @@ async function verifySources(stage,verifiedBase,sourceRoot=path.resolve(__dirnam
   // Detect extra bytecode, logs, credentials and any modified inherited dependency.
   const base=verifiedBase||await inventory(path.join(stage,'base'));
   const expected=new Map([...base].map(([name,info])=>[name,info.sha256]));
+  const workbench='resources/workbench/',owned=ownedSeedDirs.map(dir=>workbench+dir+'/');
+  for(const name of expected.keys()){
+    if(owned.some(prefix=>name.startsWith(prefix))&&!fs.existsSync(path.join(sourceRoot,name.slice(workbench.length))))expected.delete(name);
+  }
   for(const item of [...manifest.files,...manifest.generated])if(!item.target.startsWith('app.asar/'))expected.set(item.target,item.sha256);
   const actual=await inventory(candidate);
   if(actual.size!==expected.size)throw Error('Candidate contains missing or unexpected files; create a clean stage before packaging');

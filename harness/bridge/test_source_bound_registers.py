@@ -224,6 +224,7 @@ def test_corporate_document_is_real_editable_docx_not_the_internal_register(worl
     entries = [{'field': 'votes', 'citation': ref}]
     result = save(cases, cid, 'corporate', entries, document_type=document_type, filename='公司文稿.docx')
     path = Path(result['path'])
+    assert path.parent == cases.root / 'drafts' / cid
     assert path.is_file() and path.suffix == '.docx'
     assert result['sha256'] == sha256(path.read_bytes()).hexdigest()
     actual = '\n'.join(p.text for p in Document(path).paragraphs)
@@ -265,7 +266,7 @@ def test_source_change_during_docx_publish_rolls_back_note_and_new_file(world, m
         save(cases, cid, 'corporate', [{'field': 'votes', 'citation': ref}],
              document_type='minutes', filename='记录.docx')
     assert cases.get(cid)['total_notes'] == 0
-    assert not list((cases.root / 'drafts').glob('*.docx'))
+    assert not list((cases.root / 'drafts').rglob('*.docx'))
 
 
 @pytest.mark.parametrize('field', ['certificate_term', 'internal_estimate', 'date_context'])
@@ -288,7 +289,7 @@ def test_conflicting_corporate_correction_does_not_publish_file(world):
                   document_type='minutes', filename='冲突.docx')
     assert result['saved'] is False and 'path' not in result
     assert result['body_text'] == '' and '本次未保存' in result['user_summary']
-    assert not (cases.root / 'drafts' / '冲突.docx').exists()
+    assert not list((cases.root / 'drafts').rglob('冲突.docx'))
 
 
 def test_source_already_changed_prevents_corporate_document(world):
@@ -298,7 +299,7 @@ def test_source_already_changed_prevents_corporate_document(world):
         save(cases, cid, 'corporate', [{'field': 'votes', 'citation': ref}],
              document_type='minutes', filename='过期.docx')
     assert cases.get(cid)['total_notes'] == 0
-    assert not (cases.root / 'drafts' / '过期.docx').exists()
+    assert not list((cases.root / 'drafts').rglob('过期.docx'))
 
 
 def exported_note_text(cases, cid, identifier, monkeypatch):

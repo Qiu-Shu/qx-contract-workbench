@@ -7,6 +7,7 @@
   style.textContent=`
   .qx-review{position:fixed;z-index:9000;inset:56px 0 0 auto;width:min(1180px,100vw);display:flex;flex-direction:column;background:var(--qx-ui-bg);color:var(--qx-ui-text);border-left:1px solid var(--qx-ui-border);font:14px/1.65 var(--qx-ui-font);box-sizing:border-box}
   .qx-review *{box-sizing:border-box}.qx-review header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 24px 14px;border-bottom:1px solid var(--qx-ui-border)}
+  .qx-review header button{flex:none;white-space:nowrap}
   .qx-review h2{font-size:20px;line-height:1.4;margin:0 0 4px}.qx-review p{margin:6px 0;overflow-wrap:anywhere}.qx-review small{font-size:12px;color:var(--qx-ui-muted);overflow-wrap:anywhere}
   .qx-review-body{overflow:auto;flex:1;padding:16px 24px;min-height:0}.qx-review label{display:block}.qx-review label:has(input){display:flex;align-items:center;gap:8px;margin:10px 0}
   .qx-review-comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}.qx-review-pane{min-width:0}.qx-review-pane>label{font-weight:600;margin-bottom:8px}
@@ -28,23 +29,24 @@
   document.head.append(style);
   const node=(tag,text,attrs={})=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;};
   const tokens=text=>[...text.matchAll(/【脱敏-[^\n】]+】/g)];
-  function present(preview,{signal,isCurrent,reviewHost,label,position}){
+  function present(preview,{signal,isCurrent,reviewHost,library,label,position}){
     return new Promise((resolve,reject)=>{
       if(disposed||signal.aborted||!isCurrent())return reject(Error('页面或会话已切换，附件未发送。'));
       const panel=node('aside',undefined,{class:'qx-review',role:'dialog','aria-label':'脱敏复核',tabindex:'-1'});
       const header=node('header'),heading=node('div');heading.append(node('h2','脱敏复核'),node('small',`${position} · ${label}`));
       const cancel=node('button','取消本批',{type:'button'});header.append(heading,cancel);
       const body=node('div',undefined,{class:'qx-review-body'});
-      body.append(node('p','请检查每份文字。确认后才加入待发送附件，原件保留在本机。'));
+      body.append(node('p',library?'全部确认后，复核文字将存入资料库，可供检索和问答引用。原件保留在本机。':'请检查每份文字。确认后才加入待发送附件，原件保留在本机。'));
       body.append(node('small',`${preview.privacy_mode==='deep'?'深度':'标准'}脱敏 · 自动替换 ${preview.replacement_count} 处。此处为提取文字，不保留原文件版式。`));
       const comparison=node('div',undefined,{class:'qx-review-comparison'}),sourcePane=node('section',undefined,{class:'qx-review-pane'}),reviewPane=node('section',undefined,{class:'qx-review-pane'});
       const originalText=node('pre',preview.original_text,{'data-original':'',class:'qx-review-text',tabindex:'0',role:'region','aria-label':'原文对照（仅本机）'});
       sourcePane.append(node('label','原文对照（仅本机）'),originalText);
       const editorId='qx-reviewed-'+preview.document_id;
-      const title=node('label','最终发送文字 · 高亮可直接编辑',{'for':editorId}),editor=node('textarea',undefined,{id:editorId,class:'qx-review-text','aria-label':'最终发送文字',spellcheck:'false',wrap:'soft'});
+      const target=library?'最终入库文字':'最终发送文字';
+      const title=node('label',target+' · 高亮可直接编辑',{'for':editorId}),editor=node('textarea',undefined,{id:editorId,class:'qx-review-text','aria-label':target,spellcheck:'false',wrap:'soft'});
       const editorBox=node('div',undefined,{class:'qx-review-editor'}),markedText=node('pre',undefined,{class:'qx-review-highlight qx-review-text','aria-hidden':'true'});
       editor.value=preview.safe_text;editorBox.append(markedText,editor);reviewPane.append(title,editorBox);comparison.append(sourcePane,reviewPane);body.append(comparison);
-      body.append(node('small','左侧原文只在本机显示；右侧黄色标记为已脱敏内容。滚动任一文本框，两侧同步对照。'));
+      body.append(node('small','原文只在本机显示。高亮文字为已脱敏内容。滚动任一文本框可同步对照。'));
       const actions=node('div',undefined,{class:'qx-review-actions'}),mask=node('button','脱敏选中文字',{type:'button'}),restore=node('button','恢复所选原文',{type:'button'}),undo=node('button','撤销上一步',{type:'button'});
       actions.append(mask,restore,undo);body.append(actions);
       const allLabel=node('label'),all=node('input',undefined,{type:'checkbox'});allLabel.append(all,document.createTextNode('同时处理全部相同文字'));body.append(allLabel);

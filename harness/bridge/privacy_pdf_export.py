@@ -1,8 +1,9 @@
 """Rebuild a PDF exclusively from reviewed text. No original PDF objects are copied."""
 import ctypes
-from contextlib import closing
+from contextlib import closing, ExitStack
 from difflib import SequenceMatcher
 from io import BytesIO
+from itertools import groupby
 import json
 from pathlib import Path
 import re
@@ -175,9 +176,17 @@ def _page_layout(document, source, original, reviewed, vector):
     return pages
 
 
+def _missing(face, characters):
+    missing = face.getmask('\U0010ffff', mode='L')
+    def supported(ch):
+        glyph = face.getmask(ch, mode='L')
+        return glyph.getbbox() and (glyph.size != missing.size or bytes(glyph) != bytes(missing))
+    return {ch for ch in characters if not supported(ch)}
+
+
 def _fonts(text):
     if text.isascii():
-        yield None, ImageFont.load_default(size=64)
+        yield None, ImageFont.load_default(size=64), None
     # Pillow resolves these filenames in the system font directories on each platform.
     characters = {ch for ch in text if not ch.isspace()}
     for name in ('simhei.ttf', 'simsun.ttc', 'PingFang.ttc', 'STHeiti Medium.ttc',
@@ -187,12 +196,17 @@ def _fonts(text):
             face = ImageFont.truetype(name, 64)
         except OSError:
             continue
-        missing = face.getmask('\U0010ffff', mode='L')
-        def supported(ch):
-            glyph = face.getmask(ch, mode='L')
-            return glyph.getbbox() and (glyph.size != missing.size or bytes(glyph) != bytes(missing))
-        if all(supported(ch) for ch in characters):
-            yield Path(face.path), face
+        missing = _missing(face, characters)
+        if not missing:
+            yield Path(face.path), face, None
+            continue
+        # Windows forms often combine Chinese text with checked and unchecked boxes.
+        try:
+            symbols = ImageFont.truetype('seguisym.ttf', 64)
+        except OSError:
+            continue
+        if not _missing(symbols, missing):
+            yield Path(face.path), face, (Path(symbols.path), missing)
 
 
 def _wrapped(text, face, max_width):
@@ -228,18 +242,58 @@ def _flow(size, text, face):
     return pages
 
 
-def _write(pages, font_path):
+def _font(doc, path):
+    if path is None:
+        return pdfium.PdfFont.load_standard(doc, 'Helvetica')
+    data = path.read_bytes()
+    buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+    handle = raw.FPDFText_LoadFont(doc, buffer, len(data), raw.FPDF_FONT_TRUETYPE, 1)
+    if handle:
+        return pdfium.PdfFont(handle, needs_free=True)
+
+
+def _place_line(doc, page, height, fonts, symbols, line):
+    x, y, pts, available, value = line
+    parts = groupby(value, symbols.__contains__) if symbols else [(False, value)]
+    runs, advance, extent = [], 0, 0
+    for use_symbol, chars in parts:
+        font = fonts[use_symbol]
+        run = ''.join(chars) if symbols else value
+        encoded = run.encode('utf-16-le') + b'\x00\x00'
+        string = (ctypes.c_ushort * (len(encoded) // 2)).from_buffer_copy(encoded)
+        obj = pdfium.PdfObject(raw.FPDFPageObj_CreateTextObj(doc, font, pts))
+        if not raw.FPDFText_SetText(obj, string):
+            return False
+        page.insert_obj(obj)
+        _, bottom, right, top = obj.get_bounds()
+        if y + bottom < -.5 or y + top > height + .5:
+            return False
+        runs.append((advance, obj))
+        extent = max(extent, advance + right)
+        if symbols:
+            # Ink bounds omit trailing spaces. Advance by the actual font widths.
+            width = ctypes.c_float()
+            for ch in run:
+                if not raw.FPDFFont_GetGlyphWidth(font, ord(ch), pts, width):
+                    return False
+                advance += width.value
+    scale = min(1, available / max(extent, 1))
+    if scale < .7:
+        return False
+    for offset, obj in runs:
+        obj.set_matrix(pdfium.PdfMatrix(scale, 0, 0, 1, x + offset * scale, y))
+    return True
+
+
+def _write(pages, font_path, fallback=None):
     with pdfium.PdfDocument.new() as doc:
-        if font_path is None:
-            font = pdfium.PdfFont.load_standard(doc, 'Helvetica')
-        else:
-            data = font_path.read_bytes()
-            buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
-            handle = raw.FPDFText_LoadFont(doc, buffer, len(data), raw.FPDF_FONT_TRUETYPE, 1)
-            if not handle:
-                return None
-            font = pdfium.PdfFont(handle, needs_free=True)
-        with closing(font):
+        with ExitStack() as stack:
+            fonts = []
+            for path in ([font_path, fallback[0]] if fallback else [font_path]):
+                font = _font(doc, path)
+                if not font:
+                    return None
+                fonts.append(stack.enter_context(closing(font)))
             for (width, height), lines, borders in pages:
                 with closing(doc.new_page(width, height)) as page:
                     for x0, y0, x1, y1 in borders:
@@ -249,18 +303,9 @@ def _write(pages, font_path):
                         raw.FPDFPageObj_SetStrokeColor(path, 60, 60, 60, 255)
                         raw.FPDFPath_SetDrawMode(path, raw.FPDF_FILLMODE_NONE, 1)
                         page.insert_obj(path)
-                    for x, y, pts, available, value in lines:
-                        encoded = value.encode('utf-16-le') + b'\x00\x00'
-                        string = (ctypes.c_ushort * (len(encoded) // 2)).from_buffer_copy(encoded)
-                        obj = pdfium.PdfObject(raw.FPDFPageObj_CreateTextObj(doc, font, pts))
-                        if not raw.FPDFText_SetText(obj, string):
+                    for line in lines:
+                        if not _place_line(doc, page, height, fonts, fallback and fallback[1], line):
                             return None
-                        page.insert_obj(obj)
-                        left, bottom, right, top = obj.get_bounds()
-                        scale = min(1, available / max(right, 1))
-                        if scale < .7 or y + bottom < -.5 or y + top > height + .5:
-                            return None
-                        obj.set_matrix(pdfium.PdfMatrix(scale, 0, 0, 1, x, y))
                     page.gen_content()
             dest = BytesIO()
             doc.save(dest)
@@ -281,6 +326,9 @@ def write_reviewed_pdf(source: Path, original_text: str, reviewed_text: str, des
     import pdfplumber
     from pdfminer.pdfexceptions import PDFException
     from pdfplumber.utils.exceptions import PdfminerException
+    source, destination = Path(source), Path(destination)
+    if source.resolve() == destination.resolve() or destination.exists() and destination.samefile(source):
+        raise ValueError('请将脱敏副本写入新文件。')
     with pdfium.PdfDocument(source) as doc:
         size = doc.get_page_size(0)
         try:
@@ -292,12 +340,12 @@ def write_reviewed_pdf(source: Path, original_text: str, reviewed_text: str, des
     required = ''.join(reviewed_text.split())
     if not required or '\x00' in reviewed_text:
         raise ValueError('PDF 导出需要有效的复核文字。')
-    for font_path, face in _fonts(reviewed_text):
+    for font_path, face, fallback in _fonts(reviewed_text):
         for mode in ('layout', 'reflow'):
             pages = layout if mode == 'layout' else _flow(size, reviewed_text, face)
             if pages is None:
                 continue
-            data = _write(pages, font_path)
+            data = _write(pages, font_path, fallback)
             if data and _readback(data) == required:
                 destination.write_bytes(data)
                 return mode

@@ -99,6 +99,9 @@ def test_hearing_sources_require_case_read_and_exact_live_version(tmp_path):
         # The lazy tool may start a new server process between the read and delivery.
         async with client('business_server.py', tmp_path) as legal:
             result = await call(legal, 'generate_judge_dossier', spec=spec)
+            assert Path(result['path']).parent == tmp_path / 'drafts' / first
+            rejected = await legal.call_tool('generate_judge_dossier', {'spec': {**spec, 'case_id': 'unknown'}})
+            assert rejected.is_error
             ledger = result['source_ledger']
             assert result['case_id'] == first
             assert [row['status'] for row in ledger] == ['material', 'pending', 'pending', 'pending', 'oral', 'pending']

@@ -215,8 +215,8 @@ def generate_litigation_document(cases, case_id, document_type, filename, data):
     audit.add_heading('本次引用来源及版本', 1)
     audit.add_paragraph(json.dumps(sources, ensure_ascii=False, indent=2))
     # Publish the audit first; a later output error leaves only an explicitly internal file.
-    internal = _publish(cases.store, Path(filename).stem + '-内部核对.docx', _bytes(audit))
-    output = _publish(cases.store, filename, _bytes(draft))
+    internal = _publish(cases.store, Path(filename).stem + '-内部核对.docx', _bytes(audit), case_id)
+    output = _publish(cases.store, filename, _bytes(draft), case_id)
     body_text='\n'.join(p.text for p in draft.paragraphs)
     summary='已生成'+title+'待核正文及独立内部核对稿；未提交或发出，未认证事实或法律意见。'
     if review.changes:summary+=f'已修订{len(review.changes)}处事实状态表述，原稿和理由见内部核对稿。'

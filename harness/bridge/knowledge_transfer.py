@@ -17,7 +17,7 @@ import tempfile
 from uuid import UUID
 import zipfile
 
-from store import SUPPORTED
+from store import SUPPORTED, io_path, io_target
 
 MAX_FILE_BYTES = 512 * 1024 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
@@ -179,7 +179,8 @@ def _copy_verified(source, target, expected_size, expected_sha):
 def export_backup(kb, destination):
     """Export every registered document, including archived ones; never overwrite."""
     destination = Path(destination)
-    _require(not destination.exists() and not destination.is_symlink(), '备份目标已存在，请使用新的文件名。')
+    output_path = io_target(destination)
+    _require(not output_path.exists() and not output_path.is_symlink(), '备份目标已存在，请使用新的文件名。')
     records = []
     with kb.store.db() as db:
         db.execute('BEGIN')
@@ -226,19 +227,19 @@ def export_backup(kb, destination):
                 record['chunks'].append(chunk)
             records.append(record)
         manifest = {'format': 'qx-knowledge', 'version': 2, 'documents': records}
-        scope_hash = hashlib.sha256(''.join(sorted(r['document']['id'] for r in records)).encode()).hexdigest()
+        scope_hash = kb._scope_fingerprint(db)
         _, _, chunks, size = _validate(manifest)
         data = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
         _require(len(data) <= MAX_MANIFEST_BYTES, f'备份清单上限为 {MAX_MANIFEST_BYTES} 字节（默认 64 MiB）。')
         _require(size + len(data) <= MAX_TOTAL_BYTES, '备份展开总量超过 2 GiB 上限。')
         # Exclusive creation means a pre-existing file is never truncated.
-        output = destination.open('xb')
+        output = output_path.open('xb')
         try:
             with output, zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
                 archive.writestr('manifest.json', data)
                 for record in records:
                     doc, material = record['document'], record['material']
-                    source = kb.store.safe(doc['path'])
+                    source = io_target(kb.store.safe(doc['path']))
                     before = source.stat()
                     with source.open('rb') as stream, archive.open(record['member'], 'w', force_zip64=True) as saved:
                         _copy_verified(stream, saved, material['size'], doc['sha256'])
@@ -246,7 +247,7 @@ def export_backup(kb, destination):
                     _require((before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns), '原件正在变化，备份未完成。')
         except BaseException:
             output.close()
-            destination.unlink(missing_ok=True)
+            output_path.unlink(missing_ok=True)
             raise
     return {'path': str(destination.absolute()), 'documents': len(records), 'chunks': chunks, 'bytes': size, 'scope_fingerprint':scope_hash}
 
@@ -300,8 +301,9 @@ def _preflight(stream):
 def _remove_owned(kb, directory):
     # Only paths created by this operation are passed here, never archive paths.
     directory = kb.store.safe(directory, internal=True)
-    _require(directory.is_dir())
-    shutil.rmtree(directory)
+    _require(io_target(directory).is_dir())
+    # A short staging directory can contain a long original filename.
+    shutil.rmtree(io_path(directory))
 
 
 def restore_backup(kb, archive):
@@ -311,7 +313,7 @@ def restore_backup(kb, archive):
     created = []
     try:
         try:
-            with Path(archive).open('rb') as archive_stream:
+            with io_target(Path(archive)).open('rb') as archive_stream:
                 _preflight(archive_stream)
                 source = zipfile.ZipFile(archive_stream)
                 with source:
@@ -321,10 +323,16 @@ def restore_backup(kb, archive):
                     _require(set(entries) == members | {'manifest.json'}, '备份含未登记或缺失的原件。')
                     for record in records:
                         doc, material = record['document'], record['material']
+                        if kb.project is not None:
+                            if manifest['version'] == 1:
+                                _require(kb.project not in ('*','inbox'), '旧版备份没有项目归属，请先选择具体工作再恢复。')
+                                record['projects'] = [kb.project]
+                            _require(record['projects'], '备份资料没有可核对的归属，请核对原工作授权。')
+                            _require(all(p in ('*', kb.project) for p in record['projects']), '备份包含当前项目以外的资料。')
                         _require(entries[record['member']].file_size == material['size'], '备份原件大小与清单不符。')
                         directory = stage / doc['id']
-                        directory.mkdir()
-                        with source.open(entries[record['member']]) as stream, (directory / Path(doc['path']).name).open('xb') as saved:
+                        io_target(directory).mkdir()
+                        with source.open(entries[record['member']]) as stream, io_target(directory / Path(doc['path']).name).open('xb') as saved:
                             _copy_verified(stream, saved, material['size'], doc['sha256'])
         except (zipfile.BadZipFile, EOFError, NotImplementedError):
             raise ValueError('ZIP 备份损坏或格式不受支持。') from None
@@ -340,14 +348,14 @@ def restore_backup(kb, archive):
                     if old is not None:
                         _require(old['sha256'] == doc['sha256'], '资料 UUID 与现有原件版本冲突；未导入任何资料。')
                         existing, _ = kb._current(db, old)
-                        with existing.open('rb') as stream:
+                        with io_target(existing).open('rb') as stream:
                             _require(hashlib.file_digest(stream, 'sha256').hexdigest() == old['sha256'], '现有原件校验冲突；未导入任何资料。')
                         if kb.project is not None:
                             kb._document(db, doc['id'], allow_archived=True)
                         skipped += 1
                         continue
                     directory = kb.store.safe(kb.store.root / 'documents' / doc['id'], internal=True, must_exist=False)
-                    _require(not directory.exists() and not directory.is_symlink(), '原件目录已存在且未登记，不能覆盖；导入冲突。')
+                    _require(not io_target(directory).exists() and not io_target(directory).is_symlink(), '原件目录已存在且未登记，不能覆盖；导入冲突。')
                     _require(db.execute('SELECT 1 FROM materials WHERE path=?', (doc['path'],)).fetchone() is None
                              and db.execute('SELECT 1 FROM chunks WHERE path=?', (doc['path'],)).fetchone() is None,
                              '原件路径已有索引记录，导入冲突。')
@@ -358,11 +366,12 @@ def restore_backup(kb, archive):
                 for record, directory in pending:
                     doc, material = record['document'], record['material']
                     # Reserve exclusively; rename only into this newly created directory.
-                    directory.mkdir()
+                    io_target(directory).mkdir()
                     created.append(directory)
                     destination = kb.store.safe(directory / Path(doc['path']).name, must_exist=False)
-                    os.rename(stage / doc['id'] / destination.name, destination)
-                    info = destination.stat()
+                    target_file = io_target(destination)
+                    os.rename(io_target(stage / doc['id'] / destination.name), target_file)
+                    info = target_file.stat()
                     db.execute('INSERT INTO materials(path,size,mtime,sha256,status,page_count,warnings) VALUES(?,?,?,?,?,?,?)',
                                (doc['path'], info.st_size, info.st_mtime_ns, doc['sha256'], material['status'], material['page_count'], material['warnings']))
                     db.execute('INSERT INTO kb_documents(id,path,title,category,sha256,created_at,state,error,archived) VALUES(?,?,?,?,?,?,?,?,?)',
@@ -370,8 +379,6 @@ def restore_backup(kb, archive):
                     db.executemany('INSERT INTO chunks(path,ordinal,page,location,text) VALUES(?,?,?,?,?)',
                                    [tuple(c[key] for key in ('path', 'ordinal', 'page', 'location', 'text')) for c in record['chunks']])
                     projects = record.get('projects', [])
-                    if kb.project is not None and any(p not in ('*',kb.project) for p in projects):
-                        raise ValueError('备份包含当前项目以外的资料。')
                     db.executemany('INSERT INTO kb_access VALUES(?,?)', [(doc['id'], p) for p in projects])
                     if 'archive_metadata' in record:
                         db.execute('CREATE TABLE IF NOT EXISTS archive_qualities(document_id TEXT PRIMARY KEY,metadata_json TEXT NOT NULL)')

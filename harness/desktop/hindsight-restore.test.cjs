@@ -5,10 +5,19 @@ const {createCaseMemoryRuntime,buildServiceEnvironment}=require('./case-memory-r
 const {createLocalBackup,restoreLocalBackup}=require('./local-backup.cjs');
 const python=process.env.QX_TEST_PYTHON,hindsightPython=process.env.QX_TEST_HINDSIGHT_PYTHON,pgTools=process.env.QX_TEST_PG_TOOLS,restic=process.env.QX_TEST_RESTIC;
 
-test('test network boundary allows byte-form loopback names and rejects external DNS before lookup',{skip:!hindsightPython},t=>{
+test('test network boundary allows byte-form loopback names and rejects external DNS before lookup',{skip:!hindsightPython&&!python},t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'qx-hindsight-network-')),denials=path.join(root,'denials');
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  const result=spawnSync(hindsightPython,['-c',"import socket\nsocket.getaddrinfo(b'127.0.0.1',80)\ntry: socket.getaddrinfo('example.invalid',443)\nexcept PermissionError: pass\nelse: raise AssertionError('External lookup was allowed')"],{encoding:'utf8',windowsHide:true,timeout:15000,env:{...process.env,PYTHONPATH:path.join(__dirname,'../tests/hindsight-loopback'),QX_TEST_NETWORK_DENIALS:denials}});
+  const hooks=path.join(__dirname,'../tests/hindsight-loopback');
+  const result=spawnSync(hindsightPython||python,['-c',`
+import pathlib, socket, sys
+if pathlib.Path(sys.modules['sitecustomize'].__file__).resolve() != pathlib.Path(sys.argv[1]).resolve():
+    raise RuntimeError('Expected loopback guard was not loaded')
+socket.getaddrinfo(b'127.0.0.1',80)
+try: socket.getaddrinfo('example.invalid',443)
+except PermissionError: pass
+else: raise AssertionError('External lookup was allowed')
+`,path.join(hooks,'sitecustomize.py')],{encoding:'utf8',windowsHide:true,timeout:15000,env:{...process.env,PYTHONPATH:hooks,PYTHONNOUSERSITE:'1',QX_TEST_NETWORK_DENIALS:denials}});
   assert.equal(result.status,0,result.stderr);assert.equal(fs.readFileSync(denials,'utf8').trim(),'socket.getaddrinfo');
 });
 

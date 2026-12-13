@@ -12,22 +12,27 @@ export function attachmentPreviewPath(attachments,input){
   return path;
 }
 import {realpath} from 'node:fs/promises';
-import {relative,resolve,sep} from 'node:path';
+import {relative,resolve} from 'node:path';
+import {draftLocation} from '../../plugins/present/paths.mjs';
+import {flatDraftReceipt} from './realname-scope.mjs';
+import {fileHash} from './contract-compare.mjs';
 
 export async function caseDraftReadGuard(ctx, workspace, sessionId, file){
-  const root=resolve(workspace);
-  const owner=p=>relative(root,p).split(sep).join('/').match(/^drafts\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\//i)?.[1].toLowerCase();
-  const declared=owner(file);
-  let actual;
-  try{actual=owner(await realpath(file));}catch(error){if(declared||error.code!=='ENOENT')throw error;}
+  const root=resolve(workspace),declared=draftLocation(root,file);
+  let target,actual;
+  try{target=await realpath(file);actual=draftLocation(root,target);}catch(error){if(declared||error.code!=='ENOENT')throw error;}
   if(!actual&&!declared)return true;
-  const denied=()=>Object.assign(Error('该 Word 草稿不属于当前案件。'),{status:403});
-  if(declared&&actual!==declared)throw denied();
+  const denied=()=>Object.assign(Error('文稿归属或版本无法核对，请回到生成它的会话。'),{status:403});
+  if(!sessionId||!actual||declared&&relative(file,target)!=='')throw denied();
   const binding=()=>ctx.serial('qx/knowledge/current-binding',sessionId);
   const before=await binding();
-  if(!actual||actual!==before?.project||!Number.isSafeInteger(before.revision))throw denied();
-  return async()=>{
+  if(!before?.project||!Number.isSafeInteger(before.revision)||actual.caseId&&actual.caseId!==before.project)throw denied();
+  const receipt=actual.caseId?null:await flatDraftReceipt(ctx,root,{sessionId,path:target,binding:before});
+  const recheck=async()=>{
+    if(!actual.caseId&&(!receipt?.sha256||await fileHash(target)!==receipt.sha256))throw denied();
     const after=await binding();
-    if(after?.project!==actual||after?.revision!==before.revision)throw denied();
+    if(after?.project!==before.project||after.revision!==before.revision)throw denied();
   };
+  if(!actual.caseId)await recheck();
+  return recheck;
 }

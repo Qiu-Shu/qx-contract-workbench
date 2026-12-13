@@ -1,0 +1,16 @@
+{
+  "owner": "archive-review-1bb6c153b8fe",
+  "foreign": "qa-other-1bb6c153b8fe",
+  "terms": [
+    "抵押",
+    "担保",
+    "时效"
+  ],
+  "limit": 8,
+  "disclose_content": false,
+  "same_reference_checks": [
+    "owner_read",
+    "foreign_denied",
+    "shared_denied"
+  ]
+}

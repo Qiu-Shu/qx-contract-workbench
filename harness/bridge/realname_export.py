@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
+from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from docx_delivery import _bytes, _load, _w, _xml
@@ -53,6 +54,13 @@ def current_materials(store, scope):
                                     (case_id,)))
             current = dict(links)
             for s in scope['sources']:
+                if 'link_id' in s:
+                    # Saved opinions cite the archived version, even after a same-name reimport.
+                    require(db.execute('SELECT 1 FROM legal_material_links WHERE case_id=? AND link_id=? '
+                                       'AND version=? AND path=? AND sha256=?',
+                                       (case_id, s['link_id'], s['version'], s['path'], s['sha256'])).fetchone(),
+                            '文稿引文与本案保存的材料版本不符，请重新核对。')
+                    continue
                 require(current.get(s['path']) == s['sha256'] and digest(store.safe(s['path']).read_bytes()) == s['sha256'],
                         '文稿引用的材料版本已变化，请重新生成。')
             for path, sha in links:
@@ -66,7 +74,7 @@ def current_materials(store, scope):
             if not path.is_file() or digest(path.read_bytes()) != a['sha256']:
                 continue
             # A registered material of another case cannot supply this session's dictionary.
-            needs_owner = bool(scope.get('revision') or case_id)
+            needs_owner = True
             if path.resolve().is_relative_to(store.root) and 'legal_material_links' in tables:
                 rel = path.resolve().relative_to(store.root).as_posix()
                 owners = list(db.execute('SELECT case_id,sha256 FROM legal_material_links l WHERE path=? AND version='
@@ -76,6 +84,13 @@ def current_materials(store, scope):
                 if owners:
                     needs_owner = False
             refs.setdefault((a['name'], a['sha256']), needs_owner)
+        # A shared review cannot by itself prove ownership of an unstamped or pre-case original.
+        if case_id:
+            for (name, sha), needs_owner in refs.items():
+                if not needs_owner and db.execute('SELECT 1 FROM legal_material_links WHERE case_id<>? '
+                                                  'AND sha256=? AND (path=? OR path LIKE ?) LIMIT 1',
+                                                  (case_id, sha, name, '%/'+name)).fetchone():
+                    refs[(name, sha)] = True
     return refs
 
 
@@ -95,11 +110,16 @@ def reviewed_mapping(vault, refs, scope):
         record = json.loads(record_path.read_text(encoding='utf-8'))
         if record.get('document_id') != record_path.parent.name or record.get('revision') != revision or record.get('sha256') != sha:
             continue
-        if needs_owner:
-            manifest = _private_child(vault, 'documents', record_path.parent.name, 'manifest.json')
-            owner = json.loads(manifest.read_text(encoding='utf-8')).get('owner_scope')
-            if owner != {key:scope[key] for key in ('session','project','revision')}:
+        manifest = _private_child(vault, 'documents', record_path.parent.name, 'manifest.json')
+        owner = json.loads(manifest.read_text(encoding='utf-8')).get('owner_scope')
+        # Before automatic case creation the same session owns a private task. Only an exact case link can adopt it.
+        if owner is not None and owner.get('project') != scope['project']:
+            if needs_owner or owner != {'session':scope['session'], 'revision':0,
+                                        'project':'task-'+digest(scope['session'].encode())[:32]}:
                 continue
+        if needs_owner and (not owner or owner.get('session') != scope['session'] or
+                            (not scope['case_id'] and owner.get('revision') != scope['revision'])):
+            continue
         require(record.get('safe_file') == 'safe/' + name, '脱敏附件复核记录已变化，请重新核对。')
         safe = _private_child(vault, 'safe', name).read_bytes()
         require(digest(safe) == sha, '本机脱敏附件复核版本已变化。')
@@ -188,7 +208,13 @@ def realname(action, workspace_dir, vault_dir, scope, expected=None, decisions=N
         require(not vault.is_relative_to(workspace) and not workspace.is_relative_to(vault), '本机脱敏库位置无效。')
         store = MaterialStore(workspace)
         path = store.safe(scope['path'])
-        require(path.parent == workspace/'drafts' and path.suffix.lower()=='.docx', '仅支持工作台生成的 Word 文稿。')
+        case_id = scope['case_id']
+        drafts = workspace/'drafts'
+        if case_id:
+            require(case_id == scope['project'] and str(UUID(case_id)) == case_id, '当前案件与文稿归属不符。')
+        require(path.suffix.lower()=='.docx' and
+                (path.parent == drafts or case_id and path.parent == drafts/case_id),
+                '仅支持当前案件或会话生成的 Word 文稿。')
         _, _, parts, _, sha = _load(store, path)
         if scope.get('legacy'):
             from word_render import document_from_text

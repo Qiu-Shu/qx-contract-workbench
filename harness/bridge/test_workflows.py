@@ -38,6 +38,14 @@ class WorkflowTests(unittest.TestCase):
                 self.assertTrue(result['suggested_skills'])
                 json.dumps(result, ensure_ascii=False)
 
+    def test_packaged_methods_match_the_development_workflows_and_sources(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in workflows._WORKFLOWS:
+                with self.subTest(name=name):
+                    development = workflows.workflow(name)
+                    with patch.object(workflows, 'SKILLS', Path(folder) / 'absent'):
+                        self.assertEqual(workflows.workflow(name), development)
+
     def test_aliases_unknown_names_and_returned_values_are_isolated(self):
         for alias, expected in workflows._ALIASES.items():
             self.assertEqual(workflows.workflow(alias)['name'], expected)
@@ -76,18 +84,20 @@ class WorkflowTests(unittest.TestCase):
 
     def test_recorded_old_source_hashes_match_used_bytes(self):
         old = Path('D:/qx-contract-workbench-20261102')
-        if not old.is_dir():
-            self.skipTest('Original source checkout is not required to run the deployed methods')
+        roots = [Path(__file__).resolve().parents[1] / 'legacy']
+        if old.is_dir():
+            roots.append(old)
         for name in ('reception', 'contract', 'case'):
             for source in workflows.workflow(name)['sources']:
-                with self.subTest(source=source['path']):
-                    raw = (old / source['path']).read_bytes()
-                    self.assertRegex(source['git_head'], r'^[0-9a-f]{40}$')
-                    self.assertEqual(source['bytes'], len(raw))
-                    self.assertEqual(source['sha256'], hashlib.sha256(raw).hexdigest())
-                    section = source['sections']
-                    chosen = b''.join(raw.splitlines(keepends=True)[section['start_line']-1:section['end_line']])
-                    self.assertEqual(section['sha256'], hashlib.sha256(chosen).hexdigest())
+                for root in roots:
+                    with self.subTest(root=root, source=source['path']):
+                        raw = (root / source['path']).read_bytes()
+                        self.assertRegex(source['git_head'], r'^[0-9a-f]{40}$')
+                        self.assertEqual(source['bytes'], len(raw))
+                        self.assertEqual(source['sha256'], hashlib.sha256(raw).hexdigest())
+                        section = source['sections']
+                        chosen = b''.join(raw.splitlines(keepends=True)[section['start_line']-1:section['end_line']])
+                        self.assertEqual(section['sha256'], hashlib.sha256(chosen).hexdigest())
 
 
 if __name__ == '__main__':

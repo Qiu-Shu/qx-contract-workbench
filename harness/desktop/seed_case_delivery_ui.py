@@ -9,7 +9,8 @@ from pathlib import Path
 
 from docx import Document
 
-sys.path.insert(0, str(Path(os.environ['QX_QA_PAYLOAD']) / 'bridge'))
+source_run = os.environ.get('QX_QA_SOURCE') == '1'
+sys.path.insert(0, str((Path(__file__).resolve().parents[1] if source_run else Path(os.environ['QX_QA_PAYLOAD'])) / 'bridge'))
 from check_business_mcp import call, client
 from privacy import prepare_upload, finalize_review
 
@@ -23,6 +24,11 @@ async def seed(data, session_id):
     word = Document()
     word.add_heading('合成交接记录', level=1)
     word.add_paragraph(quote)
+    if source_run:
+        for text in ['采购订单', '合同总价101元。', '按清单发货。', '送货单随附。',
+                     '第七段：预付款按合同总价的60%支付。', '交付前通知。', '双方各执一份。',
+                     '附件为订单组成部分。', '附件一：同一笔预付款按合同总价的50%支付。']:
+            word.add_paragraph(text)
     word.save(source)
     events = []
 
@@ -47,6 +53,15 @@ async def seed(data, session_id):
                     {'judgment': '客户称已交接', 'kind': 'oral', 'reason': '客户口述，交接单待补。'},
                     {'judgment': '签收人身份待核', 'kind': 'pending', 'reason': '签收原件待提供。'}]}]})
             assert [s['status'] for s in outline['source_ledger']] == ['material', 'oral', 'pending']
+            if source_run:
+                receipt = await call(legal, 'read_case_material', case_id=case_id, path=source.name, start=6)
+                refs = [t['source'] for t in receipt['payment_review']['terms']]
+                assert receipt['total_chunks'] == 11 and len(refs) == 2
+                saved = await call(legal, 'record_case_note', case_id=case_id, kind='contract_review',
+                                   content='订单总价101元，预付款比例请核对。', citations=refs)
+                note = await invoke(legal, 'legal', 'read_case_note', case_id=case_id, note_id=saved['id'])
+                assert [c['chunk'] for c in note['citations']] == [6, 10]
+                assert note['content_sha256'] == saved['content_sha256'] and note['verification'] == 'unverified'
 
         raw = data / '合成客户.txt'
         raw.write_text('姓名：林晓岚。', encoding='utf-8')

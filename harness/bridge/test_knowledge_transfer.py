@@ -74,6 +74,41 @@ class KnowledgeTransferTests(unittest.TestCase):
         self.assertEqual(Path(self.target.source(archived)['path']).read_text(encoding='utf-8'), '归档原件')
         self.assertEqual(len(self.target.search('原始内容')['matches']), 1)
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows path limits')
+    def test_long_upload_index_citation_and_restore_keep_normal_path_keys(self):
+        from store import io_path
+        root = self.root / ('合成工作' * 8)
+        source = KnowledgeStore(root / 'source', 'case-a')
+        target = KnowledgeStore(root / 'target', 'case-a')
+        identifier = str(uuid4())
+        name = '合成' * 80 + '.txt'
+        relative = f'documents/{identifier}/{name}'
+        original = source.store.root / relative
+        for kb in (source, target):
+            self.addCleanup(Path(io_path(kb.store.root / relative)).unlink, missing_ok=True)
+        original.parent.mkdir(parents=True)
+        self.assertGreater(len(str(original)), 260)
+        content = '合成技术服务合同约定验收后付款。'
+        Path(io_path(original)).write_text(content, encoding='utf-8')
+        self.assertEqual(source.register(identifier, name)['id'], identifier)
+        self.assertEqual(source.index(identifier)['status'], 'ready')
+        ref = source.search('验收后付款')['matches'][0]['citation']
+        self.assertEqual(source.citation(ref)['text'], content)
+        self.assertEqual(source.read(identifier)['path'], relative)
+        self.assertEqual(source.source(identifier)['path'], str(original))
+        out = source.store.internal / 'transfers' / 'export.zip'
+        incoming = target.store.internal / 'transfers' / 'restore.zip'
+        for file in (out, incoming):
+            file.parent.mkdir()
+        self.assertEqual(source.backup(out)['documents'], 1)
+        incoming.write_bytes(out.read_bytes())
+        self.assertEqual(target.restore(incoming)['imported'], 1)
+        self.assertEqual(target.restore(incoming)['skipped'], 1)
+        self.assertEqual(target.citation(ref)['text'], content)
+        self.assertEqual(target.read(identifier)['path'], relative)
+        self.assertEqual(target.source(identifier)['path'], str(target.store.root / relative))
+        self.assertEqual(Path(io_path(target.store.root / relative)).read_bytes(), content.encode())
+
     def test_same_uuid_and_sha_skips_preserving_local_metadata(self):
         identifier = self.document(self.source)
         self.document(self.target, identifier, title='保留本地名称', archived=True)
@@ -81,6 +116,49 @@ class KnowledgeTransferTests(unittest.TestCase):
         result = self.transfer.restore_backup(self.target, self.archive)
         self.assertEqual((result['imported'], result['skipped']), (0, 1))
         self.assertEqual(self.target.list(archived=True)['documents'][0]['title'], '保留本地名称')
+
+    def test_v1_restore_requires_a_work_scope_and_never_grants_another_project(self):
+        identifier = self.document(self.source)
+        self.transfer.export_backup(self.source, self.archive)
+        def legacy(rows):
+            for item, data in rows:
+                if item.filename == 'manifest.json':
+                    manifest = json.loads(data)
+                    manifest['version'] = 1
+                    del manifest['documents'][0]['projects']
+                    data = json.dumps(manifest).encode()
+                yield item, data
+        self.rewrite(legacy)
+        root = self.root / 'target'
+        for project in ('*', 'inbox'):
+            with self.assertRaisesRegex(ValueError, '工作|项目'):
+                self.transfer.restore_backup(KnowledgeStore(root,project), self.archive)
+            self.assert_empty_target()
+        a = KnowledgeStore(root,'case-a')
+        self.assertEqual(self.transfer.restore_backup(a, self.archive)['imported'], 1)
+        self.assertEqual(a.search('原始内容')['matches'][0]['document_id'], identifier)
+        self.assertEqual(self.transfer.restore_backup(a,self.archive)['skipped'], 1)
+        self.assertEqual(KnowledgeStore(root,'case-b').list()['total'], 0)
+        self.assertEqual(KnowledgeStore(root,'*').list()['total'], 0)
+
+    def test_unassigned_v2_records_do_not_grant_visibility_or_disappear_on_import(self):
+        self.document(self.source)
+        self.transfer.export_backup(self.source, self.archive)
+        with self.assertRaisesRegex(ValueError, '归属|范围'):
+            self.transfer.restore_backup(KnowledgeStore(self.root / 'target','case-a'), self.archive)
+        self.assert_empty_target()
+
+    def test_backup_scope_changes_when_firm_sharing_is_revoked_but_owner_keeps_access(self):
+        a = KnowledgeStore(self.root / 'source','case-a')
+        identifier = self.document(a)
+        with a.store.db() as db:
+            db.execute("INSERT INTO kb_access VALUES(?,'*')", (identifier,))
+        report = self.transfer.export_backup(a, self.archive)
+        self.assertEqual(a.scope_fingerprint(), report['scope_fingerprint'])
+        with a.store.db() as db:
+            db.execute("DELETE FROM kb_access WHERE document_id=? AND project='*'", (identifier,))
+        self.assertEqual(a.list()['total'], 1)
+        self.assertNotEqual(a.scope_fingerprint(), report['scope_fingerprint'])
 
     def test_uuid_conflict_rejects_entire_import_before_new_documents(self):
         self.document(self.source)

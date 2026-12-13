@@ -23,6 +23,7 @@ export {isAgentLoopRequest};
 const protectedNames=new Set(['build_source_bound_litigation','assess_employment_termination','assess_employment_terms','save_source_bound_register','generate_litigation_document','save_employment_review']);
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const failure='未能确认本轮保存成果与当前文档一致。请回读当前案件记录和文件后重试；本次不交付未经核对的模型解释。';
+const scopeChanged='当前会话的案件访问范围已变化，请回到所属案件重新读取资料。';
 const prefix='mcp__qx_legal__';
 const deliveryKey=({name,args})=>JSON.stringify([args.case_id,name,
  name==='save_source_bound_register'?args.domain||'':['build_source_bound_litigation','generate_litigation_document'].includes(name)?args.document_type||'':name==='assess_employment_terms'?args.review_stage||'':name==='save_employment_review'?args.stage||'':'']);
@@ -365,7 +366,7 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
  if(pending){
   const scope=await resolveBinding?.(options.sessionId);
   const permitted=b=>b?.project===pending.project&&b.revision===pending.revision;
-  let answer='当前会话的案件访问范围已变化，请回到所属案件重新读取资料。';
+  let answer=scopeChanged;
   if(permitted(scope)){
    if(pending.word){
     const receipt=await canonicalDelivery({results:[pending.word],exports:[]},workspace);
@@ -385,7 +386,6 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
    const session=options.sessionId;
    const scope=await resolveBinding(session);
    options.signal?.throwIfAborted();
-   const withheld='当前会话的案件访问范围已变化，请回到所属案件重新读取资料。';
    const initial=audit?audit.binding:turn.final?.source.binding;
    async function allowed(){
     try{const result=await checkAccess?.({sessionId:session,scope,messages:options.messages,signal:options.signal});
@@ -394,7 +394,7 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
    }
    if(!scope?.project||!Number.isInteger(scope.revision)||initial?.project!==scope.project||
        initial.revision!==scope.revision||!await allowed()){
-    yield* textChunks(withheld);yield {type:'finish',reason:{kind:'stop'}};return;
+    yield* textChunks(scopeChanged);yield {type:'finish',reason:{kind:'stop'}};return;
    }
    const held=[];let bytes=0;
    for await(const chunk of stream){
@@ -478,7 +478,7 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
     const current=await resolveBinding(session);
     options.signal?.throwIfAborted();
     if(!currentPrivateReads||current?.project!==scope.project||current.revision!==scope.revision||!await allowed()){
-     yield* textChunks(withheld);yield* usage;yield {type:'finish',reason:{kind:'stop'}};return;
+     yield* textChunks(scopeChanged);yield* usage;yield {type:'finish',reason:{kind:'stop'}};return;
     }
     if(text===null){yield* held;yield chunk;return;}
     yield* textChunks(text);yield* usage;yield {type:'finish',reason:{kind:'stop'}};return;
@@ -490,12 +490,16 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
 }
 async function* businessStream(state,options,next,workspace,resolveBinding,payment){
  const stream=protectedStream(state,options,next,workspace);
- if(!state?.paymentReads?.length){yield* stream;return;}
+ // Offline evaluation has no session. Live saved results share the read guard through final release.
+ if(!state||!state.paymentReads.length&&!options.sessionId){yield* stream;return;}
  options.signal?.throwIfAborted();
- const withheld='当前案件范围或材料版本已变化，请重新读取已关联的合同材料。';
+ const withheld=state.paymentReads.length?'当前案件范围或材料版本已变化，请重新读取已关联的合同材料。':scopeChanged;
  const binding=options.sessionId&&await resolveBinding?.(options.sessionId);
  options.signal?.throwIfAborted();
- if(!binding?.project||state.paymentReads.some(r=>r.case_id!==binding.project)){
+ if(!binding?.project||!Number.isSafeInteger(binding.revision)||state.paymentReads.some(r=>r.case_id!==binding.project)||
+    [...state.results,...state.exports].some(({call,value,malformedFailure})=>!malformedFailure&&
+     (call.args.case_id!==binding.project||value?.case_id!=null&&value.case_id!==binding.project||
+      value?.delivery&&value.delivery.case_id!==binding.project))){
   yield* textChunks(withheld);yield {type:'finish',reason:{kind:'stop'}};return;
  }
  const conflicts=paymentConflicts(state.paymentReads,binding.project);

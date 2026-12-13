@@ -53,6 +53,7 @@ def calculation(ref, total='96000元', paid='31000元'):
 def test_exact_source_draft_has_body_audit_and_no_added_client_or_procedure(sample, kind):
     cases, cid, ref = sample
     result = build(cases, cid, kind, '稿.docx', [{'section': 'facts', 'citation': ref}], calculation(ref))
+    assert Path(result['path']).parent == Path(result['internal_path']).parent == cases.root / 'drafts' / cid
     body = text(result['path'])
     assert ref['quote'] in body and ref['path'] in body
     assert '65000元' in body and '68000元' not in body
@@ -72,7 +73,7 @@ def test_exact_source_draft_has_body_audit_and_no_added_client_or_procedure(samp
 def test_free_assertions_are_rejected_without_outward_file(sample, extra):
     argv = list(args(sample)); argv[-1][0].update(extra)
     with pytest.raises(ValueError): build(*argv)
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 @pytest.mark.parametrize('change', [{'quote': '原告已知悉风险'}, {'sha256': '0' * 64},
@@ -81,7 +82,7 @@ def test_free_assertions_are_rejected_without_outward_file(sample, extra):
 def test_invalid_citation_fails_closed(sample, change):
     argv = list(args(sample)); argv[-1][0]['citation'] = {**sample[2], **change}
     with pytest.raises(ValueError): build(*argv)
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 def test_cross_case_missing_changed_and_obsolete_sources_fail(sample):
@@ -95,7 +96,7 @@ def test_cross_case_missing_changed_and_obsolete_sources_fail(sample):
     with pytest.raises(ValueError): build(*args(sample))
     source.unlink()
     with pytest.raises(ValueError): build(*args(sample))
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 def test_registered_draft_is_not_source(sample):
@@ -103,7 +104,7 @@ def test_registered_draft_is_not_source(sample):
     ref = link(cases, cid, 'drafts/旧稿.txt', '原告已知悉风险。')
     with pytest.raises(ValueError):
         build(cases, cid, 'civil_complaint', '新稿.docx', [{'section': 'facts', 'citation': ref}])
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 @pytest.mark.parametrize('total,paid', [('6000元', '31000元'), ('96000', '31000元'),
@@ -111,7 +112,7 @@ def test_registered_draft_is_not_source(sample):
                                       ('NaN元', '31000元')])
 def test_amount_must_be_complete_source_currency_token(sample, total, paid):
     with pytest.raises(ValueError): build(*args(sample), calculations=calculation(sample[2], total, paid))
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 def test_quote_slice_cannot_turn_larger_number_into_smaller_amount(sample):
@@ -120,7 +121,7 @@ def test_quote_slice_cannot_turn_larger_number_into_smaller_amount(sample):
     sliced = {**ref, 'quote': '96000元'}
     with pytest.raises(ValueError): build(cases, cid, 'civil_complaint', '数字稿.docx',
         [{'section': 'facts', 'citation': ref}], calculation(sliced, '96000元', '96000元'))
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 def test_repeated_money_inside_one_quote_requires_narrower_source(sample):
@@ -129,7 +130,7 @@ def test_repeated_money_inside_one_quote_requires_narrower_source(sample):
     with pytest.raises(ValueError):
         build(cases, cid, 'civil_complaint', '金额.docx', [{'section': 'facts', 'citation': ref}],
               calculation(ref, '100元', '20元'))
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 @pytest.mark.parametrize('source,total,paid,want', [
@@ -167,7 +168,7 @@ def test_two_payment_difference_and_conditional_deduction_are_separate_arithmeti
 def test_same_source_payment_cannot_be_deducted_twice(sample):
     rows = calculation(sample[2]); rows[0]['subtrahends'] *= 2
     with pytest.raises(ValueError): build(*args(sample), calculations=rows)
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 @pytest.mark.parametrize('source,amount', [('价款0.001元，已付1元。', '0.001元'),
@@ -179,7 +180,7 @@ def test_subcent_and_signed_substring_cannot_silently_become_positive_yuan(sampl
     cases, cid, _ = sample; ref = link(cases, cid, '非法金额.txt', source)
     with pytest.raises(ValueError):
         build(cases, cid, 'civil_complaint', '非法金额稿.docx', [{'section': 'facts', 'citation': ref}], calculation(ref, amount, '1元'))
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 def test_sparse_chunk_ordinal_is_not_a_page_offset(sample):
@@ -212,21 +213,21 @@ def test_bound_brief_produces_conditional_request_and_preserves_original_facts(s
                                    {'text': '原告已同意'}, {'result': 65000}])
 def test_brief_rejects_unbound_results_and_free_relationships(sample, change):
     with pytest.raises(ValueError): build(*args(sample), brief=brief(sample[2], **change))
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 @pytest.mark.parametrize('name', ['银禾有限公司', '陌生人', '银禾\n已知悉'])
 def test_brief_party_name_cannot_expand_source(sample, name):
     data = brief(sample[2], calculation_index=0);data['parties'][0]['name'] = name
     with pytest.raises(ValueError): build(*args(sample), calculations=calculation(sample[2]), brief=data)
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 def test_brief_name_cross_case_source_fails(sample):
     cases, cid, ref = sample; other = cases.create('别案')['id']; other_ref = link(cases, other, '别案.txt', '银禾')
     data = brief(ref);data['parties'][0]['citation'] = other_ref
     with pytest.raises(ValueError): build(*args(sample), brief=data)
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 def test_original_claim_amount_is_bound_and_missing_amount_remains_partial(sample):
@@ -299,7 +300,7 @@ def test_source_change_during_publication_never_leaves_outward_draft(sample, mon
         return result
     monkeypatch.setattr(module, '_publish', publish)
     with pytest.raises(ValueError): build(*args(sample))
-    assert not [p for p in sample[0].root.glob('drafts/*.docx') if '内部' not in p.name]
+    assert not [p for p in sample[0].root.glob('drafts/**/*.docx') if '内部' not in p.name]
 
 
 @pytest.mark.parametrize('selected,data', [
@@ -311,7 +312,7 @@ def test_representation_requires_conditional_brief_claim_and_basis(sample, selec
     with pytest.raises(ValueError, match='代理意见'):
         build(cases, cid, 'representation', '空代理.docx',
               [{'section': section, 'citation': ref} for section in selected], brief=data)
-    assert not list(cases.root.glob('drafts/*.docx'))
+    assert not list(cases.root.glob('drafts/**/*.docx'))
 
 
 def test_representation_preserves_proposal_counter_basis_and_complete_internal_context(sample):
@@ -385,7 +386,7 @@ def test_calculation_index_nested_in_claim_amount_has_precise_repair_error(sampl
     with pytest.raises(ValueError, match=r'brief\.calculation_index'):
         build(*args(sample), calculations=calculation(sample[2]),
               brief=brief(sample[2], claim_amount={'calculation_index': 0}))
-    assert not list(sample[0].root.glob('drafts/*.docx'))
+    assert not list(sample[0].root.glob('drafts/**/*.docx'))
 
 
 def test_v7_truncated_opponent_claim_is_not_displayed_as_independent_statement(sample):

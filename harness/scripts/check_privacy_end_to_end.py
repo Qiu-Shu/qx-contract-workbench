@@ -53,6 +53,7 @@ for(const type of ['change','paste','drop'])document.addEventListener(type,async
  }
 });
 </script><script src="/api/qx-privacy/client.js"></script></html>'''
+HTML = HTML.replace('<style>', '<style>' + (ROOT / 'desktop/integration/ui-theme.css').read_text(encoding='utf-8'), 1)
 
 HOST = r'''
 import http from 'node:http';

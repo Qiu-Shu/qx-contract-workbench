@@ -112,9 +112,9 @@ def inspect_custom_word_template(store, path):
             'notice': '先核对模板固定正文中的姓名、金额、案情；固定文字不会自动清除。仅支持简单字段填充。'}
 
 
-def render_custom_word_template(store, path, filename, data, *, source_sha256):
+def render_custom_word_template(store, path, filename, data, *, source_sha256, case_id=None):
     store = _store(store)
-    return render_word_fields(store, lambda: store.safe(path), filename, data, source_sha256=source_sha256)
+    return render_word_fields(store, lambda: store.safe(path), filename, data, source_sha256=source_sha256, case_id=case_id)
 
 
 def render_word_fields(store, resolve_source, filename, data, *, source_sha256, author=None, edit_document=None, case_id=None):

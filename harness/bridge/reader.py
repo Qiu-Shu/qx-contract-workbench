@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 LEGACY = Path(os.environ['QX_LEGACY_ROOT'])
 sys.path.insert(0,str(LEGACY/'src'))
-from store import MaterialStore, check_revision_mode, io_path, material_extension
+from store import MaterialStore, check_revision_mode, io_path, io_target, material_extension
 
 CHARS = 4000
 IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.webp','.gif','.bmp','.tif','.tiff'}
@@ -114,6 +114,7 @@ def parse(store,path,start_page=1,page_count=20,force_ocr=False,revision_mode='o
     if start_page<1 or page_count<1:raise ValueError('页码和批次页数必须为正数。')
     with store.db() as db:
         source,key,record=store.current(path,db)
+        source=io_target(source)
         existing=set(x[0] for x in db.execute('SELECT page FROM parsed_pages WHERE path=?',(key,)))
         if record['status']=='pending' and existing:
             db.execute('DELETE FROM parsed_pages WHERE path=?',(key,));existing=set()

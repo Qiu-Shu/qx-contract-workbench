@@ -10,7 +10,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SERVERS = {ROOT / 'bridge/server.py', ROOT / 'bridge/business_server.py'}
+SERVERS = {ROOT / 'bridge/server.py', ROOT / 'bridge/business_server.py', ROOT / 'bridge/knowledge_server.py'}
 READER = ROOT / 'bridge/reader.py'
 ENTRIES = {HERE / 'relay.py', READER, *SERVERS}
 

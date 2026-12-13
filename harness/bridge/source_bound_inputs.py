@@ -104,7 +104,8 @@ class SourceGroup(Input):
 
 class RegisterCheck(Input):
     key: str
-    source_entries: list[StrictInt] = Field(min_length=1, max_length=40)
+    source_entries: list[StrictInt] = Field(min_length=1, max_length=40,
+        description='本批原文索引。IP 的每项 current_status 须引用载明适用核查日的原文，共用日期也须逐项引用。未指定则写核查日待核，不取系统日期。')
     counter_entries: list[StrictInt] = Field(default_factory=list, max_length=40)
     assessment: str = Field(min_length=1, max_length=800)
 

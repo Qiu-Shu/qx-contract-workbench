@@ -77,13 +77,13 @@ test('historical opinions open the saved Word view even after replacement, witho
   project=case_id;assert.equal((await exportNote()).status,503,'unavailable exporter preserves the note');
   const bytes=Buffer.from('synthetic document'),digest=value=>createHash('sha256').update(value).digest('hex');
   await mkdir(join(root,'drafts'));await writeFile(join(root,'drafts','test.docx'),bytes);
-  let version=digest(notes[0].content),calls=0;
+  let version=digest(notes[0].content),calls=0,relative_path='drafts/test.docx';
   exporter={execute:async args=>{
     calls++;
     assert.deepEqual(args.expected_note,{id:notes[0].id,kind:'contract_review',source:'',warnings:[],
       citations:notes[0].citations,content_sha256:digest(notes[0].content)});
     return {case_id,note_ids:[notes[0].id],note_versions:[{id:notes[0].id,sha256:version}],
-      relative_path:'drafts/test.docx',sha256:digest(bytes)};
+      relative_path,sha256:digest(bytes)};
   }};
   assert.deepEqual(Buffer.from(await (await exportNote()).arrayBuffer()),bytes,'complete older cards pin the shown body');
   version='e'.repeat(64);
@@ -93,6 +93,19 @@ test('historical opinions open the saved Word view even after replacement, witho
   events.at(-1).data.message.content[0].text=JSON.stringify(overview);
   assert.equal((await exportNote()).status,409,'a partial older card must be re-read');
   assert.equal(calls,2);
+  delete notes[0].next_start;
+  events.at(-1).data.message.content[0].text=JSON.stringify(overview);
+  version=digest(notes[0].content);
+  for(const owner of ['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',case_id]){
+    await mkdir(join(root,'drafts',owner));
+    relative_path='drafts/'+owner+'/test.docx';
+    await writeFile(join(root,relative_path),bytes);
+    const response=await exportNote();
+    assert.equal(response.status,owner===case_id?200:409,'an identical file from a different case is not a valid export');
+    if(response.ok)assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+  }
+  relative_path='drafts/'+case_id+'/../test.docx';
+  assert.equal((await exportNote()).status,409);
   assert.equal((await open(0)).status,200);
   project='other-case';assert.equal((await open(0)).status,403);project=case_id;
   assert.equal((await open(3)).status,409);assert.equal((await open(0,1)).status,409);

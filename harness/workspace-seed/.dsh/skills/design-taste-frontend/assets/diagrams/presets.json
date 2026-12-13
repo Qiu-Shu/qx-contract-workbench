@@ -1,0 +1,113 @@
+{
+  "presets": {
+    "timeline-onboarding": {
+      "types": [
+        "software",
+        "product",
+        "service"
+      ],
+      "layout": "timeline",
+      "alt": "A new customer signs up, verifies their email, connects a bank, sends a first invoice and gets paid.",
+      "steps": [
+        {
+          "label": "Signed up",
+          "sub": "09:02"
+        },
+        {
+          "label": "Email verified",
+          "sub": "09:03"
+        },
+        {
+          "label": "Bank connected",
+          "sub": "09:10"
+        },
+        {
+          "label": "First invoice",
+          "sub": "09:24"
+        },
+        {
+          "label": "Paid",
+          "sub": "11:40"
+        }
+      ]
+    },
+    "free-approval": {
+      "types": [
+        "software",
+        "service",
+        "product"
+      ],
+      "layout": "free",
+      "alt": "A spending request goes to a manager and is approved; the rejected branch stays unused.",
+      "nodes": [
+        {
+          "id": "req",
+          "label": "Request",
+          "meta": "€1,240",
+          "at": [
+            0.17,
+            0.5
+          ],
+          "atCompact": [
+            0.5,
+            0.14
+          ]
+        },
+        {
+          "id": "mgr",
+          "label": "Manager",
+          "at": [
+            0.47,
+            0.5
+          ],
+          "atCompact": [
+            0.5,
+            0.42
+          ]
+        },
+        {
+          "id": "ok",
+          "label": "Approved",
+          "done": true,
+          "at": [
+            0.8,
+            0.29
+          ],
+          "atCompact": [
+            0.27,
+            0.74
+          ]
+        },
+        {
+          "id": "no",
+          "label": "Rejected",
+          "at": [
+            0.8,
+            0.71
+          ],
+          "atCompact": [
+            0.73,
+            0.74
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "req",
+          "to": "mgr"
+        },
+        {
+          "from": "mgr",
+          "to": "ok",
+          "curve": "elbow"
+        },
+        {
+          "from": "mgr",
+          "to": "no",
+          "curve": "elbow",
+          "idle": true
+        }
+      ]
+    }
+  }
+}

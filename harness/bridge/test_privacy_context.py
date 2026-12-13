@@ -153,3 +153,224 @@ def test_existing_name_dictionary_does_not_absorb_numbered_paragraphs(tmp_path):
     _,review,safe=upload(tmp_path,text,context_id='numbered-paragraphs')
     assert {item['original'] for item in review['replacements']}=={'朱宁'}
     assert '\n一、付款安排：12000元。' in safe
+
+
+@pytest.mark.parametrize('table,words', [
+    ('姓名,业务摘要\n沈小竹,完成验收\n周子明,收货', ['沈小竹', '周子明']),
+    ('姓名,项目,金额\n沈小竹,合成项目,8400', ['沈小竹']),
+    ('业务摘要,账户名\n完成验收,沈小竹', ['沈小竹']),
+    ('姓名,沈小竹\n申请人,周子明', ['沈小竹', '周子明']),
+])
+def test_custom_columns_keep_headers_and_mask_names(tmp_path, table, words):
+    source = tmp_path / '合成清单.tsv'
+    source.write_text(table.replace(',', '\t'), encoding='utf-8')
+    result = privacy.prepare_upload(str(source), str(tmp_path/'vault'), review=True)
+    review = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+    assert {r['original'] for r in review['replacements']} == set(words)
+    assert not any(word in review['safe_text'] for word in words)
+
+
+@pytest.mark.parametrize('escaped', [False, True])
+def test_json_attachment_preserves_fields_and_original_spelling(tmp_path, escaped):
+    contacts = [{'申请人（自然人）': '沈小竹', '家庭住址': '合成街15号', '联系电话': '01088889999',
+                 '银行账号': '770001112233', '金额': 770001112233, '备注': '材料待补'},
+                {'姓名': '李明', '身份证号': '', '金额': 8400, '业务日期': '2026-11-10'}]
+    text = json.dumps({'列表': contacts}, indent='\t', ensure_ascii=escaped)
+    source = tmp_path / '合成清单.json'
+    source.write_text(text, encoding='utf-8', newline='')
+    result = privacy.prepare_upload(str(source), str(tmp_path/'vault'), review=True)
+    review = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+    assert review['original_text'] == text
+    expected = text
+    for value in ('沈小竹', '合成街15号', '01088889999', '770001112233', '李明'):
+        literal = json.dumps(value, ensure_ascii=escaped)[1:-1]
+        token = next(r['token'] for r in review['replacements'] if r['original'] == literal)
+        expected = expected.replace('"' + literal + '"', '"' + token + '"')
+    assert review['safe_text'] == expected
+    assert source.read_bytes() == text.encode()
+
+
+def test_labeled_natural_person_and_registered_address(tmp_path):
+    text = '申请人（自然人）：沈小竹，户籍地址：青苔路11号。申请人（自然人）：____。'
+    _, _, safe = upload(tmp_path, text)
+    assert '沈小竹' not in safe and '青苔路11号' not in safe
+    assert safe.endswith('申请人（自然人）：____。')
+
+
+def test_long_csv_note_does_not_block_redaction(tmp_path):
+    import csv
+    source = tmp_path / '合成清单.csv'
+    before = csv.field_size_limit()
+    note = 'a ' * 66000
+    source.write_text(f'姓名,备注\n沈小竹,"{note}"', encoding='utf-8')
+    result = privacy.prepare_upload(str(source), str(tmp_path/'vault'), review=True)
+    assert csv.field_size_limit() == before
+    assert result['status'] == 'ready'
+    text = Path(result['safe_path']).read_text(encoding='utf-8')
+    assert '沈小竹' not in text and note in text
+
+
+@pytest.mark.parametrize('mode', ['standard', 'deep'])
+@pytest.mark.parametrize('ext', ['docx', 'xlsx', 'csv', 'tsv'])
+def test_contact_table_upload_and_review_preserve_headers_facts_and_original(tmp_path, mode, ext):
+    source = tmp_path / ('合成清单.' + ext)
+    rows = [['姓名', '银行账号', '住址', '电话', '金额', '日期', '备注'],
+            ['张筱琪', '77665544332211', '月云街128号', '13888000000', '3000元', '2026-12-01', '甲,乙'],
+            ['林恒海', '777222345543', '月云街129号', '13999000000', '5000元', '2026-12-03', '保留'],
+            ['待填写', '____', '________', '', '20%', '2026-12-05', '未签收']]
+    if ext == 'docx':
+        from docx import Document
+        doc = Document()
+        table = doc.add_table(rows=len(rows), cols=len(rows[0]))
+        for row, values in zip(table.rows, rows):
+            for cell, value in zip(row.cells, values):
+                cell.text = value
+        doc.save(source)
+    elif ext == 'xlsx':
+        import xlsxwriter
+        with xlsxwriter.Workbook(source) as book:
+            sheet = book.add_worksheet('通讯录')
+            for index, values in enumerate(rows):
+                sheet.write_row(index, 0, values)
+    else:
+        import csv
+        rows[1][2] = '月云街128号,合成楼'
+        with source.open('w', encoding='utf-8', newline='') as stream:
+            csv.writer(stream, delimiter=',' if ext == 'csv' else '\t', lineterminator='\n').writerows(rows)
+    original = source.read_bytes()
+    vault = str(tmp_path / 'vault')
+    result = privacy.prepare_upload(str(source), vault, privacy_mode=mode, review=True)
+    assert result['status'] == 'ready', result
+    preview = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+    mapping = {r['original']: r['token'] for r in preview['replacements']}
+    assert set(mapping) == set(rows[1][:4] + rows[2][:4])
+    expected = preview['original_text']
+    for original_value, token in mapping.items():
+        expected = expected.replace(original_value, token)
+    assert preview['safe_text'] == expected
+    approved = expected + '\n合成复核补充'
+    final = privacy.finalize_review(vault, preview['document_id'], preview['review_token'], approved)
+    assert final['status'] == 'ready'
+    assert Path(final['safe_path']).read_text(encoding='utf-8') == approved
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize('mode', ['standard', 'deep'])
+def test_contact_format_variants_preserve_exact_spans_and_amounts(tmp_path, mode):
+    values = ['１３８００１３８０００', '138\u00a00013\u00a08001', '138\u200b0080\u200b8800', '138 0013\n8010',
+              '（010）85556666', '02112345678', '１１０１０１１９９００３０７１２３Ｘ', '６２２２０２１１２２３３４４５５６',
+              'sender@example.test']
+    text = ('手机：' + '；手机：'.join(values[:4]) + '。\n'
+            f'座机：{values[4]}，传真：{values[5]}。身份证号码：{values[6]}；收款账号：{values[7]}。\n'
+            '我方邮箱sender@example.test请查收。\n'
+            f'金额：{values[0]}元，编号：02111112222，日期：2026-12-03。')
+    _, review, safe = upload(tmp_path, text, privacy_mode=mode)
+    assert {item['original'] for item in review['replacements']} == set(values)
+    assert '我方邮箱【脱敏-' in safe and '】请查收' in safe
+    assert safe.endswith(f'金额：{values[0]}元，编号：02111112222，日期：2026-12-03。')
+
+
+@pytest.mark.parametrize('mode', ['standard', 'deep'])
+def test_additional_explicit_legal_roles_and_name_titles(tmp_path, mode):
+    text = ('委托人：赵明，代理人：陈静；收件人：周一鸣。委托诉讼代理人：卢沐青。\n'
+            '联系人：李明先生。收款人：孙玥。委托人：________。受托人：待填写。')
+    _, review, safe = upload(tmp_path, text, privacy_mode=mode)
+    assert {item['original'] for item in review['replacements']} == {'赵明','陈静','周一鸣','卢沐青','李明','孙玥'}
+    assert '先生。' in safe and '委托人：________。受托人：待填写。' in safe
+
+
+def test_bank_fields_and_numbered_lines_keep_nonidentifying_context(tmp_path):
+    text = ('开户银行：合成星屿银行股份有限公司合成西城支行，账户名：李沐海。\n'
+            '委托诉讼代理人：刘北辰、周舟。付款金额：17800元。\n'
+            '账号：\n2026-12-13 签约。三项数量：138\n1234\n5678。')
+    _, review, safe = upload(tmp_path, text)
+    assert {item['original'] for item in review['replacements']} == {
+        '合成星屿银行股份有限公司合成西城支行', '李沐海', '刘北辰', '周舟'}
+    assert '开户银行：' in safe and '付款金额：17800元' in safe
+    assert safe.endswith('账号：\n2026-12-13 签约。三项数量：138\n1234\n5678。')
+
+
+def test_tabular_fields_stop_at_cell_edges_even_with_additional_columns(tmp_path):
+    text = ('序号\t姓名\t行业\t住址\t银行账号\t金额\n'
+            '1\t赵宜国\t金融\t岁月公寓\t13822000123\t13822000123\n'
+            '\n姓名：吕晓\t付款\t地址：木槿路8号\t20400元\n'
+            '地址：\t\t金额\t14700')
+    _, review, safe = upload(tmp_path, text)
+    assert {item['original'] for item in review['replacements']} == {
+        '赵宜国', '岁月公寓', '13822000123', '吕晓', '木槿路8号'}
+    assert safe.startswith('序号\t姓名\t行业\t住址\t银行账号\t金额\n')
+    assert safe.count('13822000123') == 1 and '】\t13822000123\n' in safe
+    assert '】\t付款\t地址：' in safe and '】\t20400元' in safe and safe.endswith('地址：\t\t金额\t14700')
+
+
+def test_labeled_phone_variants_keep_separate_header_cells_and_wrapped_names(tmp_path):
+    text = ('姓名\t行业\t联系电话\n张落兰\t合成测试\t02112345678\n'
+            '住址\t林中巷15号\t联系电话\t01088888888\n'
+            '姓名：黄\t霞。电话：1380013\n8855。手机：+86 1370013\n5363。')
+    _, review, safe = upload(tmp_path, text)
+    assert {item['original'] for item in review['replacements']} == {
+        '张落兰', '02112345678', '林中巷15号', '01088888888', '黄\t霞', '1380013\n8855', '+86 1370013\n5363'}
+    assert safe.startswith('姓名\t行业\t联系电话\n') and '\t合成测试\t' in safe
+
+
+@pytest.mark.parametrize('mode', ['standard', 'deep'])
+def test_evidence_and_bank_headers_are_not_values(tmp_path, mode):
+    text = ('交易日期\t对方户名\t对方账号\t余额\n'
+            '2026-04-08\t陶月竹\t700103510023\t700103510023\n'
+            '序号\t证人姓名\t证件号码\t证明目的\n'
+            '07\t韦立冬\t990105 19950824 520X\t按时交付')
+    _, review, safe = upload(tmp_path, text, privacy_mode=mode)
+    assert {r['original'] for r in review['replacements']} == {
+        '陶月竹', '700103510023', '韦立冬', '990105 19950824 520X'}
+    assert safe.count('700103510023') == 1 and '】\t700103510023\n' in safe
+    assert '2026-04-08' in safe and '按时交付' in safe
+
+
+def test_parties_with_role_labels_and_empty_roles(tmp_path):
+    text = ('授权代表：范孟竹。签收人：李欣园。提供人：孙立夏。证人：杨新秋、陆广南。\n'
+            '付款人：于鸣。持有人：冉晨阳。证件号：990108-19960404-953X。\n'
+            '签收人：待确认。证人：不详。证明目的：如期履行。')
+    _, review, safe = upload(tmp_path, text)
+    assert {r['original'] for r in review['replacements']} == {
+        '范孟竹', '李欣园', '孙立夏', '杨新秋', '陆广南', '于鸣', '冉晨阳', '990108-19960404-953X'}
+    assert safe.endswith('签收人：待确认。证人：不详。证明目的：如期履行。')
+
+
+def test_reference_numbers_are_not_phone_numbers_without_contact_evidence(tmp_path):
+    text = ('合同编号：13800009012。电话：13800009012。运单号：13900008012。'
+            '交易流水号：13800007012。订单号：13800006012。账号：13800005012。')
+    _, _, safe = upload(tmp_path, text, custom_terms=['13800006012'])
+    for value in ('13800009012', '13800005012', '13800006012'):
+        assert value not in safe
+    assert '运单号：13900008012。交易流水号：13800007012。' in safe
+
+
+def test_prior_phone_is_not_revealed_by_a_reference_label(tmp_path):
+    upload(tmp_path, '联系电话：13800004115。', context_id='fictional-phone')
+    _, _, safe = upload(tmp_path, '合同编号：13800004115。', context_id='fictional-phone')
+    assert '13800004115' not in safe
+
+
+def test_same_mobile_with_different_format_remains_private(tmp_path):
+    text = '交易流水号：１３８０００００５５６。联系手机：+86 138 0000 0556。'
+    _, _, safe = upload(tmp_path, text, context_id='one')
+    assert '１３８０００００５５６' not in safe and '138 0000 0556' not in safe
+    _, _, later = upload(tmp_path, '订单号：13800000556。', context_id='one')
+    assert '13800000556' not in later
+
+
+def test_balance_and_amount_columns_with_units(tmp_path):
+    text = ('对方户名\t对方账号\t交易金额（元）\n冷晓川\t713002155003\t13800003129\n'
+            '银行账号：713002155003，账户余额：713002155003。')
+    _, _, safe = upload(tmp_path, text)
+    assert '冷晓川' not in safe and '13800003129' in safe
+    assert safe.count('713002155003') == 1 and safe.endswith('账户余额：713002155003。')
+
+
+def test_evidence_status_is_not_a_person_and_deep_honors_preserve_bonus(tmp_path):
+    text = ('证人：拒绝出庭。提供人：尚未确定。签约人：邵晨露。\n'
+            '企业获得3200元奖金并荣获市级服务金奖。')
+    _, _, safe = upload(tmp_path, text, privacy_mode='deep')
+    assert safe.startswith('证人：拒绝出庭。提供人：尚未确定。')
+    assert '邵晨露' not in safe and '市级服务金奖' not in safe
+    assert '获得3200元奖金' in safe

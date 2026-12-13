@@ -77,6 +77,36 @@ test('contract reads are scoped before provider entry and before any private ans
   assert.match(chunks.find(c=>c.type==='text-delta').text,/重新读取/);
  }
 });
+test('saved results must still belong to the session before dispatch and before release',async t=>{
+ const f=await setup(t),current={project:'case-a',revision:3},other={project:'case-b',revision:4};
+ async function deliver(before,after,kind='stop'){
+  let calls=0;
+  async function* next(){
+   calls++;
+   if(kind==='tool-calls'){
+    yield {type:'block-end',index:0,block:{type:'tool-call',id:'next',name:'mcp__qx_legal__get_case',arguments:'{"case_id":"case-a"}'}};
+    yield {type:'finish',reason:{kind}};return;
+   }
+   yield* response('本案私有推断',kind);
+  }
+  const chunks=await Array.fromAsync(guardStream({sessionId:'current',messages:f.messages},next,f.root,async()=>calls?after:before));
+  return {calls,chunks};
+ }
+ const resumed=await deliver(current,current);
+ assert.match(JSON.stringify(resumed.chunks),/result\.docx/);
+ for(const [before,after,kind,count] of [[other,other,'stop',0],[null,null,'stop',0],
+   [current,other,'stop',1],[current,{...current,revision:5},'stop',1],[current,other,'tool-calls',1]]){
+  const {calls,chunks}=await deliver(before,after,kind);
+  assert.doesNotMatch(JSON.stringify(chunks),/本案私有推断|2008|result\.docx|case-a|tool-call|replayState/);
+  assert.equal(calls,count);
+  assert.match(chunks.find(c=>c.type==='text-delta').text,/重新读取/);
+  assert.equal(chunks.at(-1).reason.kind,'stop');
+  assert.equal(chunks.filter(c=>c.type==='usage').length,kind==='stop'?count:0);
+ }
+ const interrupted=await deliver(current,other,'aborted');
+ assert.deepEqual(interrupted.chunks.map(c=>c.type),['usage','finish']);
+ assert.equal(interrupted.chunks.at(-1).reason.kind,'aborted');
+});
 test('bad final text never reaches visible stream, durable blocks or replay metadata',async t=>{
  const f=await setup(t);const r=await run(f);
  assert.doesNotMatch(JSON.stringify(r.chunks),/2028/);assert.match(r.text,/2008/);assert.match(r.text,/result.docx/);

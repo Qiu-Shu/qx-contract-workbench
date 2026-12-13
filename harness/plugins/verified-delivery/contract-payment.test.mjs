@@ -23,6 +23,41 @@ test('same-turn pagination preserves original handles and Unicode ranges for bot
   assert.equal(found[0].left.percent,'25');
 });
 
+test('a balance deadline preserves only the exact pair confirmed by the same read',()=>{
+  function order(gap) {
+    const first='预付款按合同总价的60%支付。',last='附件一：同一笔预付款按合同总价的50%支付。';
+    const prefix='购销订单（合成）\n买方甲公司，卖方乙公司。合同总价101元。\n';
+    const order=read(0,{prefix,quoted:first,percent:'60',suffix:'\n'+gap+'\n'+last});
+    const [left]=order.payment_review.terms;
+    const start=Array.from(prefix+first+'\n'+gap+'\n').length;
+    order.payment_review.terms.push({...left,percent:'50',explicit_same:true,
+      source:{...left.source,start,end:start+Array.from(last).length,quote:last}});
+    order.payment_review.conflicts=[{left:0,right:1,status:'different_rates_for_same_payment'}];
+    return order;
+  }
+  for(const gap of ['验收后支付余款。','验收后支付尾款。']) {
+    const row=order(gap);
+    assert.deepEqual(paymentConflicts([row],'c').map(c=>[c.left.percent,c.right.percent]),[['60','50']]);
+    const repeat=structuredClone(row);
+    repeat.payment_review.terms.pop();
+    repeat.payment_review.conflicts=[];
+    assert.equal(paymentConflicts([row,repeat],'c').length,1);
+  }
+  for (const change of [
+    r=>r.payment_review.conflicts=[],
+    r=>r.payment_review.conflicts[0].left=1,
+    r=>r.payment_review.conflicts[0].status='payment_conditions_or_basis_require_review',
+    r=>r.payment_review.terms[1].comparison='qualified',
+    r=>r.payment_review.terms[1].source.start++,
+    r=>r.payment_review.terms[1].basis='设备总价'
+  ]) {
+    const row=order('验收后支付余款。');change(row);
+    assert.deepEqual(paymentConflicts([row],'c'),[]);
+  }
+  assert.deepEqual(paymentConflicts([order('验收后支付余款。以下另为采购订单乙。')],'c'),[]);
+  assert.deepEqual(paymentConflicts([order('验收后支付定金。')],'c'),[]);
+});
+
 test('contract read statistics distinguish source pages, total and returned chunks, including an empty next read',()=>{
   const first={...read(0),status:'ready',total_chunks:1,page_count:null,readArgs:{limit:6}};
   const empty={...first,chunks:[],readArgs:{start:3,limit:6}};

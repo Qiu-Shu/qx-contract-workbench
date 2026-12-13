@@ -53,6 +53,22 @@ function overlay(source,target,manifest,relative='',omitAtRoot=''){
     else if(entry.isFile()){fs.copyFileSync(from,to);manifest.push({source:path.relative(root,from).split(path.sep).join('/'),target:name,sha256:crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex')});}
   }
 }
+const ownedSeedDirs=['design-taste-frontend','humanizer','impeccable'].map(name=>'workspace-seed/.dsh/skills/'+name);
+function copyWorkspaceSeed(sourceRoot,payload,manifest){
+  // The Windows candidate inherits a previous release. Replace these checkout-owned skill trees in staging.
+  for(const dir of ownedSeedDirs)fs.accessSync(path.join(sourceRoot,dir,'SKILL.md'));
+  fs.mkdirSync(payload,{recursive:true});
+  const staging=fs.realpathSync(payload);
+  if(!path.relative(staging,fs.realpathSync(sourceRoot)))throw Error('Cannot stage a seed over the checkout');
+  for(const rel of ['workspace-seed','workspace-seed/.dsh','workspace-seed/.dsh/skills',...ownedSeedDirs]){
+    const dir=path.join(staging,rel);
+    if(fs.existsSync(dir)&&path.relative(dir,fs.realpathSync(dir)))throw Error('Cannot replace a redirected staging directory: '+rel);
+  }
+  for(const dir of ownedSeedDirs)fs.rmSync(path.join(staging,dir),{recursive:true,force:true});
+  const target=path.join(staging,'workspace-seed');
+  fs.mkdirSync(target,{recursive:true});
+  overlay(path.join(sourceRoot,'workspace-seed'),target,manifest,'resources/workbench/workspace-seed');
+}
 function copySource(from,to,target,manifest){
   fs.copyFileSync(from,to);
   manifest.push({source:path.relative(root,from).split(path.sep).join('/'),target,sha256:crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex')});
@@ -219,7 +235,8 @@ async function stageApplication(stage){
     asar.extractAll(path.join(base,'resources/app.asar'),app);
     await require('./stage-updater.cjs').stageUpdater(app,cache,download);
     const manifest=[];
-    for(const folder of ['bridge','plugins','legacy','workspace-seed'])overlay(path.join(root,folder),path.join(payload,folder),manifest,'resources/workbench/'+folder);
+    for(const folder of ['bridge','plugins','legacy'])overlay(path.join(root,folder),path.join(payload,folder),manifest,'resources/workbench/'+folder);
+    copyWorkspaceSeed(root,payload,manifest);
     copyMediaRegistry(path.join(root,'sources/media-source-registry.json'),payload,manifest);
     overlay(path.join(__dirname,'payload-config'),path.join(payload,'config'),manifest,'resources/workbench/config');
     copyContractTemplates(root,payload,manifest);
@@ -270,4 +287,4 @@ async function stageApplication(stage){
 
 }
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1});
-module.exports={overlay,digest,download,stageApplication,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyContractTemplates,copyDesktopIntegration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};
+module.exports={overlay,ownedSeedDirs,copyWorkspaceSeed,digest,download,stageApplication,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyContractTemplates,copyDesktopIntegration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};

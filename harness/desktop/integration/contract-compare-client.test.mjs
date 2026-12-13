@@ -118,6 +118,7 @@ test('saved citations offer the archive by identity and reserve revision views f
   const actions=()=>nodes(render()).filter(n=>n.type==='button'&&n.props['aria-label']);
   const items=nodes(render()).filter(n=>n.type==='li');
   const words=item=>nodes(item).flatMap(n=>n.children.filter(x=>typeof x==='string')).join('');
+  assert.match(words(render({warnings:['预付款分别为60%和50%，适用比例待核。']})),/60%和50%，适用比例待核/);
   assert.match(words(items[0]),/结论待核.*签单后30日付清验收款。/);
   assert.match(words(items[0]),/引文未包含.*30日/);
   assert.match(words(items.at(-1)),/售后服务须按约提供。/);

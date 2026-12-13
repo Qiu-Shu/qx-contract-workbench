@@ -14,8 +14,16 @@
     });return reviewLoading;
   }
   const current=()=>document.documentElement.dataset.qxSessionId||'new-session';
-  const stateFor=key=>{if(!states.has(key))states.set(key,{enabled:false,mode:'standard',terms:'',busy:0,message:'',error:false,context:crypto.randomUUID()});return states.get(key);};
-  const keyFor=element=>element.closest('.qx-kb')?libraryKey:current();
+  function freshState(previous,scope){
+    return {enabled:previous?.enabled??false,mode:previous?.mode??'standard',terms:'',busy:0,message:'',error:false,context:crypto.randomUUID(),scope};
+  }
+  function stateFor(element){
+    const library=element.closest('.qx-kb'),key=library?libraryKey:current();
+    const scope=library?JSON.stringify([current(),pickerFor(library)?.dataset.qxLibraryScope]):undefined;
+    const saved=states.get(key);
+    if(!saved||saved.scope!==scope)states.set(key,freshState(saved,scope));
+    return states.get(key);
+  }
   function intakeScope(target,type){
     if(target.closest('.qx-review'))return null;
     const library=target.closest('.qx-kb'),dialog=target.closest('dialog,[role=dialog]');
@@ -39,13 +47,21 @@
   function repaint(){
     for(const node of controls){
       if(!node.isConnected){controls.delete(node);continue;}
-      const state=stateFor(keyFor(node));
+      const state=stateFor(node);
       const check=node.querySelector('input');check.checked=state.enabled;
       const disabled=Boolean(node.closest('[data-composer-card]')?.querySelector('input[type=file]')?.disabled);
       if(check.disabled!==disabled)check.disabled=disabled;
-      const mode=node.querySelector('select');mode.value=state.mode;mode.disabled=disabled;mode.closest('label').hidden=!state.enabled;
-      node.querySelector('[data-mode-hint]').textContent=state.mode==='deep'?'深度脱敏还会替换可识别的资质、荣誉与覆盖规模，相关信息不能再作为业务判断依据。金额、日期和履行期限仍保留；不保证完全匿名。':'标准脱敏替换识别到的姓名、机构、品牌、专属产品、备案编号等身份线索，保留资质、覆盖规模等业务事实。';
-      const textarea=node.querySelector('textarea');if(document.activeElement!==textarea)textarea.value=state.terms;
+      const mode=node.querySelector('select');mode.value=state.mode;if(mode.disabled!==disabled)mode.disabled=disabled;mode.closest('label').hidden=!state.enabled;
+      const hint=node.querySelector('[data-mode-hint]');
+      const description=state.mode==='deep'?'深度脱敏还会替换可识别的资质、荣誉与覆盖规模，相关信息不能再作为业务判断依据。金额、日期和履行期限仍保留；不保证完全匿名。':'标准脱敏替换识别到的姓名、机构、品牌、专属产品、备案编号等身份线索，保留资质、覆盖规模等业务事实。';
+      if(hint.textContent!==description)hint.textContent=description;
+      const textarea=node.querySelector('textarea'),library=node.closest('.qx-kb');
+      const waiting=library&&pickerFor(library)?.dataset.qxLibraryScope==='';
+      if(textarea.disabled!==Boolean(waiting)){
+        textarea.disabled=Boolean(waiting);
+        textarea.placeholder=waiting?'正在确认工作归属，稍后可补充敏感词。':'补充敏感词，每行一个（可选）';
+      }
+      if(textarea.value!==state.terms)textarea.value=state.terms;
       node.dataset.error=String(state.error);node.dataset.busy=String(state.busy>0);
       const message=state.busy?`本机脱敏与复核中（${state.busy} 批）… 请在右侧逐份确认后使用。`:state.message;
       const status=node.querySelector('[role=status]');if(status.textContent!==message)status.textContent=message;
@@ -62,14 +78,14 @@
     for(const [value,text] of [['standard','标准脱敏'],['deep','深度脱敏']]){const option=document.createElement('option');option.value=value;option.textContent=text;mode.append(option);}
     modeLabel.append(document.createTextNode('方式'),mode);node.append(modeLabel);
     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='说明与敏感词';
-    const hint=document.createElement('p');hint.textContent='仅作用于之后添加的文件。本机脱敏后，在右侧逐份预览、修改和确认，再加入附件。原件留在本机，图片与版式不随附。自动识别可能遗漏，可在下方补充姓名、公司或其他敏感词。';
+    const hint=document.createElement('p');hint.textContent='仅作用于之后添加的文件。本机脱敏后，请逐份预览、修改和确认。原件留在本机，图片与版式不随附。自动识别可能遗漏，可在下方补充姓名、公司或其他敏感词。';
     const textarea=document.createElement('textarea');textarea.rows=2;textarea.placeholder='补充敏感词，每行一个（可选）';textarea.setAttribute('aria-label','补充需要脱敏的敏感词，每行一个');
     const modeHint=document.createElement('p');modeHint.dataset.modeHint='';
     details.append(summary,modeHint,hint,textarea);node.append(details);
     const status=document.createElement('p');status.className='qx-privacy-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');node.append(status);
-    check.addEventListener('change',()=>{const s=stateFor(keyFor(node));s.enabled=check.checked;s.message=s.enabled?'之后添加的文件将先在本机脱敏；已添加的附件不会改变。':'之后添加的文件按原件上传。';s.error=false;repaint();});
-    mode.addEventListener('change',()=>{const s=stateFor(keyFor(node));s.mode=mode.value;s.message=s.mode==='deep'?'之后添加的文件使用深度脱敏，资质与覆盖规模也会替换；已添加的附件不会改变。':'之后添加的文件使用标准脱敏，保留业务事实；已添加的附件不会改变。';s.error=false;repaint();});
-    textarea.addEventListener('input',()=>{stateFor(keyFor(node)).terms=textarea.value;});
+    check.addEventListener('change',()=>{const s=stateFor(node);s.enabled=check.checked;s.message=s.enabled?'之后添加的文件将先在本机脱敏；已添加的附件不会改变。':'之后添加的文件按原件上传。';s.error=false;repaint();});
+    mode.addEventListener('change',()=>{const s=stateFor(node);s.mode=mode.value;s.message=s.mode==='deep'?'之后添加的文件使用深度脱敏，资质与覆盖规模也会替换；已添加的附件不会改变。':'之后添加的文件使用标准脱敏，保留业务事实；已添加的附件不会改变。';s.error=false;repaint();});
+    textarea.addEventListener('input',()=>{stateFor(node).terms=textarea.value;});
     host.prepend(node);controls.add(node);
   }
   function mount(){
@@ -82,7 +98,14 @@
     if(!scheduled){scheduled=true;requestAnimationFrame(mount);}
   });
   observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['data-qx-session-id','data-qx-library-scope','open','disabled']});mount();
-  const cancelForBinding=()=>{for(const controller of batches.keys())controller.abort();};
+  const cancelForBinding=event=>{
+    for(const controller of batches.keys())controller.abort();
+    // A rebind keeps the chat ID, but its private terms and mapping must not follow.
+    const session=event?.detail?.session;
+    if(session&&states.has(session))states.set(session,freshState(states.get(session)));
+    if(session===current()&&states.has(libraryKey))states.set(libraryKey,freshState(states.get(libraryKey)));
+    if(!disposed)repaint();
+  };
   window.addEventListener('qx-knowledge-binding-changed',cancelForBinding);
   function filesFrom(event){
     if(event.type==='change')return event.target instanceof HTMLInputElement&&event.target.type==='file'?Array.from(event.target.files||[]):[];
@@ -116,7 +139,7 @@
     // Backup restore and other file controls are separate workflows.
     if(event.type==='change'&&target!==picker)return;
     if(event.type==='paste'&&target.closest('.qx-privacy'))return;
-    const key=keyFor(scope),state=stateFor(key);
+    const state=stateFor(scope);
     if(!state.enabled)return;
     if(state.enabled&&event.type==='drop'&&event.dataTransfer?.types.includes('application/x-dsh-file')){
       consumeIntake(event);state.error=true;state.message='此拖拽引用已有附件。要先脱敏，请从本机重新选择或拖入原文件。';repaint();return;
@@ -126,7 +149,7 @@
     if(event.type==='change')target.value='';
     if(!picker||picker.disabled){state.error=true;state.message='当前上传入口不可用，原件未发送。请稍后重新添加。';repaint();return;}
     const controller=new AbortController(),session=current(),libraryScope=picker.dataset.qxLibraryScope;
-    const library=key===libraryKey;
+    const library=scope.matches('.qx-kb');
     if(library&&libraryScope===''){state.error=true;state.message='资料库正在读取工作归属，原件未发送。请稍后重新添加。';repaint();return;}
     const replayTarget=library?picker:event.type==='drop'&&!scope.contains(target)?scope:target;
     const isCurrent=()=>!disposed&&!controller.signal.aborted&&current()===session&&scope.isConnected&&scope.contains(picker)&&
@@ -141,7 +164,7 @@
         const ui=await reviewer();
         for(let i=0;i<converted.length;i++){
           const result=converted[i];result.file=await ui.open(result.preview,{signal:controller.signal,
-            isCurrent,reviewHost:scope.closest('dialog:modal'),label:result.label,
+            isCurrent,library,reviewHost:scope.closest('dialog:modal'),label:result.label,
             position:`第 ${i+1} / ${files.length} 个文件 · 原文件 ${files[i].size.toLocaleString('zh-CN')} 字节`});
         }
         if(!isCurrent())throw Error('页面或会话已切换，附件未发送。');
@@ -161,7 +184,7 @@
   }
   function holdSend(event){
     const target=event.target instanceof Element?event.target:null;if(!target?.closest('[data-composer-card]'))return;
-    const state=stateFor(keyFor(target));if(!state.busy)return;
+    const state=stateFor(target);if(!state.busy)return;
     const button=target.closest('button');
     if((event.type==='keydown'&&event.key==='Enter'&&!event.shiftKey&&!target.closest('.qx-privacy'))||(event.type==='click'&&button&&/发送|Send|Queue|Steer/i.test(button.getAttribute('aria-label')||''))){event.preventDefault();event.stopImmediatePropagation();}
   }

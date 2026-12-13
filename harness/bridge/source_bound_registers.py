@@ -1,12 +1,11 @@
 """Deterministic, case-scoped quotation registers, not legal fact classifiers."""
 import copy
 import re
-from hashlib import sha256
 from io import BytesIO
 from contextlib import contextmanager
 from datetime import date
 
-from docx_delivery import _filename, _publish
+from docx_delivery import _filename, _publish, _remove_published
 from source_bound_litigation import _contextual_quote
 
 
@@ -91,9 +90,7 @@ def _publication_guard(cases):
         yield published
     except Exception:
         if published:
-            path = cases.safe(published['path'])
-            if path.is_file() and sha256(path.read_bytes()).hexdigest() == published['sha256']:
-                path.unlink()
+            _remove_published(cases, published)
         raise
 
 
@@ -379,7 +376,7 @@ def save_source_bound_register(cases, case_id, domain, entries, request_id='', s
             current, warnings = cases._citations(db, case_id, [ref for _, ref in prepared])
             if warnings or any(ref.get('status') != 'matched' for ref in current):
                 raise ValueError('导出前来源变化，未保存文稿。')
-            published.update(_publish(cases.store, filename, data))
+            published.update(_publish(cases.store, filename, data, case_id))
             current, warnings = cases._citations(db, case_id, [ref for _, ref in prepared])
             if warnings or any(ref.get('status') != 'matched' for ref in current):
                 raise ValueError('导出期间来源变化，本次文稿已撤回。')

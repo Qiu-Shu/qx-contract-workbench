@@ -57,6 +57,12 @@ body[data-ds-dark-theme] {
   color-scheme: var(--qx-ui-color-scheme);
 }
 
+/* Keep focus and scrollIntoView inside the chat scroller. The column-width handles
+   can extend past a narrow pane and make an overflow:hidden shell scroll sideways. */
+[data-slot="main.conversation"] > [data-phase="active"]:has(> [data-conversation-content]) {
+  overflow: clip;
+}
+
 /* The former per-panel primary declarations now share the native Button variant. */
 :is(.qx-kb .qx-kb-primary, .qx-memory button.primary, .qx-layered .primary,
   .qx-wx .qx-wx-primary, .qx-business-dock .qx-business-primary,

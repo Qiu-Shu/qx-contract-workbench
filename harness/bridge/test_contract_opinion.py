@@ -1,6 +1,8 @@
 """Synthetic contract opinion output: safety, completeness and original protection."""
 from html.parser import HTMLParser
+from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 from docx import Document
@@ -8,6 +10,8 @@ from lxml import etree as ET
 import pytest
 
 import contract_opinion as api
+from business_store import CaseStore
+from reader import parse
 
 
 class Markup(HTMLParser):
@@ -98,3 +102,118 @@ def test_mismatched_table_cells_and_invalid_xml_text_are_not_silently_dropped(tm
     with pytest.raises(ValueError):
         api.write_contract_opinion(tmp_path, 'bad', '标题', '', [{'paragraphs': ['控制字符\x00不得丢失']}])
     assert not list(tmp_path.rglob('*.docx'))
+
+
+def opinion_text(result):
+    word = Document(result['word_path'])
+    html = Markup(Path(result['html_path']).read_text(encoding='utf-8'))
+    return '\n'.join(p.text for p in word.paragraphs), ''.join(html.text)
+
+
+def test_independent_rewrite_is_visibly_unchecked_in_both_formats(tmp_path):
+    result = api.write_contract_opinion(tmp_path, '意见', '付款意见', sections=[{'paragraphs': ['预付款改为50%。']}])
+    assert result['status'] == 'draft' and 'note_versions' not in result
+    for body in opinion_text(result):
+        assert '未核草稿' in body and '预付款改为50%。' in body
+
+
+def test_saved_opinion_requires_the_archived_text_behind_each_matched_quote(tmp_path):
+    cases = CaseStore(tmp_path)
+    case = cases.create('合成原件变动')['id']
+    source = tmp_path / '订单.txt'
+    text = '预付款按合同总价60%支付。'
+    source.write_text(text, encoding='utf8')
+    cases.store.register(source.name)
+    parse(cases.store, source.name)
+    cases.link_materials(case, [source.name])
+    note = cases.add_note(case, 'contract_review', text, citations=[
+        dict(path=source.name, exact_quote=text, start=0, end=len(text))])
+    assert note['citations'][0]['status'] == 'matched'
+    request = dict(note_id=note['id'], content_sha256=note['content_sha256'], meta={'qxProject':case})
+    result = api.write_contract_opinion(tmp_path, '归档意见', **request)
+    assert all(body.count(text) == 2 for body in opinion_text(result))
+    with cases.db() as db:
+        db.execute('UPDATE legal_material_chunks SET text=?', ('预付款按合同总价50%支付。',))
+    with pytest.raises(ValueError, match='原文位置'):
+        api.write_contract_opinion(tmp_path, '不可核实', **request)
+    assert not list(tmp_path.rglob('不可核实.*'))
+
+
+def test_card_and_both_saved_formats_use_the_same_record_and_original_after_reimport(tmp_path, monkeypatch):
+    import business_server as legal
+    import server
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    cases = CaseStore(tmp_path)
+    monkeypatch.setattr(server, 'store', cases.store)
+    monkeypatch.setattr(legal, 'cases', cases)
+    case = cases.create('合成采购订单')['id']
+    other = cases.create('另一案件')['id']
+    context = SimpleNamespace(request_context=SimpleNamespace(meta={'qxProject': case}))
+    source = tmp_path / '采购订单.docx'
+    quote = '预付款按合同总价的60%支付。'
+
+    def import_order(text):
+        doc = Document()
+        doc.add_paragraph(text)
+        doc.save(source)
+        cases.store.register(source.name)
+        parse(cases.store, source.name)
+        cases.link_materials(case, [source.name])
+
+    import_order(quote)
+    read = cases.read_material(case, source.name, issue_receipts=True)
+    ref = dict(path=source.name, quote=quote, read_id=read['chunks'][0]['read_id'])
+    content = '已保存意见：' + quote + '\n' + '合成材料。' * 850 + '\n结尾仍为60%。'
+    args = dict(case_id=case, kind='contract_review', content=content, citations=[ref], request_id='同次请求')
+    cases.add_note(**args)  # Simulate a committed save with the reply lost before the caller saw it.
+    reopened = CaseStore(tmp_path)
+    note = reopened.add_note(**args)
+    assert reopened.get(case)['total_notes'] == 1
+    assert note['content_sha256'] == sha256(content.encode()).hexdigest()
+    assert reopened.read_note(case, note['id'])['content_sha256'] == note['content_sha256']
+    with pytest.raises(ValueError, match='同一请求'):
+        reopened.add_note(**dict(args, content='预付款50%。'))
+
+    request = dict(filename='付款意见', note_id=note['id'], content_sha256=note['content_sha256'])
+    for override in [dict(title='50%'), dict(subtitle='50%'), dict(sections=[{'paragraphs':['预付款50%。']}]),
+                     dict(content_sha256='0'*64), dict(note_id=''), dict(content_sha256='')]:
+        with pytest.raises(ToolError):
+            server.write_contract_opinion(**{**request, **override}, ctx=context)
+    for owner in (None, other):
+        with pytest.raises(ToolError):
+            server.write_contract_opinion(**request, ctx=SimpleNamespace(request_context=SimpleNamespace(meta={'qxProject':owner})))
+    assert not (tmp_path/'drafts').exists()
+    draft = server.write_contract_opinion('备选', '另拟', [{'paragraphs': ['预付款50%。']}], ctx=context)
+    assert draft['status'] == 'draft' and draft['case_id'] == case
+    assert all(draft[key]['relative_path'].startswith(f'drafts/{case}/') for key in ('word','html'))
+
+    import_order('新版改为50%。')
+    with monkeypatch.context() as failure:
+        def full_disk(*args):
+            raise OSError('full disk')
+        failure.setattr(api, '_publish_html', full_disk)
+        with pytest.raises(ToolError, match='磁盘'):
+            server.write_contract_opinion(**request, ctx=context)
+        assert not list(tmp_path.rglob('付款意见.*'))
+    result = server.write_contract_opinion(**request, ctx=context)
+    expected = {k:note[k] for k in ('id','kind','content_sha256','citations','warnings','source')}
+    card = legal.export_case(case, note_ids=[note['id']], expected_note=expected)
+    assert result['status'] == 'saved_review' and result['case_id'] == card['case_id'] == case
+    assert result['note_versions'] == card['note_versions'] == [{'id':note['id'],'sha256':note['content_sha256']}]
+    assert result['citations'] == card['citations'] == note['citations']
+    assert result['citations'][0]['sha256'] == read['sha256']
+    for file in (result['word'], result['html'], card):
+        assert file['relative_path'].startswith(f'drafts/{case}/')
+        assert sha256(Path(file['path']).read_bytes()).hexdigest() == file['sha256']
+    for body in (*opinion_text(result), '\n'.join(p.text for p in Document(card['path']).paragraphs)):
+        assert '已保存意见：' + quote in body and '结尾仍为60%。' in body and '50%' not in body
+        assert source.name in body and 'Word 正文第 1 段' in body and '原始稿' in body and '版本 1' in body
+        assert 'SHA-256' not in body and read['sha256'] not in body and read['chunks'][0]['location'] not in body
+    assert reopened.get(case)['total_notes'] == 1
+
+    edited = reopened.add_note(case, 'contract_review', '预付款50%。', supersedes=note['id'],
+                               citations=[dict(ref, claim='预付款50%。')])
+    assert edited['verification'] == 'unverified' and edited['id'] != note['id']
+    with pytest.raises(ToolError):
+        server.write_contract_opinion(**request, ctx=context)

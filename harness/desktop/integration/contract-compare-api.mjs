@@ -4,6 +4,7 @@ import {readFile,realpath} from 'node:fs/promises';
 import {compareContracts,resolveContractReference,prepareContractAnalysis,confinedPath,comparisonError,indexedContractPaths,contractMaterialPolicy} from './contract-compare.mjs';
 import {locateDossierSource,locateMessageSource,locateNoteSource,savedReviewFromSession} from './contract-source.mjs';
 import {unpackKnowledgeResult} from './knowledge-memory.mjs';
+import {draftLocation} from '../../plugins/present/paths.mjs';
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 export function installContractComparison(ctx, {materialWorkspace} = {}){
   async function scope(sessionId){
@@ -86,11 +87,14 @@ export function installContractComparison(ctx, {materialWorkspace} = {}){
         },{signal:AbortSignal.timeout(120000),qxEvidenceSession:args.sessionId}));
       }catch{throw comparisonError('Word 导出未完成。请核对这份意见是否仍为当前记录，并检查磁盘后重试。',409);}
       if(!receipt)throw comparisonError('Word 导出未完成，请核对当前记录及磁盘后重试。',409);
+      const workspace=materialWorkspace||current.root;
+      const draft=typeof receipt.relative_path==='string'&&draftLocation(workspace,receipt.relative_path);
       if(receipt.case_id!==note.case_id||receipt.note_ids?.length!==1||receipt.note_ids[0]!==note.id||
         receipt.note_versions?.length!==1||receipt.note_versions[0]?.id!==note.id||
         receipt.note_versions[0].sha256!==expectedDigest||
-        !/^drafts\/[^/\\]+\.docx$/i.test(receipt.relative_path))throw comparisonError('导出记录与卡片版本不符，请重新读取意见。',409);
-      const file=await confinedPath(materialWorkspace||current.root,receipt.relative_path);
+        !draft||draft.key!==receipt.relative_path||draft.caseId&&draft.caseId!==note.case_id||
+        !/^drafts\/(?:[^/]+\/)?[^/\\]+\.docx$/i.test(draft.key))throw comparisonError('导出记录与卡片版本不符，请重新读取意见。',409);
+      const file=await confinedPath(workspace,draft.key);
       const bytes=await readFile(file.path);
       if(createHash('sha256').update(bytes).digest('hex')!==receipt.sha256)throw comparisonError('Word 已有变化，请重新导出。',409);
       result=new Response(bytes,{headers:{'content-type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

@@ -348,3 +348,59 @@ test('the shipped Chinese installation guide upgrades while other non-manifest p
  assert.ok(f.run().changedFiles.includes(guide));assert.equal(fs.readFileSync(path.join(f.data,'workspace',guide),'utf8'),'新版');
  assert.equal(f.run().status,'already-applied');
 });
+
+test('the bundled skill source index migrates only for an exact default and path',t=>{
+ const relative='.dsh/skills/sources.json';
+ for(const custom of [false,true]){
+  const f=fixture(t),before=custom?'my sources':'old sources',after='new sources';
+  const target=path.join(f.data,'workspace',relative),seed=path.join(f.payload,'workspace-seed',relative);
+  fs.writeFileSync(target,before);fs.writeFileSync(seed,after);
+  const row={path:relative,previousSha256:[sha('old sources')],sha256:sha(after)};
+  f.spec.files.push(row);
+  for(const invalid of ['.dsh/skills/source.json','.dsh/skills/../sources.json']){
+   row.path=invalid;fs.writeFileSync(f.manifest,JSON.stringify(f.spec));assert.throws(f.run,/Invalid Skill quality upgrade entry/);
+  }
+  row.path=relative;fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+  const result=f.run();assert.equal(result.status,'applied');
+  assert.ok((custom?result.preservedCustom:result.changedFiles).includes(relative));
+  assert.equal(fs.readFileSync(target,'utf8'),custom?before:after);
+  assert.equal(f.run().status,'already-applied');
+ }
+});
+
+test('both configs ship the same skill update and identify the exact bundled sources',()=>{
+ const root=path.resolve(__dirname,'..'),seed=path.join(root,'workspace-seed'),index='.dsh/skills/sources.json';
+ const source=fs.readFileSync(path.join(root,'config/skills/sources.json'));
+ assert.deepEqual(fs.readFileSync(path.join(seed,index)),source);
+ const specs=['config','packaging/payload-config'].map(dir=>JSON.parse(fs.readFileSync(path.join(root,dir,'skill-quality-upgrades.json'),'utf8')));
+ const delta=specs[0].fileRevisionChanges['14'];assert.ok(delta.includes(index));assert.deepEqual(specs[1].fileRevisionChanges['14'],delta);
+ for(const relative of delta){
+  const rows=specs.map(spec=>spec.files.find(row=>row.path===relative));assert.deepEqual(rows[0],rows[1]);
+  assert.equal(rows[0].sha256,sha(fs.readFileSync(path.join(seed,relative))));
+ }
+ for(const [name,{files}] of Object.entries(JSON.parse(source))){
+  for(const [relative,hash] of Object.entries(files))for(const base of ['config/skills','workspace-seed/.dsh/skills'])
+   assert.equal(sha(fs.readFileSync(path.join(root,base,name,relative))),hash,name+'/'+relative);
+ }
+});
+
+test('skipping a candidate revision applies both deltas without touching a restored older default',t=>{
+ const f=fixture(t);
+ f.spec.fileRevision=13;
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ assert.equal(f.run().status,'applied');
+ fs.writeFileSync(f.file,'old');
+ f.spec.fileRevision=15;
+ f.spec.fileRevisionChanges={};
+ for(const revision of [14,15]){
+  const relative='.dsh/skills/example/rev'+revision+'.md';
+  f.spec.fileRevisionChanges[revision]=[relative];
+  f.spec.files.push({path:relative,previousSha256:[sha('published')],sha256:sha('current')});
+  fs.writeFileSync(path.join(f.data,'workspace',relative),'published');
+  fs.writeFileSync(path.join(f.payload,'workspace-seed',relative),'current');
+ }
+ fs.writeFileSync(f.manifest,JSON.stringify(f.spec));
+ assert.deepEqual(f.run().changedFiles,Object.values(f.spec.fileRevisionChanges).flat());
+ assert.equal(fs.readFileSync(f.file,'utf8'),'old');
+ assert.equal(f.run().status,'already-applied');
+});

@@ -14,17 +14,28 @@ async function readWindowsBoot(){
     $event=Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-General';Id=12} -MaxEvents 1
     $start=([xml]$event.ToXml()).Event.EventData.Data | Where-Object Name -eq 'StartTime'
     $started=[datetimeoffset]::Parse($start.InnerText).ToUnixTimeMilliseconds()
-    $boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()
+    $boot=([datetimeoffset](Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToUnixTimeMilliseconds()
+    $systemProcess=$null
+    if ($started-$boot -gt 2000 -and $started-$boot -le 10000) {
+      $systemProcess=([datetimeoffset](Get-CimInstance Win32_Process -Filter 'ProcessId=4').CreationDate).ToUnixTimeMilliseconds()
+    }
     $machine=(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' -Name MachineGuid).MachineGuid
-    [pscustomobject]@{machine=$machine;record=$event.RecordId;started=$started;systemStart=([datetimeoffset]$boot).ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress`;
+    [pscustomobject]@{machine=$machine;record=$event.RecordId;started=$started;systemStart=$boot;systemProcess=$systemProcess} | ConvertTo-Json -Compress`;
   try{
     const {stdout}=await execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:10000});
-    const {machine,record,started,systemStart}=JSON.parse(stdout);
-    // A delayed event log must not label a new process with the previous boot.
-    if(!jobIdPattern.test(machine)||!Number.isSafeInteger(record)||record<=0||!Number.isSafeInteger(started)||
-       started<=0||!Number.isSafeInteger(systemStart)||Math.abs(systemStart-started)>2000)return null;
-    return {machine:createHash('sha256').update(machine.toLowerCase()).digest('hex'),record,started};
+    return bootIdentity(JSON.parse(stdout));
   }catch{return null;}
+}
+
+function bootIdentity({machine,record,started,systemStart,systemProcess}){
+  if(!jobIdPattern.test(machine)||!Number.isSafeInteger(record)||record<=0||!Number.isSafeInteger(started)||
+     started<=0||!Number.isSafeInteger(systemStart)||systemStart<=0)return null;
+  // CIM and the kernel event can disagree by seconds. Accept a larger skew only inside the
+  // current boot's first ten seconds, between OS start and System process creation.
+  const bracketed=Number.isSafeInteger(systemProcess)&&systemStart<=started&&started<=systemProcess&&
+    systemProcess-systemStart<=10000;
+  if(Math.abs(systemStart-started)>2000&&!bracketed)return null;
+  return {machine:createHash('sha256').update(machine.toLowerCase()).digest('hex'),record,started};
 }
 
 function earlierWindowsBoot(prior,current){
@@ -252,4 +263,4 @@ async function stopInstalledHost(data,{confirmedTree=false}={}){
     (state?.phase!=='stopped'||state.shutdownConfirmed!==true||(runtime && state.launcherPid!==runtime.launcherPid)))
     throw Error('后台子进程尚未确认全部停止，未切换工作区。');
 }
-module.exports={readWindowsBoot,earlierWindowsBoot,previousBootJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,inspectLauncher,readControl,restartRuntime,stopRuntime,stopInstalledHost};
+module.exports={bootIdentity,readWindowsBoot,earlierWindowsBoot,previousBootJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,inspectLauncher,readControl,restartRuntime,stopRuntime,stopInstalledHost};

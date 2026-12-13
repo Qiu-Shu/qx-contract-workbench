@@ -41,7 +41,7 @@
     },
     {
       "name": "parse_material",
-      "description": "解析已导入材料并建立全文索引。PDF逐页处理，按返回next_page继续；图片用本机OCR。DOCX修订视图original或accepted_view。",
+      "description": "解析已导入材料。PDF、图片及多帧扫描件按next_page逐批读取；failed_pages可用start_page及page_count=1单独重试，其余已提取内容先用。本机OCR保留文字框和置信信息，DOCX表格保留行列与合并范围。修订视图original或accepted_view。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -272,7 +272,7 @@
     },
     {
       "name": "write_contract_opinion",
-      "description": "生成同内容的合同审查意见书HTML与Word，不覆盖原件。filename可为简单文件基名/.html/.docx。sections每项heading、paragraphs文字列表，可选table{headers,rows}、subsections、references[{label,url}]。推荐结论、事实、四列风险表、条款建议与补件等章节，不强制章节数量；普通文字会转义。先保存本案审查记录，再展示返回文件。",
+      "description": "从本案已保存合同意见生成同内容的 HTML 与 Word。只传 filename、笔记 id 对应的 note_id 和保存或回读返回的 content_sha256，不重写正文。改稿先另存并核对新引文。\n    独立起草不传笔记编号或摘要，传 title、可选 subtitle 和 sections，文件标为未核草稿。sections 每项 heading、paragraphs 文字列表，可选 table{headers,rows}、subsections、references[{label,url}]。filename 为简单文件基名/.html/.docx，不覆盖原件。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -281,27 +281,44 @@
             "type": "string"
           },
           "title": {
+            "default": "",
             "title": "Title",
             "type": "string"
           },
           "sections": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Sections",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sections"
           },
           "subtitle": {
             "default": "",
             "title": "Subtitle",
             "type": "string"
+          },
+          "note_id": {
+            "default": "",
+            "title": "Note Id",
+            "type": "string"
+          },
+          "content_sha256": {
+            "default": "",
+            "title": "Content Sha256",
+            "type": "string"
           }
         },
         "required": [
-          "filename",
-          "title",
-          "sections"
+          "filename"
         ],
         "title": "write_contract_opinionArguments"
       }
@@ -322,7 +339,7 @@
     },
     {
       "name": "generate_document_from_template",
-      "description": "按已选内置文种和本案事实生成独立 Word。data 用详情的 input_fields，自动起草传 defer_formalities=true，可省略 deferrable_fields 中待签章的项目。金额、当事人、请求等关键事实缺失或矛盾时先追问。repeat_table 支持 document_fields 及明细列表，每行键名取 columns。诉状用 parties/claims/facts、court/signature/date；证据目录用 evidence[{name,content,purpose,page_range,source}]、title/submitter/date。",
+      "description": "按已选内置文种和本案事实生成独立 Word。data 用详情的 input_fields，自动起草传 defer_formalities=true，可省略 deferrable_fields 中待签章的项目。金额、当事人、请求等关键事实缺失或矛盾时先追问。repeat_table 支持 document_fields 及明细列表，每行键名取 columns。诉状的 parties、claims、facts 各传非空字符串数组，诉请无需编号。证据目录的 evidence 传对象数组。详见所选模板 field_types。",
       "inputSchema": {
         "type": "object",
         "properties": {

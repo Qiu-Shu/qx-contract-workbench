@@ -458,10 +458,10 @@ function migrateInstalledCaseMemory(options){
   return migrateInstalled(options,{version:'case-memory-v1',ids:['qx-case-memory-ui','qx-case-memory'],withInstructions:true,sectionHeading:'案件记忆'});
 }
 function migrateInstalledPublicLawInstruction(options){
-  return migrateSkillFiles(options,{version:'public-law-instruction-v1',defaults:{},instruction:{
+  return migrateSkillFiles(options,{version:'public-law-instruction-v1',defaults:{},instructions:[{
     previousSha256:'2cf8281150dc7a118d020c2a2e143be68187e67004e2db47a1e3e386748bea98',
     sha256:'4a3eb247cb30d9f6685b3e364f024c241c99a4cdf43792089c66f2ec5e70520c'
-  }});
+  }]});
 }
 function migrateInstalledLegalSearch(options){
   // Optional capability: an older/partial payload must not block the workbench.
@@ -539,6 +539,10 @@ function migrateInstalledSkillFixes({data,payload}){
   return migrateSkillFiles({data,payload},{version:'skill-tool-fixes-v1',defaults});
 }
 
+function previousInstructionHashes(rule){
+  return Array.isArray(rule.previousSha256)?rule.previousSha256:[rule.previousSha256];
+}
+
 function migrateInstalledSkillQuality(options){
   const manifest=path.join(options.payload,'config/skill-quality-upgrades.json');
   if(!fs.existsSync(manifest))return {status:'deferred',changedFiles:[]};
@@ -562,32 +566,38 @@ function migrateInstalledSkillQuality(options){
     defaults[row.path]=row.previousSha256;targets[row.path]=row.sha256;
   }
   for(const row of spec.files){
-    const isInstallGuide=row.path==='.dsh/skills/judge-background-dossier/安装说明.txt';
-    if((!isInstallGuide&&!/^\.dsh\/skills\/[a-z0-9-]+\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+$/.test(row.path))||row.path.split('/').some(p=>p==='..'||p==='.')||defaults[row.path]||
+    const knownFile=row.path==='.dsh/skills/judge-background-dossier/安装说明.txt'||row.path==='.dsh/skills/sources.json';
+    if((!knownFile&&!/^\.dsh\/skills\/[a-z0-9-]+\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+$/.test(row.path))||row.path.split('/').some(p=>p==='..'||p==='.')||defaults[row.path]||
       !Array.isArray(row.previousSha256)||!row.previousSha256.length||!row.previousSha256.every(h=>/^[a-f0-9]{64}$/.test(h))||!/^[a-f0-9]{64}$/.test(row.sha256))throw new Error('Invalid Skill quality upgrade entry.');
     defaults[row.path]=row.previousSha256;targets[row.path]=row.sha256;
   }
   const revision=spec.fileRevision??1;
   if(!Number.isSafeInteger(revision)||revision<1)throw new Error('Invalid Skill quality file revision.');
   const fileVersion=revision===1?spec.version:spec.version+'-files-'+revision;
-  const instruction=spec.caseNoteInstruction;
-  if(instruction&&![instruction.previousSha256,instruction.sha256].every(h=>/^[a-f0-9]{64}$/.test(h)))throw Error('Invalid case note instruction hashes.');
-  // A completed previous revision has already handled unrelated defaults and instructions.
-  // Keep a user-restored older default outside this revision's changes untouched.
-  const changedPaths=spec.fileRevisionChanges?.[revision];
-  let fileDefaults=defaults,fileInstruction=instruction;
-  if(changedPaths!==undefined){
-    if(revision<2||!Array.isArray(changedPaths)||!changedPaths.length||new Set(changedPaths).size!==changedPaths.length||
-      !changedPaths.every(relative=>typeof relative==='string'&&Object.hasOwn(defaults,relative)))throw Error('Invalid Skill quality revision paths.');
-    const previousVersion=revision===2?spec.version:spec.version+'-files-'+(revision-1);
-    const data=path.resolve(options.data),previousMarker=path.join(data,'.local/migrations',previousVersion+'.json');
+  let rules=[spec.caseNoteInstruction,spec.contractOpinionInstruction,spec.wordDraftInstruction,spec.knowledgeSearchInstruction].filter(Boolean);
+  for(const rule of rules){
+    const previous=previousInstructionHashes(rule);
+    if(!previous.length||![...previous,rule.sha256].every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)))throw Error('Invalid Skill instruction hashes.');
+  }
+  // Follow contiguous deltas back to the last completed revision. Without that
+  // marker, direct upgrades still use the cumulative history of stock files.
+  let fileDefaults=defaults,changedPaths=[];
+  const data=path.resolve(options.data);
+  for(let n=revision;spec.fileRevisionChanges?.[n]!==undefined;n--){
+    const delta=spec.fileRevisionChanges[n];
+    if(n<2||!Array.isArray(delta)||!delta.length||new Set(delta).size!==delta.length||
+      !delta.every(relative=>typeof relative==='string'&&Object.hasOwn(defaults,relative)))throw Error('Invalid Skill quality revision paths.');
+    changedPaths=delta.concat(changedPaths);
+    const previousVersion=n===2?spec.version:spec.version+'-files-'+(n-1);
+    const previousMarker=path.join(data,'.local/migrations',previousVersion+'.json');
     assertNoLinks(data,previousMarker);
     if(fs.existsSync(previousMarker)){
       fileDefaults=Object.fromEntries(changedPaths.map(relative=>[relative,defaults[relative]]));
-      fileInstruction=undefined;
+      rules=rules.filter(rule=>rule!==spec.caseNoteInstruction);
+      break;
     }
   }
-  const files=migrateSkillFiles(options,{version:fileVersion,defaults:fileDefaults,targets,instruction:fileInstruction});
+  const files=migrateSkillFiles(options,{version:fileVersion,defaults:fileDefaults,targets,instructions:rules});
   if(files.status==='deferred')return files;
   const sectionHeading=headings[versionIndex];
   if(!knowledgeSection(options.seedInstructions||'',sectionHeading))return {...files,status:'deferred'};
@@ -600,29 +610,33 @@ function migrateInstalledSkillQuality(options){
   return {...files,instructions};
 }
 
-function migrateSkillFiles({data,payload},{version,defaults,targets={},instruction}){
+function migrateSkillFiles({data,payload},{version,defaults,targets={},instructions=[]}){
   data=path.resolve(data);
   const migrationRoot=path.join(data,'.local/migrations'),marker=path.join(migrationRoot,version+'.json');
   assertNoLinks(data,marker);
   if(fs.existsSync(marker))return {status:'already-applied',changedFiles:[]};
   const changes=[],preservedCustom=[],pending=[];
-  if(instruction){
+  if(instructions.length){
     const relative='AGENTS.md',file=path.join(data,'workspace',relative),seed=path.join(payload,'workspace-seed',relative);
     assertNoLinks(data,file);assertNoLinks(path.resolve(payload),path.resolve(seed));
     const hash=line=>createHash('sha256').update(line).digest('hex');
-    const next=fs.existsSync(seed)&&Array.from(instructionLines(fs.readFileSync(seed,'utf8'))).find(({line})=>hash(line)===instruction.sha256)?.line;
-    if(!next)pending.push(relative);
+    const seedLines=new Map(fs.existsSync(seed)?Array.from(instructionLines(fs.readFileSync(seed,'utf8')),({line})=>[hash(line),line]):[]);
+    const replacements=new Map(instructions.flatMap(rule=>previousInstructionHashes(rule).map(hash=>[hash,seedLines.get(rule.sha256)])));
+    if(instructions.some(rule=>!seedLines.has(rule.sha256)))pending.push(relative);
     else if(fs.existsSync(file)){
       const original=fs.readFileSync(file),text=original.toString('utf8');
-      let contents='',offset=0,hasCurrent=false;
+      const seen=new Set();
+      let contents='',offset=0;
       for(const {line,index} of instructionLines(text)){
-        if(line===next)hasCurrent=true;
-        if(hash(line)!==instruction.previousSha256)continue;
+        const digest=hash(line);
+        seen.add(digest);
+        const next=replacements.get(digest);
+        if(!next)continue;
         contents+=text.slice(offset,index)+next;offset=index+line.length;
       }
       contents+=text.slice(offset);
       if(contents!==text)changes.push({file,relative,original,contents});
-      else if(!hasCurrent)preservedCustom.push(relative);
+      if(instructions.some(rule=>!seen.has(rule.sha256)&&!previousInstructionHashes(rule).some(hash=>seen.has(hash))))preservedCustom.push(relative);
     }
   }
   for(const [relative,hash] of Object.entries(defaults)){

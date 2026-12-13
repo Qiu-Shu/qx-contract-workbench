@@ -51,6 +51,10 @@ test('isolated Harness bridge workflow: original Host, upload, citations, backup
     assert.equal(downloaded.headers.get('content-type'),'application/zip');
     const archive=await downloaded.arrayBuffer();assert.ok(archive.byteLength>0);
     const second=await service();
+    const stale=encodeURIComponent(JSON.stringify(['prior-session','other-project',3]));
+    const staleRestore=await second('restore',{method:'POST',headers:{'x-qx-upload-scope':stale},body:archive});
+    assert.equal(staleRestore.status,409);
+    assert.equal((await body(await second('documents'))).documents.length,0);
     const restored=await body(await second('restore',{method:'POST',body:archive}));
     assert.equal(restored.imported,1);
     assert.equal((await body(await second('restore',{method:'POST',body:archive}))).skipped,1);
@@ -91,6 +95,17 @@ test('private KB history revalidates the saved answer, original, current project
   }
   try{
     const original='合成条款：收到后登记。';
+    const scope=(await (await call('documents')).json()).uploadScope;
+    const staleBody=new ReadableStream({pull(controller){
+      revision++;
+      controller.enqueue(new TextEncoder().encode('过期上传'));
+      controller.close();
+    }});
+    const transfer=routes.get('/api/qx-knowledge/upload');
+    const changed=await transfer.fetch(new Request('http://local/api/qx-knowledge/upload',{method:'POST',duplex:'half',
+      headers:{'x-qx-knowledge':'1','x-qx-session':'demo','x-qx-upload-scope':scope,'x-qx-filename':'changed.txt'},body:staleBody}));
+    assert.equal(changed.status,409);
+    assert.equal((await (await call('documents')).json()).documents.length,0);
     const uploaded=await (await call('upload','POST',original,{'x-qx-filename':'test.txt'})).json();
     let data;
     for(let i=0;i<150;i++){

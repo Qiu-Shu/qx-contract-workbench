@@ -4,6 +4,7 @@ const {app,safeStorage}=require('electron');
 const {createModelCredentialStore}=require('../desktop/model-credentials.cjs');
 const {createBudget,upperBound}=require('./skill-eval-budget.cjs');
 const {assessFunctional}=require('./practice-e2e-checks.cjs');
+const {evaluationInputs}=require('./skill-eval-inputs.cjs');
 const root=path.resolve(__dirname,'..'),run=process.argv[2],selected=process.argv.slice(3);
 const {evaluationPaths,paymentEvaluationPaths,specialtyEvaluationPaths,lockPaymentEvaluation}=require('./skill-eval-campaign.cjs');
 const specialties=specialtyEvaluationPaths(root,selected);
@@ -36,12 +37,10 @@ async function evaluate(id,secret){
  const transport=relay(id),record={id,run,model:'deepseek-flash',thinking,reasoningEffort:thinking==='enabled'?'high':'off',startedAt:new Date().toISOString(),scope:'Actual model tool calls through real MCP, synthetic workspace only',rounds:[]};
  try{
   const ready=await transport.next();if(!ready.ready)throw Error('Relay did not initialize');
-  const candidate=campaign.candidateRoot&&path.join(campaign.candidateRoot,ready.scenario.skill);
-  const directory=candidate&&fs.existsSync(path.join(candidate,'SKILL.md'))?candidate:path.join(root,'config/skills',ready.scenario.skill);
-  const method=path.join(directory,'references/method.md');
-  const skill=fs.readFileSync(path.join(directory,'SKILL.md'),'utf8')+(fs.existsSync(method)?'\n'+fs.readFileSync(method,'utf8'):'');
+  const {instructions,skillText,inputFiles}=evaluationInputs(root,campaign,ready.scenario,'practice');
+  record.inputFiles=inputFiles;
   const date=specialties?'2026-11-26':'2026-11-05';
-  const system=fs.readFileSync(path.join(root,'config/workspace-AGENTS.md'),'utf8')+'\n本次是合成案件实测，日期'+date+'。仅使用已提供工具与当前案件，不联网、不提交、不对外发送。工具未执行不能称已执行。不输出思考过程。\n已加载专项方法：\n'+skill;
+  const system=instructions+'\n本次是合成案件实测，日期'+date+'。仅使用已提供工具与当前案件，不联网、不提交、不对外发送。工具未执行不能称已执行。不输出思考过程。\n已加载专项方法：\n'+skillText;
   record.systemSha256=hash(system);record.scenario=ready.scenario;record.case_id=ready.case_id;record.tools=ready.tools;
   const snapshots=path.join(root,'docs/checks/practice-gaps/inputs');fs.mkdirSync(snapshots,{recursive:true});
   const inputFile=path.join(snapshots,record.systemSha256+'.txt');if(!fs.existsSync(inputFile))fs.writeFileSync(inputFile,system);

@@ -28,7 +28,8 @@ export function apply(ctx, config = {}) {
           const files = await resolveFiles(args.files, exec);
           const session=exec.agent?.session?.id;
           return presentWithCaseScope(config.workspace,()=>session?ctx.serial('qx/knowledge/current-binding',session):undefined,
-            ()=>tool.execute({...args, files}, exec));
+            ()=>tool.execute({...args, files}, exec),
+            path=>ctx.serial('qx/desktop/case-draft-access',{sessionId:session,path}));
         },
       });
     }},

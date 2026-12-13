@@ -96,14 +96,25 @@ def search_materials(query:str,path:str|None=None,offset:int=0,limit:int=10)->di
     return store.search(query,path,offset,limit)
 
 
+def _draft_owner(ctx):
+    from business_store import CaseStore
+    meta = ctx.request_context.meta if ctx is not None else None
+    owner = (meta or {}).get('qxProject')
+    if owner is not None:
+        cases = CaseStore(store)
+        with cases.db() as db:
+            cases._case(db, owner)
+    return owner
+
+
 @mcp.tool()
 @friendly_errors
-def write_word_draft(filename:str,title:str,content:str)->dict:
+def write_word_draft(filename:str,title:str,content:str,*,ctx:Context=None)->dict:
     """把拟好的文字生成工作区drafts目录内的真实Word草稿。不会覆盖原文件；filename须为.docx文件名。"""
-    return _write_word_draft(filename,title,content)
+    return _write_word_draft(filename,title,content,case_id=_draft_owner(ctx))
 
 
-def _write_word_draft(filename,title,content,bookmarks=None):
+def _write_word_draft(filename,title,content,bookmarks=None,*,case_id=None):
     from docx_delivery import _publish
     from case_export_evidence import citation_text
     from word_render import document_from_text
@@ -120,7 +131,7 @@ def _write_word_draft(filename,title,content,bookmarks=None):
             heading.runs[0]._r.addprevious(start)
             heading._p.append(end)
     document.save(output)
-    return {**_publish(store, filename, output.getvalue()),
+    return {**_publish(store, filename, output.getvalue(), case_id=case_id),
             'status':'draft','notice':'已生成Word草稿，请核对事实、引文与金额。'}
 
 
@@ -134,19 +145,22 @@ def inspect_word_document(path:str,offset:int=0,limit:int=100)->dict:
 
 @mcp.tool()
 @friendly_errors
-def write_review_word(path:str,filename:str,edits:list[dict],source_sha256:str,author:str='律师',mode:str='comments')->dict:
+def write_review_word(path:str,filename:str,edits:list[dict],source_sha256:str,author:str='律师',mode:str='comments',*,ctx:Context=None)->dict:
     """默认生成批注版Word，保留正文：先inspect_word_document定位。edits每项paragraph_id、old、comment（理由）及new（可选建议文本），new默认也只写入批注。仅用户明确要修订正文时传mode=tracked_changes。原件与已有批注保留；检查逐项results，不把失败项称为已应用。"""
     from docx_delivery import write_review_docx
     if not source_sha256:raise ValueError('请先 inspect_word_document 获取原件版本 source_sha256。')
-    return write_review_docx(store,path,filename,edits,author,source_sha256,mode)
+    return write_review_docx(store,path,filename,edits,author,source_sha256,mode,case_id=_draft_owner(ctx))
 
 
 @mcp.tool()
 @friendly_errors
-def write_contract_opinion(filename:str,title:str,sections:list[dict],subtitle:str='')->dict:
-    """生成同内容的合同审查意见书HTML与Word，不覆盖原件。filename可为简单文件基名/.html/.docx。sections每项heading、paragraphs文字列表，可选table{headers,rows}、subsections、references[{label,url}]。推荐结论、事实、四列风险表、条款建议与补件等章节，不强制章节数量；普通文字会转义。先保存本案审查记录，再展示返回文件。"""
+def write_contract_opinion(filename:str, title:str='', sections:list[dict] | None=None, subtitle:str='',
+                           note_id:str='', content_sha256:str='', *, ctx:Context=None)->dict:
+    """从本案已保存合同意见生成同内容的 HTML 与 Word。只传 filename、笔记 id 对应的 note_id 和保存或回读返回的 content_sha256，不重写正文。改稿先另存并核对新引文。
+    独立起草不传笔记编号或摘要，传 title、可选 subtitle 和 sections，文件标为未核草稿。sections 每项 heading、paragraphs 文字列表，可选 table{headers,rows}、subsections、references[{label,url}]。filename 为简单文件基名/.html/.docx，不覆盖原件。"""
     from contract_opinion import write_contract_opinion as generate
-    return generate(store,filename,title,subtitle,sections)
+    return generate(store, filename, title, subtitle, sections, note_id=note_id, content_sha256=content_sha256,
+                    meta=ctx.request_context.meta if ctx is not None else None)
 
 
 @mcp.tool()
@@ -160,7 +174,7 @@ def list_document_templates(kind:str='',template_id:str='',query:str='',task:str
 @mcp.tool()
 @friendly_errors
 def generate_document_from_template(template_id:str,filename:str,data:dict,author:str='',defer_formalities:bool=False,*,ctx:Context=None)->dict:
-    """按已选内置文种和本案事实生成独立 Word。data 用详情的 input_fields，自动起草传 defer_formalities=true，可省略 deferrable_fields 中待签章的项目。金额、当事人、请求等关键事实缺失或矛盾时先追问。repeat_table 支持 document_fields 及明细列表，每行键名取 columns。诉状用 parties/claims/facts、court/signature/date；证据目录用 evidence[{name,content,purpose,page_range,source}]、title/submitter/date。"""
+    """按已选内置文种和本案事实生成独立 Word。data 用详情的 input_fields，自动起草传 defer_formalities=true，可省略 deferrable_fields 中待签章的项目。金额、当事人、请求等关键事实缺失或矛盾时先追问。repeat_table 支持 document_fields 及明细列表，每行键名取 columns。诉状的 parties、claims、facts 各传非空字符串数组，诉请无需编号。证据目录的 evidence 传对象数组。详见所选模板 field_types。"""
     from docx_delivery import generate_template_document
     meta = ctx.request_context.meta if ctx is not None else None
     case_id = (meta or {}).get('qxProject')
@@ -201,12 +215,12 @@ def inspect_custom_word_template(path:str)->dict:
 
 @mcp.tool()
 @friendly_errors
-def render_custom_word_template(path:str,filename:str,data:dict,source_sha256:str)->dict:
+def render_custom_word_template(path:str,filename:str,data:dict,source_sha256:str,*,ctx:Context=None)->dict:
     """用已确认字段另存律所Word模板。先inspect获取版本；只填字符串、数字或布尔值，缺失不猜。
     不覆盖原模板；静态正文不会自动清除，须先核对其中姓名/金额/事实。产物仍是待核草稿。
     """
     from custom_word_template import render_custom_word_template as render
-    return render(store,path,filename,data,source_sha256=source_sha256)
+    return render(store,path,filename,data,source_sha256=source_sha256,case_id=_draft_owner(ctx))
 
 
 def main():

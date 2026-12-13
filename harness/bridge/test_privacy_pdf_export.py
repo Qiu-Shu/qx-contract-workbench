@@ -2,11 +2,13 @@ from contextlib import closing
 from io import BytesIO
 import json
 from pathlib import Path
+import sys
 
 import pypdfium2 as pdfium
+import pytest
 from PIL import ImageChops, Image, ImageDraw, ImageFont
 
-from privacy import prepare_upload
+from privacy import finalize_review, prepare_upload
 from test_privacy import native_pdf
 
 
@@ -85,3 +87,59 @@ def test_table_cell_edit_keeps_second_column_and_only_recreates_grid_lines(tmp_p
         assert edges and all(bottom > 190 for _, bottom, _, _ in edges)
         with closing(page.render(scale=1.5)) as bitmap:
             assert bitmap.to_pil().convert('L').getextrema()[0] < 60
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows system symbol font')
+def test_pdf_preserves_checked_and_unchecked_symbols_without_copying_private_parts(tmp_path):
+    source = tmp_path / '合成附件.pdf'
+    with pdfium.PdfDocument(native_pdf()) as original:
+        original.new_attachment('原始名单.txt').set_data(b'PRIVATE_CONTACTS')
+        original.save(source)
+    before = source.read_bytes()
+    vault = tmp_path / 'vault'
+    result = prepare_upload(str(source), str(vault), review=True)
+    review = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+    edited = '☑已核验 ☐待核验 ☒不适用\n联系人☎：' + review['safe_text'] + '\n支付金额 ￥1024.00'
+    final = finalize_review(str(vault), review['document_id'], review['review_token'],
+                            edited, export_format='pdf')
+    assert final['status'] == 'ready', final
+    output = Path(final['safe_path'])
+    pages = check_output(output, edited)
+    assert len(pages) == 1 and '13700137000' not in pages[0][1]
+    with pdfium.PdfDocument(output) as doc, closing(doc[0]) as page, closing(page.get_textpage()) as text:
+        with closing(page.render(scale=2)) as bitmap:
+            image = bitmap.to_pil().convert('L')
+            icons = []
+            for symbol in '☑☐☒':
+                with closing(text.search(symbol)) as search:
+                    index, _ = search.get_next()
+                l, b, r, t = text.get_charbox(index)
+                icon = image.crop((2*l, image.height - 2*t, 2*r, image.height - 2*b))
+                assert icon.getextrema()[0] < 128
+                icons.append(icon.resize((16, 16)).tobytes())
+            assert len(set(icons)) == 3
+    assert source.read_bytes() == before
+
+
+def test_pdf_rejects_source_and_alias_destinations(tmp_path):
+    from privacy_pdf_export import write_reviewed_pdf
+    source = tmp_path / '原件.pdf'
+    source.write_bytes(native_pdf())
+    alias = tmp_path / '同一文件.pdf'
+    alias.hardlink_to(source)
+    for dest in (source, alias):
+        with pytest.raises(ValueError, match='新文件'):
+            write_reviewed_pdf(source, '13700137000', '复核稿', dest)
+    assert source.read_bytes() == native_pdf()
+
+
+def test_unrenderable_edit_does_not_leave_a_partial_pdf(tmp_path):
+    source = tmp_path / '原件.pdf'
+    source.write_bytes(native_pdf())
+    vault = tmp_path / 'vault'
+    result = prepare_upload(str(source), str(vault), review=True)
+    review = json.loads(Path(result['review_path']).read_text(encoding='utf-8'))
+    failed = finalize_review(str(vault), review['document_id'], review['review_token'],
+                             '不支持的字符\U0010ffff', export_format='pdf')
+    assert failed['error_code'] == 'EXPORT_FAILED' and not list((vault / 'exports').iterdir())
+    assert source.read_bytes() == native_pdf()

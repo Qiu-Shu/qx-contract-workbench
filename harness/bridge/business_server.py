@@ -157,9 +157,12 @@ def generate_judge_dossier(spec: JudgeDossier, filename: str = '法官背调与�
     from judge_dossier_renderer import render
     from judge_dossier_sources import resolve_ledger
 
+    if spec.case_id:
+        with cases.db() as db:
+            cases._case(db, spec.case_id)
     ledger = resolve_ledger(cases, spec)
     document = render(spec.model_dump(exclude_unset=True), source_ledger=ledger)
-    return {'status': 'draft', **_publish(cases.store, filename, document),
+    return {'status': 'draft', **_publish(cases.store, filename, document, case_id=spec.case_id or None),
             'case_id': spec.case_id, 'source_ledger': ledger}
 
 
@@ -177,6 +180,11 @@ def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: 
     page = cases.export_snapshot(case_id)
     notes = selected_notes(page, audience, note_ids, expected_note)
     labels = verify_note_proofs(case_id, notes, ctx.request_context.meta if ctx is not None else None)
+    if note_ids and len(notes) == 1 and notes[0]['kind'] in ('review', 'contract_review'):
+        from contract_opinion import publish_saved_review
+        note = notes[0]
+        return {**publish_saved_review(cases, filename, note, labels.get(note['id']), word_only=True),
+                'audience': audience}
     sections, records = [], {}
     for number,note in enumerate(notes,1):
         if audience == 'internal':
@@ -211,7 +219,7 @@ def export_case(case_id: str, filename: str = '案件工作稿.docx', audience: 
     for index,section in enumerate(sections):
         if index in records:bookmarks[paragraph]='QxNote'+records[index].replace('-','')
         paragraph+=len((section+'\n\n').splitlines())
-    result = material_server._write_word_draft(filename, title, '\n\n'.join(sections), bookmarks)
+    result = material_server._write_word_draft(filename, title, '\n\n'.join(sections), bookmarks, case_id=case_id)
     return {**result, 'case_id': case_id, 'audience': audience,
             'note_ids': [note['id'] for note in notes],
             'note_versions': [{'id': note['id'], 'sha256': text_sha256(note['content'])} for note in notes]}

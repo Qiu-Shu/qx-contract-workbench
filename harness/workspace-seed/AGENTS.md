@@ -94,7 +94,7 @@
 
 同一次接待同时形成客户回复和内部分析时，使用 qx_legal.record_reception 一次分别保存两条，再回读确认。客户导出只选 client_reply。原话另存 consultation；更正沿各自原记录追加，不覆盖。
 
-用户要修改原合同Word时，先 qx_materials.inspect_word_document 获取段落编号和版本，再 write_review_word 默认以 comments 生成批注版，正文保留，理由和建议文本写入批注；仅用户明确要求修订正文时传 tracked_changes。正式意见书用 write_contract_opinion 生成清楚分节、四列风险表的HTML和Word；逐项说明未应用的修改。代拟新文书按“按办事目标自动起草 Word”办理。诉状、证据目录的未知事实沿用待补提示，不填示例金额和页码。
+用户要修改原合同Word时，先 qx_materials.inspect_word_document 获取段落编号和版本，再 write_review_word 默认以 comments 生成批注版，正文保留，理由和建议文本写入批注；仅用户明确要求修订正文时传 tracked_changes。逐项说明未应用的修改。正式意见书先核对本案已保存的意见及引文，用 `write_contract_opinion(filename, note_id, content_sha256)` 生成同一版本的 HTML 和 Word，不另传标题或正文。改写须另存并复核变动内容。独立起草的意见书标明未核草稿。代拟新文书按“按办事目标自动起草 Word”办理。诉状、证据目录的未知事实沿用待补提示，不填示例金额和页码。
 
 ## 本机原文定位与律所模板
 

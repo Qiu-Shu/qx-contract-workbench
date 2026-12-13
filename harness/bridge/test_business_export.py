@@ -57,6 +57,7 @@ def test_client_export_contains_only_latest_client_body(cases, monkeypatch):
     older = cases.add_note(case_id, 'client_reply', '付款旧回复标记772。')
     latest = cases.add_note(case_id, 'client_reply', '您好，请补充付款凭证。', source='内部来源标记773')
     saved = api.export_case(case_id, 'client.docx', audience='client')
+    assert Path(saved['path']).parent == cases.root / 'drafts' / case_id
     text = word_text(saved)
 
     assert saved['note_ids'] == [latest['id']]
@@ -109,6 +110,42 @@ def test_card_refuses_restored_same_id_with_different_content_or_sources_before_
         with cases.db() as db:
             db.execute(f'UPDATE legal_notes SET {column}=? WHERE id=?', (note[column], note['id']))
     assert note['content'] in word_text(api.export_case(cid, note_ids=[note['id']], expected_note=expected))
+
+
+def test_same_named_exports_and_audits_are_separated_by_case(cases):
+    from draft_review import save_review_audit
+    for marker in ('甲', '乙'):
+        cid = cases.create(marker)['id']
+        cases.add_note(cid, 'internal_note', marker)
+        result = api.export_case(cid, '工作稿.docx')
+        assert Path(result['path']) == cases.root / 'drafts' / cid / '工作稿.docx'
+        audit = save_review_audit(cases, cid, [dict(label='核对', original=marker, replacement='待核',
+                                                      reason='资料缺失', citations=[])])
+        assert Path(audit['internal_path']).parent == cases.root / 'drafts' / cid
+
+
+def test_first_case_directory_survives_a_competing_drafts_creation(cases, monkeypatch):
+    import ntpath
+    if not hasattr(ntpath, '_getfinalpathname'):
+        pytest.skip('Windows path resolution')
+    cid = cases.create('首次并发导出')['id']
+    note = cases.add_note(cid, 'review', '合成意见')
+    drafts = cases.root / 'drafts'
+    original = ntpath._getfinalpathname
+    created = []
+    def resolve(name):
+        try:
+            return original(name)
+        except FileNotFoundError:
+            # Simulate a concurrent export creating only the parent while Path.resolve is running.
+            if not created and name in (str(drafts), str(drafts / cid)):
+                drafts.mkdir()
+                created.append(name)
+            raise
+    monkeypatch.setattr(ntpath, '_getfinalpathname', resolve)
+    result = api.export_case(cid, '并行稿.docx', note_ids=[note['id']])
+    assert created and Path(result['path']).parent == drafts / cid
+    assert note['content'] in word_text(result)
 
 
 def test_concurrent_same_filename_exports_each_keep_their_own_receipt(cases):

@@ -1,6 +1,6 @@
 {
   "version": "skill-quality-v7",
-  "fileRevision": 13,
+  "fileRevision": 15,
   "fileRevisionChanges": {
     "8": [
       ".dsh/skills/qx-contract-review/SKILL.md",
@@ -23,11 +23,77 @@
     ],
     "13": [
       ".dsh/skills/qx-contract-review/SKILL.md"
+    ],
+    "14": [
+      ".dsh/skills/design-taste-frontend/README.md",
+      ".dsh/skills/design-taste-frontend/SKILL.md",
+      ".dsh/skills/design-taste-frontend/library/palettes.json",
+      ".dsh/skills/design-taste-frontend/library/type.json",
+      ".dsh/skills/design-taste-frontend/references/app-screens.md",
+      ".dsh/skills/humanizer/CHANGELOG.md",
+      ".dsh/skills/humanizer/README.md",
+      ".dsh/skills/humanizer/SKILL.md",
+      ".dsh/skills/impeccable/SKILL.md",
+      ".dsh/skills/impeccable/reference/adapt.md",
+      ".dsh/skills/impeccable/reference/animate.md",
+      ".dsh/skills/impeccable/reference/audit.md",
+      ".dsh/skills/impeccable/reference/audit.native.md",
+      ".dsh/skills/impeccable/reference/bolder.md",
+      ".dsh/skills/impeccable/reference/craft-floor.md",
+      ".dsh/skills/impeccable/reference/critique.md",
+      ".dsh/skills/impeccable/reference/degraded/documenter.md",
+      ".dsh/skills/impeccable/reference/degraded/finish-reviewer.md",
+      ".dsh/skills/impeccable/reference/degraded/manual-edit-applier.md",
+      ".dsh/skills/impeccable/reference/distill.md",
+      ".dsh/skills/impeccable/reference/doctor.md",
+      ".dsh/skills/impeccable/reference/document.md",
+      ".dsh/skills/impeccable/reference/generate.md",
+      ".dsh/skills/impeccable/reference/hooks.md",
+      ".dsh/skills/impeccable/reference/init.md",
+      ".dsh/skills/impeccable/reference/live-setup.md",
+      ".dsh/skills/impeccable/reference/live.md",
+      ".dsh/skills/impeccable/reference/new-work.md",
+      ".dsh/skills/impeccable/reference/onboard.md",
+      ".dsh/skills/impeccable/reference/operate.md",
+      ".dsh/skills/impeccable/reference/overdrive.md",
+      ".dsh/skills/impeccable/reference/polish.md",
+      ".dsh/skills/impeccable/reference/quieter.md",
+      ".dsh/skills/impeccable/reference/routing.md",
+      ".dsh/skills/impeccable/reference/shape.md",
+      ".dsh/skills/impeccable/reference/typeset.md",
+      ".dsh/skills/impeccable/reference/visualize.md",
+      ".dsh/skills/impeccable/scripts/VERSION",
+      ".dsh/skills/impeccable/scripts/engine-checksums.txt",
+      ".dsh/skills/impeccable/scripts/impeccable",
+      ".dsh/skills/impeccable/scripts/impeccable.cmd",
+      ".dsh/skills/impeccable/scripts/live-browser.js",
+      ".dsh/skills/legal-zh-employment-internal-investigation/SKILL.md",
+      ".dsh/skills/legal-zh-ip-takedown/SKILL.md",
+      ".dsh/skills/sources.json"
+    ],
+    "15": [
+      ".dsh/skills/qx-contract-review/SKILL.md",
+      ".dsh/skills/qx-contract-review/references/method.md"
     ]
   },
   "caseNoteInstruction": {
     "previousSha256": "65ed8e51536ca9eb1ac6910c47d0f93eedfabb694ca2d96c84ee960e3abed3ed",
     "sha256": "62d20f44a40aae353d5237f1ae6d16ee51f96da18dc20a7be00e1ebbea4432b2"
+  },
+  "contractOpinionInstruction": {
+    "previousSha256": [
+      "d58cd64ae79fefcf6c0fc01c0d67ef41469528ac50d01c4d488dd4adc2293340",
+      "5da002fc237ae026b3885a0b02f5a2f73d941f838022079679213eedff3fc6ff"
+    ],
+    "sha256": "7204247303fbf8d5d838025e039d19b6365027460b0daf0a3a4e6a74f8de9c22"
+  },
+  "wordDraftInstruction": {
+    "previousSha256": "36e9c3a8303c0f7bf2c45cc94b9c716cb7f246e7c953b224df589f09efec3bc2",
+    "sha256": "6c14aef36592776a783f239ac3a6ad74b583c821d33d3c64d2eb0b67b80c2c81"
+  },
+  "knowledgeSearchInstruction": {
+    "previousSha256": "142e9228a1d7a556d380674960fce3564caf3fcfbdec3bf8e42b2077995ffef7",
+    "sha256": "9e2001807be344f820e33714cea29bb7ad86eaa9dbc89bb295d0097bad29f89b"
   },
   "sourceBaseline": "Recorded 0.2.9 and 0.2.10 defaults; bounded remedy drafts, cross-source candidates and source-context preservation; future upgrade only",
   "resources": [
@@ -255,7 +321,7 @@
         "3435ed963b15a1b6447746ec8844ab2cd38d8d2e8ead3451937f42df01e408c4",
         "5b02cad0714865348437de849a92bb41457cc74b937d8b67fecbb0ea83276064"
       ],
-      "sha256": "5b02cad0714865348437de849a92bb41457cc74b937d8b67fecbb0ea83276064"
+      "sha256": "fe02242f7895884f6e2c8c6e7c13955f2630c0c1d147b68dbbeba93d5cede07b"
     },
     {
       "path": ".dsh/skills/humanizer/SKILL.md",
@@ -263,7 +329,7 @@
         "0612f1dfb1672b0ea9b97e139bf1f06cabe98d8b27424fe8ff01e1fb4cc99cad",
         "e9af419abed9e2c5d5bdf4c106fa0e2d6e3c172d861c1153f142100672e77400"
       ],
-      "sha256": "e9af419abed9e2c5d5bdf4c106fa0e2d6e3c172d861c1153f142100672e77400"
+      "sha256": "4c75589d0355b61f00933913b687e857528f93b325a9361850925d619c09a290"
     },
     {
       "path": ".dsh/skills/impeccable/SKILL.md",
@@ -271,7 +337,7 @@
         "6055d7c609786edff3e26bf400f87a9e70c3c48508f0de6c75f807b6d877b0fd",
         "da1e36a4bf94e36c18ef527b84f2ea0b5ffc70f052527f9862ab53ca01bbbc43"
       ],
-      "sha256": "da1e36a4bf94e36c18ef527b84f2ea0b5ffc70f052527f9862ab53ca01bbbc43"
+      "sha256": "a76d5ba4f2a646be9e3ee0f6ed2e7ffb4e2417fc384349edecdb4f7cbac83046"
     },
     {
       "path": ".dsh/skills/legal-zh-ai-governance-ai-inventory/SKILL.md",
@@ -912,10 +978,10 @@
     {
       "path": ".dsh/skills/legal-zh-employment-internal-investigation/SKILL.md",
       "previousSha256": [
-        "2d59a2ad5af6116b50c2c77747c923c722bd71244bb529a747e2b8080deb9a56",
-        "2765b1d9ab546ce9f0ff8740b2be30767de3b61d3763436d364868c9a1122366"
+        "2765b1d9ab546ce9f0ff8740b2be30767de3b61d3763436d364868c9a1122366",
+        "2d59a2ad5af6116b50c2c77747c923c722bd71244bb529a747e2b8080deb9a56"
       ],
-      "sha256": "2765b1d9ab546ce9f0ff8740b2be30767de3b61d3763436d364868c9a1122366"
+      "sha256": "07f88c35f8648ec29f53aa76e593be22e9fa1afade64d2e81b12ef62e541920c"
     },
     {
       "path": ".dsh/skills/legal-zh-employment-international-expansion/SKILL.md",
@@ -1128,10 +1194,10 @@
       "path": ".dsh/skills/legal-zh-ip-takedown/SKILL.md",
       "previousSha256": [
         "965e34f798b2e541f3107952ebd5e3a4e04400fde1634b61ce99d8da079599ae",
-        "df9d304fddc09ee8040a690710c59b7ed7066a54e33e058e0085d7424010bb83",
-        "da4b3718241e525544d0479d4a52c50fd3812fd6558d473bfc3e45ea118efca6"
+        "da4b3718241e525544d0479d4a52c50fd3812fd6558d473bfc3e45ea118efca6",
+        "df9d304fddc09ee8040a690710c59b7ed7066a54e33e058e0085d7424010bb83"
       ],
-      "sha256": "da4b3718241e525544d0479d4a52c50fd3812fd6558d473bfc3e45ea118efca6"
+      "sha256": "1d18c100965ccc7550d4cb95b4c0149fb614d2b15599f31d7f4f1e5976fe593c"
     },
     {
       "path": ".dsh/skills/legal-zh-law-student-bar-prep-questions/SKILL.md",
@@ -1674,9 +1740,10 @@
         "3419c55356aafeb7004cc0f814d8762910987a7f672b31986a5378d66e6b8ec8",
         "9750811ea42b8bc79d09fdb28e069aa42e9a50624e13faa840d2234338404446",
         "847f565c3ba8b8ab542c6c6bee9c77d05238d712ec9545db7b7b2e312b25198d",
-        "942961c066f5668a302fad040c08e0c409cda8658c39ad43f92cc95dc6695558"
+        "942961c066f5668a302fad040c08e0c409cda8658c39ad43f92cc95dc6695558",
+        "0bc5786dc266d5430318756a774d6cedc4dc141beaed11ca7e9c6e9d84ae9545"
       ],
-      "sha256": "0bc5786dc266d5430318756a774d6cedc4dc141beaed11ca7e9c6e9d84ae9545"
+      "sha256": "bbea765adee0aa8e92c99d115f52e5dc51524a848373784c1f9d43d622be4d83"
     },
     {
       "path": ".dsh/skills/qx-contract-review/references/method.md",
@@ -1688,9 +1755,10 @@
         "08453b51f5d7b94b83853fab275e9e1a5df4d9e31247c8d316852017e36723d1",
         "a80dd1253c186c2682d3a867733f7140616a13193369dcf64aa025adcaaa442d",
         "c734c99f12d3f4b63915d9b8cdbdadae47b7a429bcd11158a41125bddb3c57c2",
-        "307d1340f48b7d6733340b1eb62c1013d96b47bae1f46ac29654281226ffa985"
+        "307d1340f48b7d6733340b1eb62c1013d96b47bae1f46ac29654281226ffa985",
+        "a3b92db3120df15ca0cca4295ab716d3fa79f797639ede4fe403427b4aebe09f"
       ],
-      "sha256": "a3b92db3120df15ca0cca4295ab716d3fa79f797639ede4fe403427b4aebe09f"
+      "sha256": "303257ec1dea4cd6944623f78def71a2ebe9c82a0ef3496df16aadcace49e3e5"
     },
     {
       "path": ".dsh/skills/qx-contract-review/references/specializations.md",
@@ -1757,6 +1825,286 @@
         "9bb306b95a1d0cd6c9fe494f7167a937eb9e1b9da0b717aaff9b9d62a1dff13c"
       ],
       "sha256": "bedfa3436ab51b5aa295618154e71f62fec8d16993595619db0078e3037d4383"
+    },
+    {
+      "path": ".dsh/skills/design-taste-frontend/README.md",
+      "previousSha256": [
+        "5e33fd716b3e1ffaca9340f645d44c193f9b446107fa67f0cce498d33025672c"
+      ],
+      "sha256": "2f08534aadb6df0e44f04cc9fd8def5a6878279f83fd239b9c220a9f62bf4d85"
+    },
+    {
+      "path": ".dsh/skills/design-taste-frontend/library/palettes.json",
+      "previousSha256": [
+        "a14be9f45baba848c53436f4aa44eb4f1925ad3e232c5d1dcddf4f565661a525"
+      ],
+      "sha256": "96d594648249b2dff17addcd0e2965b0eee0cf2815ae68542add82a87d856d6d"
+    },
+    {
+      "path": ".dsh/skills/design-taste-frontend/library/type.json",
+      "previousSha256": [
+        "dbabf41a468775cf6cc5ea5f3c898b0663293822e167b72b02feba1ef03ebf37"
+      ],
+      "sha256": "144be2adc366028ec2d380782e9150436f6bf5f1e4177159674c84435250d830"
+    },
+    {
+      "path": ".dsh/skills/design-taste-frontend/references/app-screens.md",
+      "previousSha256": [
+        "55e937ec30de605b53a11310b446f328a3ce7403de24fff008920a00be1a5ed4"
+      ],
+      "sha256": "ee040e884840249ed12192d0729727988e5b643b3e0fcb0a252a0e2cb62c7328"
+    },
+    {
+      "path": ".dsh/skills/humanizer/CHANGELOG.md",
+      "previousSha256": [
+        "b3591fe203429f1a6bd2f713c79272e9a8e58a487843d0908d2bbe0700722afa"
+      ],
+      "sha256": "0f4135c99064f65838b1c443ada16a2a85996d033e851ef6214218b939429800"
+    },
+    {
+      "path": ".dsh/skills/humanizer/README.md",
+      "previousSha256": [
+        "500b53c0d29cd3219d160b5f9a109c0969f706aec74b49a4a081d2026ba48ec7"
+      ],
+      "sha256": "bff3e7aae020e5eef8f2412774336be5102da3c92262ffb242bb76fb4d52c373"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/adapt.md",
+      "previousSha256": [
+        "9807cdc112b8bcbdeff9cd2516cda4d07129f1d47f29df4d57645344f34950c1"
+      ],
+      "sha256": "fa68e46b9d163923717da6b3826782ded4a4d32434553994b5dd10bdf08d7399"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/animate.md",
+      "previousSha256": [
+        "d658c48ffbe0031e8e3b318996cad6ceafe29e40aa50d5bb25e4bf1d6839dc7c"
+      ],
+      "sha256": "d314f507b836dcc0b71d8080f0a0677af3f45bf732dbcb06f398b76cdf15fe29"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/audit.md",
+      "previousSha256": [
+        "5ba9e3a090fc4c4d212c8cbfa5a48f7454ceb10fa81a284b4a7b4e8351ece2f1"
+      ],
+      "sha256": "2a6e4065324cf78ac8ab1ae70f50475bf557253eb8ab571479e8f945578db256"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/audit.native.md",
+      "previousSha256": [
+        "2898eff507738f9102107809e671df3e69f889dee30073030fe96fb2483d8ea3"
+      ],
+      "sha256": "03680c420e8398808fb36dc4f89fab408819f3721bf70868a1ccf75a75c055d9"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/bolder.md",
+      "previousSha256": [
+        "05b78fb0595e4d5afbf5f17470c84e89cf82f205fea3a6e9b6d8d779b7c4aab1"
+      ],
+      "sha256": "e8b19038cf77f744939b7052aa861f703e55207f507e9f180f0a6e5bc31e28f7"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/craft-floor.md",
+      "previousSha256": [
+        "808a50e0e6c74617a07b0eaf7fd80f58d8e48a13f48e47c658c7534b1724e5c2"
+      ],
+      "sha256": "af89bf8e7209a4b35dec426ccab416cab543bd84740b729c42c10e309a6999bc"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/critique.md",
+      "previousSha256": [
+        "c210c9506877c6c8d88880a337fddd95d4315daf70ed6bc631ee6520481f1a0c"
+      ],
+      "sha256": "fdb3bfcb8620895b112ed39d9b7096f1ca4471c4bdc0fc2f60cce132db1fb7eb"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/degraded/documenter.md",
+      "previousSha256": [
+        "17b6328d809c86622789dcbe1bb1b12ec8937118ef6aa4b37bfd9130d79a205c"
+      ],
+      "sha256": "5a175082e1357b20cbf25c965e18b520700aa441d9fdb76757cc43fc590b9305"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/degraded/finish-reviewer.md",
+      "previousSha256": [
+        "3e6cb6f54c2a4796940ce81b0cc3e9c1cfc2eed6445146088e6405a40cb44347"
+      ],
+      "sha256": "905e318d3664baae7ac01afa8d52446e8e9aff92ed549a582cd71f6569411ae9"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/degraded/manual-edit-applier.md",
+      "previousSha256": [
+        "357b19acc7ef688c337a4f020633a49db23c84620b13636f9ff20d3ab934df1a"
+      ],
+      "sha256": "b154f8c87b6b9fb824ccb37691acf2e08f8aab5e554317736d11089b169fe179"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/distill.md",
+      "previousSha256": [
+        "8b9283510e38f0d190652f300ea0793acfb5a514b38b991fdc0a289bade83391"
+      ],
+      "sha256": "dcf3b5ccf15d5d048114291129685faf9639d15f4def15ab0a68e4acdc1ef94a"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/doctor.md",
+      "previousSha256": [
+        "33aff200de6f76a74b333d7ae4f7d2f4fc2a0da4c1a57264567d88eb8f33b52b"
+      ],
+      "sha256": "2d9d59bddb5cc675339f7558232414d2dcb89770c046b2e1f2a24c90d2e1204a"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/document.md",
+      "previousSha256": [
+        "7e7e97388cac7b5af7afa5b6fec19a6576c89ce6a998c973cb007b8e5494a8c9"
+      ],
+      "sha256": "b702eab1469db230242c0dba3a59c60e8784283f2596e8e591aca60ab329f223"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/generate.md",
+      "previousSha256": [
+        "11385badfb532196cec249e73bac2b7f58ada033ed8c4b02b9f0d64ddb46f0dc"
+      ],
+      "sha256": "3a684d33d8a9d52d51ef9f5b8b42d59cef3df55e5c7645a9b50646155b433515"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/hooks.md",
+      "previousSha256": [
+        "ed38f149e04740707942465a2b2c75851b773fd52a2b52132c2a8e7f4b07f9dc"
+      ],
+      "sha256": "4e5ca425c89b5cc58fc152db30831eb1abafee945b1cfaf3fbabceed08996208"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/init.md",
+      "previousSha256": [
+        "51349b3a32c7f907102dd680d8e2df9da27082caf46ee15c673be7ce14a5363b"
+      ],
+      "sha256": "e4c8d238994978b49d2a57071a473127ba9cf7804e59892c230aef028ba487f0"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/live-setup.md",
+      "previousSha256": [
+        "2b5b2fbf5f658f34ea1997fb1aeebe01604d05187f75c6a4f1f55a5bc78520a4"
+      ],
+      "sha256": "13096bc58e6ed3e074ffd55cb6113f4eb7c0c12c50903aa4e71a7b5e225a354d"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/live.md",
+      "previousSha256": [
+        "8735aa99406752a1d4bf903051ee9e9e6e3be1f4821c044b1f63d2a0556a6935"
+      ],
+      "sha256": "063d9c00657707a93b69ef311d475db983ab0cbd44616f5cf3990fd399327d99"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/new-work.md",
+      "previousSha256": [
+        "4d9410bf9dfdb0890769a2f45e634be809392ac293abd91ee9553e8eabb18fe5"
+      ],
+      "sha256": "24613184e85558bb346f39063d6fde8b5f7384f24ee93e47f593dc1f23fc14fa"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/onboard.md",
+      "previousSha256": [
+        "a2b8fd01ea12139b39b3285393f805bb8c326e11b2234dbff4c26c17b4e9c280"
+      ],
+      "sha256": "fde093391d5b8ce6a68c99c60be993f14486ec6be0bc12415fdc93b39c56c192"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/operate.md",
+      "previousSha256": [
+        "a9d2203acd45ca33a13d5c68b02b23ed512425ac15f0e8438318ed124b43729d"
+      ],
+      "sha256": "66db3c97508195074f8dbaee1bf964dc69424c99d3d0ac2b65bc8ceac966e37f"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/overdrive.md",
+      "previousSha256": [
+        "0a0d4ae6eea720c6d6e1c073fc77192d7c2100f78a44d9a8d262ddf22270cf4d"
+      ],
+      "sha256": "ad0465df104431974d2cca39a910c84c72afad3addb1ddd4c8bf418dffdb653c"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/polish.md",
+      "previousSha256": [
+        "81666fc7f783b4e3514db6554e713dc0479bd9cdedb06e93d15f8b579aae869a"
+      ],
+      "sha256": "447c77b2b623b9a59c40e8df5c6c4e5faaf80cec17295be9099d9c8d9c37f851"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/quieter.md",
+      "previousSha256": [
+        "9e03b55c6bbdd4acba28cfa9c3b74ba1a4448cdbd35a7200990ab460c6eecaa0"
+      ],
+      "sha256": "e3bfcb08302cf14347f2a09de6460b1ec8df12dbf2c7d8474bede9a159298c3a"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/routing.md",
+      "previousSha256": [
+        "77ae09542fbc10aa4e8b119d6fd19359908a47c13c30068d6a150bfdb50e3e10"
+      ],
+      "sha256": "fcd398b3e342d116dc28954cd57013b092d54ea5d193505990555b642ea35a5c"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/shape.md",
+      "previousSha256": [
+        "a55f016c046cb6a27c55bd7f346375aeb506a755c4fbca19a5f92dbd42309c23"
+      ],
+      "sha256": "e037e5165c316255fde107dadfbdd34aaf9064941c751a066bf57014d48e2317"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/typeset.md",
+      "previousSha256": [
+        "c26c5b4524f3ccb650ed0680c10c25fd18083f8ebfd00a54c4d983c4747aab70"
+      ],
+      "sha256": "f943b43e009cedb13e97ab3c44049950b905b36b4325cfefc2155ea810d1b626"
+    },
+    {
+      "path": ".dsh/skills/impeccable/reference/visualize.md",
+      "previousSha256": [
+        "0c431d0dafbcac7ae8bde70ffa622f9ee542c44ec12e14b48bb44b269bef67eb"
+      ],
+      "sha256": "ac820f7a2ae6529ea766624278981132a35e2c268284c76e7738a9b15537df11"
+    },
+    {
+      "path": ".dsh/skills/impeccable/scripts/VERSION",
+      "previousSha256": [
+        "447836d46f39c5900faf74ad6a6554b8e1fafeca1f78de0416d5f05c6e09a080"
+      ],
+      "sha256": "d039141f2ff4fdb8f3353d7836193293677127535438e103fc60c09a4d42d9e7"
+    },
+    {
+      "path": ".dsh/skills/impeccable/scripts/engine-checksums.txt",
+      "previousSha256": [
+        "2f0235179cbc515d7c7ec71a9a08283d0cb88a5238d35ffa5a5f42122e78fe35"
+      ],
+      "sha256": "816588804ebd9041bfcbacbf08aab02513d9ffc84c83781e22dba3988f50aefe"
+    },
+    {
+      "path": ".dsh/skills/impeccable/scripts/impeccable",
+      "previousSha256": [
+        "e91b8a68fe2595120fa4452ff1888d7a5216557f4bdaa93c537153c739de25c2"
+      ],
+      "sha256": "067f34657c0b56ddce4d0fa342270d239f92bbf40909a0b3272dd5d23d1725f9"
+    },
+    {
+      "path": ".dsh/skills/impeccable/scripts/impeccable.cmd",
+      "previousSha256": [
+        "96a9281207f81c6974a552b9538cdd3ac7d5005a3baf7eeddeb3556f86cae9a6"
+      ],
+      "sha256": "24474ce9551d4ab62ba5cbfa4d88e68c8dd255fe22389291cdf791110ca53e80"
+    },
+    {
+      "path": ".dsh/skills/impeccable/scripts/live-browser.js",
+      "previousSha256": [
+        "3beaec74d362b64fd32656b22e3bd09f3b983ed2b3068625475dbe46b6867ed9"
+      ],
+      "sha256": "e51031bede635bbe4ead61a5d5561f9d05137ed29a2e0bf38407132564e7f0f9"
+    },
+    {
+      "path": ".dsh/skills/sources.json",
+      "previousSha256": [
+        "b247b39d29e97cba32970c5cfa90b55cefe24837a8af3576090fa82b6b37708d"
+      ],
+      "sha256": "23e13344c6ce355571423d278f83f425993c04070a2d31e8b4ec32baad347f57"
     }
   ],
   "previousInstructionSections": {

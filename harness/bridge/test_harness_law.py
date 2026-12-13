@@ -220,6 +220,28 @@ def test_desktop_browses_same_version_across_article_boundaries(law):
     assert ''.join(quotes).encode() == next(folder.glob('*.md')).read_bytes()
 
 
+def test_older_generation_without_article_index_remains_readable(law):
+    import json
+    import sqlite3
+    from contextlib import closing
+    from cn_contract.library.assets import file_hash
+    from cn_contract.library.index import current_generation, generation_path
+    root, _ = law
+    manifest = current_generation(root)
+    generation = manifest['generation_id']
+    path = generation_path(root, generation) / 'search.sqlite'
+    with closing(sqlite3.connect(path)) as db:
+        db.execute('DROP INDEX ix_units_law_article')
+    manifest.update(index_mtime_ns=path.stat().st_mtime_ns, index_bytes=path.stat().st_size, index_sha256=file_hash(path))
+    path.with_name('manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    activate_generation(root, generation)
+    before = path.read_bytes()
+    [hit] = search_laws(root, '刑法第165条')['matches']
+    row = read_law_range(root, **hit['locator'])
+    assert read_history(root, row['receipt'])['text'].startswith('第一百六十五条')
+    assert path.read_bytes() == before
+
+
 def test_exact_search_read_and_history(law):
     root, folder = law
     result = search_laws(root, '刑法第17条之一')

@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from lxml import etree as ET
-from store import MaterialStore
+from store import MaterialStore, io_path
 
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 R = 'http://schemas.openxmlformats.org/package/2006/relationships'
@@ -51,8 +51,9 @@ def _load(workspace, source):
         raise ValueError('本工具只处理 .docx；请先另存 Word 文档。')
     budget = max(1, available_memory() // 8)
     memory_notice = '原件已保留，但本机当前可用内存不足以整体处理此 DOCX；请释放内存后重试。'
-    if path.stat().st_size > budget: raise ValueError(memory_notice)
-    data = path.read_bytes()
+    source_file = Path(io_path(path))
+    if source_file.stat().st_size > budget: raise ValueError(memory_notice)
+    data = source_file.read_bytes()
     try:
         with ZipFile(BytesIO(data)) as archive:
             infos = archive.infolist()
@@ -140,33 +141,51 @@ def _filename(filename):
 
 def _publish(store, filename, data, case_id=None):
     _filename(filename)
-    directory = store.root / 'drafts'
+    parts = ['drafts']
     if case_id is not None:
         if not isinstance(case_id,str) or str(UUID(case_id)) != case_id:
             raise ValueError('案件编号无效。')
-        directory = directory / case_id
-    store.safe(directory, must_exist=False, internal=True)
-    directory.mkdir(parents=True, exist_ok=True)
-    store.safe(directory, internal=True)
+        parts.append(case_id)
+    directory = store.root
+    # Keep each parent stable during Windows path resolution when two first exports race.
+    for part in parts:
+        directory = directory / part
+        store.safe(directory, must_exist=False, internal=True)
+        Path(io_path(directory)).mkdir(exist_ok=True)
+        store.safe(directory, internal=True)
+    return _publish_file(store, directory, filename, data, case_id)
+
+
+def _publish_file(store, directory, filename, data, case_id=None):
+    """Publish Word and companion HTML using the same no-overwrite, long-path safe operation."""
     temporary = None
     try:
-        with NamedTemporaryFile(dir=directory, prefix='.qx-docx-', suffix='.tmp', delete=False) as stream:
+        with NamedTemporaryFile(dir=io_path(directory), prefix='.qx-docx-', suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name); stream.write(data); stream.flush(); os.fsync(stream.fileno())
         for _ in range(20):
             target = store.safe(directory / filename, must_exist=False)
             try:
                 # Windows rename and POSIX link publish without clobbering an existing draft.
                 if os.name == 'nt':
-                    os.rename(temporary, target)
+                    os.rename(temporary, io_path(target))
                 else:
                     os.link(temporary, target)
                 return {'path': str(target), 'relative_path': target.relative_to(store.root).as_posix(),
-                        'bytes': len(data), 'sha256': sha256(data).hexdigest()}
+                        'bytes': len(data), 'sha256': sha256(data).hexdigest(),
+                        **({'case_id': case_id} if case_id else {})}
             except FileExistsError:
-                filename = Path(filename).stem + '-' + uuid4().hex[:8] + '.docx'
+                filename = Path(filename).stem + '-' + uuid4().hex[:8] + Path(filename).suffix
         raise ValueError('同名输出冲突，请换一个文件名。')
     finally:
-        if temporary is not None and temporary.exists(): store.safe(temporary).unlink()
+        if temporary is not None and temporary.exists():
+            Path(io_path(store.safe(directory / temporary.name))).unlink()
+
+
+def _remove_published(store, output):
+    """Roll back only the bytes this export wrote, after checking the workspace again."""
+    path = Path(io_path(store.safe(output['path'])))
+    if path.is_file() and sha256(path.read_bytes()).hexdigest() == output['sha256']:
+        path.unlink()
 
 
 def _run_text(run):
@@ -253,7 +272,7 @@ def _comments(parts):
     return name, comments
 
 
-def write_review_docx(workspace, source, filename, edits, author='律师', source_sha256='', mode='comments'):
+def write_review_docx(workspace, source, filename, edits, author='律师', source_sha256='', mode='comments', *, case_id=None):
     """Annotate exact paragraph spans by default; tracked body changes are explicit."""
     _filename(filename); _string(author, 'author', empty=False)
     if mode not in {'comments', 'tracked_changes'}: raise ValueError('mode 只能为 comments（默认批注）或 tracked_changes（修订正文）。')
@@ -341,7 +360,7 @@ def write_review_docx(workspace, source, filename, edits, author='律师', sourc
             if name.endswith(('.xml', '.rels')): _xml(data)
             archive.writestr(name, data)
     if sha256(path.read_bytes()).hexdigest() != digest: raise ValueError('原件在生成期间变化，未发布副本，请重新读取。')
-    result.update(_publish(store, filename, output.getvalue()))
+    result.update(_publish(store, filename, output.getvalue(), case_id=case_id))
     return result
 
 
@@ -400,6 +419,14 @@ def list_templates(kind='', template_id='', query='', task=''):
                 elif item['kind'] in ('practice', 'contract'):
                     item['deferrable_fields'] = [field for field in item['input_fields'] if field in _DRAFT_FORMALITIES]
                     item['field_layout'] = _field_layout(item)
+                elif template_id:
+                    # These layouts consume arrays, unlike the named text fields of Word forms.
+                    item['field_types'] = {key: '字符串' for key in item['input_fields']}
+                    if item['kind'] == 'complaint':
+                        item['field_types'].update(dict.fromkeys(('parties', 'claims', 'facts'), '非空字符串数组'))
+                        item['notice'] += '每名当事人、每项诉请、每段事实分别一项。诉请由系统编号。'
+                    else:
+                        item['field_types']['evidence'] = '非空对象数组，每项必填 name，选填字符串 content、purpose、page_range、source'
                 templates.append(item)
         if template_id and templates:
             break
@@ -415,6 +442,33 @@ def list_templates(kind='', template_id='', query='', task=''):
                 'notice': '结合当前案件已读取的材料、出具主体、阶段及请求判断文种。排序仅为文字线索。'
                           '用 template_id 读取候选用途和字段；文种确有歧义才向律师询问区分事实。'}
     return {'templates': templates, 'notice': '按名称或用途检索，选定后传 template_id 查看完整字段和复核事项。'}
+
+
+def _fit_field_boundaries(layout, data):
+    """Keep a supplied phrase intact when the registered blank already prints one of its ends."""
+    fitted = data.copy()
+    for line in layout:
+        for slot in re.finditer(r'{{\s*(\w+)\s*}}', line):
+            field = slot[1]
+            value = data.get(field)
+            if not isinstance(value, str):
+                continue
+            left, right = line[:slot.start()], line[slot.end():]
+            text = value.strip()
+            if field.endswith('期限') and right.startswith('内'):
+                text = text.removesuffix('内')
+            elif left.endswith('人民币'):
+                text = text.removeprefix('人民币')
+            elif left.endswith('仲裁庭由') and right.startswith('组成。'):
+                text = re.sub(r'^(?:仲裁庭由|由(?=[一二三四五六七八九十\d]+名))', '', text)
+                text = re.sub(r'组成。?$', '', text)
+            elif left.strip() == '附件' and text.startswith(('附件：', '附件:')):
+                text = text[3:].lstrip()
+            elif left.endswith('答辩人请求') and text.startswith(('请求驳回', '请求依法驳回', '请求仲裁庭驳回')):
+                text = text[2:]
+            if text.strip() and text != value.strip():
+                fitted[field] = text
+    return fitted
 
 
 def _items(value, label):
@@ -565,6 +619,7 @@ def generate_template_document(workspace, template_id, filename, data, author=''
         if missing or extra:
             details = (['尚需填写：' + '、'.join(missing)] if missing else []) + (['未识别：' + '、'.join(extra)] if extra else [])
             raise ValueError('请核对模板字段。' + '。'.join(details))
+        data = _fit_field_boundaries(template['field_layout'], data)
         # Older callers supplied only a duration. An agreed trigger in a complete
         # clause takes its place and must never be combined with a default event.
         defaulted = []

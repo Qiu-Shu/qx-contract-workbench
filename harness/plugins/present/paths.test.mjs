@@ -5,21 +5,40 @@ import path from 'node:path';
 import test from 'node:test';
 import {createDeliveryPaths, presentWithCaseScope} from './paths.mjs';
 
-test('a dossier receipt resolves from its producing session, including after reopening', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qx-present-dossier-'));
+test('flat reports require a confirmed generating session even for absolute present paths',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'qx-legacy-present-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  await fs.mkdir(path.join(root,'drafts'));
+  const scope={project:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',revision:1};
+  for(const ext of ['docx','html']){
+    const file=path.join(root,'drafts','合成意见.'+ext);
+    await fs.writeFile(file,'已存意见 60%');
+    const result={files:[{path:file}]};
+    await assert.rejects(presentWithCaseScope(root,()=>scope,()=>result),/生成|核对/);
+    assert.equal(await presentWithCaseScope(root,()=>scope,()=>result,
+      async target=>{assert.equal(target,file);return async()=>{};}),result);
+  }
+});
+
+for (const producer of ['generate_judge_dossier', 'save_source_bound_register', 'save_employment_review'])
+test(producer+' resolves only from its producing session, including after reopening', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qx-present-receipt-'));
   t.after(() => fs.rm(root, {recursive: true, force: true}));
-  const relative = 'drafts/虚构法官提纲.docx', target = path.resolve(root, relative);
-  await fs.mkdir(path.dirname(target));
+  const dossier = producer === 'generate_judge_dossier', case_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const relative = dossier ? 'drafts/虚构法官提纲.docx' : 'drafts/'+case_id+'/合成核对稿.docx';
+  const target = path.resolve(root, relative);
+  await fs.mkdir(path.dirname(target), {recursive: true});
   await fs.writeFile(target, 'synthetic document');
-  const name = 'mcp__qx_legal__generate_judge_dossier';
+  const name = 'mcp__qx_legal__'+producer;
   const message = {toolCallId: 'generate', content: [{type: 'text', text: JSON.stringify({
-    structuredContent: {status: 'draft', path: target, relative_path: relative},
+    structuredContent: dossier ? {status: 'draft', path: target, relative_path: relative}
+      : {delivery: {version: 1, case_id, documents: [{path: target}]}},
   })}]};
   const history = [
     {type: 'tool/call', data: {name, callId: 'generate'}},
     {type: 'tool/result', data: {message}},
   ];
-  const file = {path: relative, description: '合成开庭提纲'};
+  const file = {path: relative, description: '合成草稿'};
   let onResult;
   const ctx = {
     on(event, callback) { assert.equal(event, 'tools/result'); onResult = callback; },

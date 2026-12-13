@@ -302,7 +302,11 @@ window.qxInstallContractComparison=function(ctx,React){
       window.addEventListener('qx-knowledge-binding-changed',clear);
       return ()=>{window.removeEventListener('qx-knowledge-binding-changed',clear);if(ticket.current===lastSourceRequest&&ticket.current)window.qxContractPreview.cancel?.();ticket.current=0;exportRequest.current=null;};
     },[sessionId,callId]);
-    React.useLayoutEffect(()=>{if(source||error)section.current?.focus();},[source,error]);
+    React.useLayoutEffect(()=>{
+      if(!source&&!error)return;
+      section.current?.focus({preventScroll:true});
+      section.current?.scrollIntoView({block:'start',inline:'nearest'});
+    },[source,error]);
     const receipt=stored||toolReceipt(block,phase);
     const rows=(note?receipt?.citations:receipt?.source_ledger)||[];
     const available=note?savedReview(receipt):Array.isArray(rows)&&rows.length&&receipt.status==='draft';
@@ -337,7 +341,11 @@ window.qxInstallContractComparison=function(ctx,React){
       }catch(e){if(active())setExportNotice(e.message||'Word 导出未完成，可重试。');}
       finally{if(exportRequest.current===request){exportRequest.current=null;setExporting(false);}}
     }
-    function back(){setSource(null);setError('');trigger.current?.focus();}
+    function back(){
+      setSource(null);setError('');
+      trigger.current?.focus({preventScroll:true});
+      trigger.current?.scrollIntoView({block:'center',inline:'nearest'});
+    }
     const returnLabel=note?'返回意见引文':'返回判断依据';
     const excerpt=source&&h(SourceExcerpt,{source:source.value,citation:source.citation,sectionRef:section,onReturn:back,returnLabel});
     const views=note?new Set(rows.map(item=>viewLabel(item?.revision_mode))):null;
@@ -396,6 +404,8 @@ window.qxInstallContractComparison=function(ctx,React){
     }
     return h('section',{className:'qx-dossier-ledger qx-contract-reply'+(note?' qx-review-note':''),'data-qx-ui':true,'aria-label':note?'合同审查意见依据':'开庭提纲判断依据'},
       h('h3',null,note?(singleView?singleView+'审查意见':'合同审查意见'):'开庭提纲 · 判断依据'),
+      note&&Array.isArray(receipt.warnings)&&receipt.warnings.map((warning,index)=>
+        typeof warning==='string'&&h('p',{key:index,className:'qx-review-content'},warning)),
       note&&!summary&&receipt.content&&h('p',{className:'qx-review-content'},receipt.content),
       Array.from(groups,([group,{summary:entries,more}])=>h('section',{key:group,'aria-label':clauseLabels.get(group)||group},
         h('h4',null,clauseLabels.get(group)||group),

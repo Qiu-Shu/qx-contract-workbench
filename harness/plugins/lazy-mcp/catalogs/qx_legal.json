@@ -2111,6 +2111,7 @@
                 "type": "string"
               },
               "source_entries": {
+                "description": "本批原文索引。IP 的每项 current_status 须引用载明适用核查日的原文，共用日期也须逐项引用。未指定则写核查日待核，不取系统日期。",
                 "items": {
                   "type": "integer"
                 },

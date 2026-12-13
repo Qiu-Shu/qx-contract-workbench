@@ -55,7 +55,9 @@ with sync_playwright() as p:
     page.route(ORIGIN+'/api/session/uploadFileBinary?*',downstream)
     page.route(ORIGIN+'/api/qx-knowledge/upload?*',downstream)
     page.route(ORIGIN+'/',lambda route:route.fulfill(content_type='text/html',body=HTML))
-    page.goto(ORIGIN+'/');page.add_script_tag(path=str(ROOT/'plugins/privacy/client.js'))
+    page.goto(ORIGIN+'/')
+    page.add_style_tag(path=str(ROOT/'desktop/integration/ui-theme.css'))
+    page.add_script_tag(path=str(ROOT/'plugins/privacy/client.js'))
     card,library=page.locator('[data-composer-card]'),page.locator('.qx-kb')
     check,mode=card.locator('input[type=checkbox]'),card.get_by_role('combobox',name='脱敏方式')
     def file(body='PRIVATE',name='synthetic.txt'):return {'name':name,'mimeType':'text/plain','buffer':body.encode()}
@@ -112,18 +114,42 @@ with sync_playwright() as p:
     n=count();library.locator('#restore').set_input_files(file('BACKUP','backup.zip'));wait(n+1)
     assert page.evaluate('received.at(-1).text')=='BACKUP'
     checks.append('knowledge independent mode/context, picker/paste/drop, local ZIP bypass')
+    library.locator('summary').click()
+    library.locator('#knowledge').evaluate("el=>el.dataset.qxLibraryScope=''")
+    expect(library.locator('textarea')).to_be_disabled(timeout=2000)
+    library.locator('#knowledge').evaluate("el=>el.dataset.qxLibraryScope='work-A'")
+    library.locator('textarea').fill('仅甲工作可见的补充词')
+    n=count();library.locator('#knowledge').set_input_files(file());wait(n+1)
+    assert calls[-1]['terms']==['仅甲工作可见的补充词']
+    library.locator('#knowledge').evaluate("el=>el.dataset.qxLibraryScope='work-B'")
+    expect(library.locator('textarea')).to_have_value('',timeout=2000)
+    expect(km).to_have_value('deep')
+    n=count();library.locator('#knowledge').set_input_files(file());wait(n+1)
+    assert calls[-1]['terms']==[]
+    checks.append('switching library scope with focus in the terms field drops prior terms, keeps protection')
     n=count();card.locator('#chatfiles').set_input_files(file('HOLD SWITCH'))
     expect(card.locator('.qx-privacy')).to_have_attribute('data-busy','true')
     page.evaluate("document.documentElement.dataset.qxSessionId='synthetic-second-session'")
     expect(check).not_to_be_checked();assert held;release();page.wait_for_timeout(100);assert count()==n
     check.check();mode.select_option('deep');page.evaluate('delete document.documentElement.dataset.qxSessionId')
     expect(mode).to_have_value('deep');settle();checks.append('session switch refuses old-batch replay')
+    page.evaluate("document.documentElement.dataset.qxSessionId='synthetic-second-session'")
+    expect(check).to_be_checked()
+    card.locator('textarea').fill('仅原案可见的补充词')
+    n=count();card.locator('#chatfiles').set_input_files(file());wait(n+1);settle()
+    previous=calls[-1]['context'];assert calls[-1]['terms']==['仅原案可见的补充词']
+    page.evaluate("window.dispatchEvent(new CustomEvent('qx-knowledge-binding-changed',{detail:{session:'synthetic-second-session'}}))")
+    expect(card.locator('textarea')).to_have_value('',timeout=2000)
+    expect(mode).to_have_value('deep')
+    n=count();card.locator('#chatfiles').set_input_files(file());wait(n+1);settle()
+    assert calls[-1]['context']!=previous and calls[-1]['terms']==[]
+    checks.append('same chat reassigned to another project uses a fresh mapping and no previous terms')
     protected=[u for u in uploads if u['body']!='UNCHANGED']
     assert protected and all('姓名：【人物1】' in u['body'] for u in protected)
     assert {'xhr','fetch'}<={u['transport'] for u in uploads}
     checks.append('downstream chat XHR and knowledge fetch carry safe File bytes')
     mode.select_option('standard');mode.select_option('deep');card.locator('textarea').fill('示例姓名（可选）')
-    km.select_option('standard');library.locator('summary').click()
+    km.select_option('standard')
     card.locator('#received').evaluate('(el)=>el.textContent="已添加：深度脱敏文字副本.txt"')
     for width in [1000,420,320]:
         page.set_viewport_size({'width':width,'height':1100});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

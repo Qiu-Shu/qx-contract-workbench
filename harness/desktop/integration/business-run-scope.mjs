@@ -49,6 +49,13 @@ const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id);
 const same=(scope,b)=>b&&scope.bindingProject===b.project&&scope.bindingRevision===b.revision;
 const key=(root,path)=>typeof path==='string'?relative(root,resolve(root,path)).split(sep).join('/'):null;
 
+// Match CaseStore's request payload. Retain only the fingerprint and request ID until the session records success.
+function reviewKey({case_id,kind,content,source='',supersedes='',citations,extra_clause_candidates}){
+  const payload=[case_id,kind,content,source,supersedes,citations||[],extra_clause_candidates||[]];
+  return createHash('sha256').update(JSON.stringify(payload,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+    ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)).digest('hex');
+}
+
 async function readIndex(workspace,read){
   let db;
   try{
@@ -134,6 +141,8 @@ export function installBusinessRunScope(ctx,store,workspace){
     const uploads=admittedUploads(ctx,workspace,messages,original?.bindingProject===b.project?original.uploads:[]);
     const scope={runId:reuse?original.runId:randomUUID(),profileId,contextGeneration,sessionId:id,turn,
       bindingProject:b.project,bindingRevision:b.revision,...(isCaseId(b.project)&&{caseId:b.project}),materialVersions,uploads};
+    if(original?.pendingReviews&&original.profileId===profileId&&original.contextGeneration===contextGeneration)
+      scope.pendingReviews=original.pendingReviews;
     const user=messages?.findLast(m=>m.role==='user'&&m.source?.kind==='user');
     const userText=messageText(user);
     const autoDraft=/(?:word|docx|出稿|起草|拟写|拟稿|草拟|成稿|文书.{0,8}(?:准备|生成)|(?:写|拟|生成|准备|备好).{0,18}(?:申请|诉状|合同|协议|函|清单|文书|一份))/i.test(userText);
@@ -164,6 +173,19 @@ export function installBusinessRunScope(ctx,store,workspace){
         run.scope={...run.scope,draftFollowup:run.deliveredQuestion};save(run);
       }
       live.delete(run.scope.sessionId);return;
+    }
+    if(event.type==='tool/result'&&run.scope.pendingReviews&&current(run)){
+      const message=event.data.message,record=unpackKnowledgeResult(message);
+      if(record?.id&&record.case_id===run.scope.caseId){
+        for(const [key,pending] of Object.entries(run.scope.pendingReviews)){
+          if(pending.callId===message.toolCallId&&pending.id===record.request_id){
+            delete run.scope.pendingReviews[key];
+            if(!Object.keys(run.scope.pendingReviews).length)delete run.scope.pendingReviews;
+            save(run);
+            break;
+          }
+        }
+      }
     }
     if(event.type==='tool/result'&&event.data.message?.toolCallId===run.fieldRecordCall&&run.fieldRecordCall){
       run.fieldRecordCall=null;
@@ -226,8 +248,12 @@ export function installBusinessRunScope(ctx,store,workspace){
       if(run.resumed)assertCaseRecordDraft(args.data||args,run.templateReads,run.userText,[...run.templateSources.keys()]);
     }
     if(create&&(scope.caseId||run.creating||run.createdCase))scopeError();
-    const owner=args.case_id??args.spec?.case_id;
-    if(owner!==undefined&&(!scope.caseId||owner!==scope.caseId))scopeError();
+    if(args.case_id!==undefined&&(!scope.caseId||args.case_id!==scope.caseId))scopeError();
+    if(tool==='generate_judge_dossier'){
+      const spec=args.spec;
+      if(!spec||typeof spec!=='object'||Array.isArray(spec)||spec.case_id&&spec.case_id!==scope.caseId)scopeError();
+      if(scope.caseId)exec.arguments={...args,spec:{...spec,case_id:scope.caseId}};
+    }
     if(args.hearing_id){
       const hearing=await readIndex(workspace,db=>db.prepare('SELECT case_id FROM legal_hearings WHERE id=?').get(args.hearing_id));
       if(!scope.caseId||hearing?.case_id!==scope.caseId)scopeError();
@@ -274,6 +300,15 @@ export function installBusinessRunScope(ctx,store,workspace){
       }
     }
     if(!current(run)||exec.signal?.aborted||!await matchesBinding(run))scopeError();
+    // Explicit IDs already travel with the saved tool call. A rejected ID must never poison an automatic retry.
+    if(tool==='record_case_note'&&scope.caseId&&!args.request_id&&['review','contract_review'].includes(args.kind)){
+      const key=reviewKey(exec.arguments);
+      const pending=run.scope.pendingReviews??={};
+      const request_id=pending[key]?.id||randomUUID();
+      pending[key]={id:request_id,callId:exec.callId};
+      save(run);
+      exec.arguments={...exec.arguments,request_id};
+    }
     if(create){if(run.creating||run.createdCase)scopeError();run.creating=true;}
     try{
       const result=await next(),value=unpackKnowledgeResult(result);

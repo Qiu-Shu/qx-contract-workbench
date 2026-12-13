@@ -1,0 +1,205 @@
+{
+  "method": "2026-11-30 before full FTS activation; eight results per request, same cursor/limit for next page until ten unique source/article locations. Unscoped short queries have no mandatory law/answer. Gold is engineering source retrieval, not lawyer grading.",
+  "thresholds": {
+    "exact": 1.0,
+    "mixed_recall_at_10": 0.95,
+    "warm_first_page_p95_ms": 1500
+  },
+  "zip_sha256": "c15a8ba272e3ffebfef36e3cd8bcf23d6422293ac100d0be8edd7c90adeb6a80",
+  "dataset_commit": "f48860eb19ffa7e40b5a9f914e1aebaa094cd676",
+  "rows": [
+    {
+      "id": "R01",
+      "group": "exact",
+      "category": "contract",
+      "query": "民法典第577条",
+      "required": [
+        {
+          "file_sha256": "b572d00fff2211c0d5eed4e790ae05efe251099784f69dc382d3418b1eda5dbf",
+          "article": "第五百七十七条"
+        },
+        {
+          "file_sha256": "54a55e11e1f025e93c0a21863eaf800f1458feb7ebbc6218f66a09633cff4db5",
+          "article": "第五百七十七条"
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "group": "exact",
+      "category": "contract",
+      "query": "民法典第六百八十一条",
+      "required": [
+        {
+          "file_sha256": "b572d00fff2211c0d5eed4e790ae05efe251099784f69dc382d3418b1eda5dbf",
+          "article": "第六百八十一条"
+        },
+        {
+          "file_sha256": "54a55e11e1f025e93c0a21863eaf800f1458feb7ebbc6218f66a09633cff4db5",
+          "article": "第六百八十一条"
+        }
+      ]
+    },
+    {
+      "id": "R03",
+      "group": "exact",
+      "category": "company",
+      "query": "中华人民共和国公司法第54条",
+      "required": [
+        {
+          "file_sha256": "6bc213c618018f7261d51f18a7f81a3e877b8df35ffcee403d0f66646506b677",
+          "article": "第五十四条"
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "group": "exact",
+      "category": "family",
+      "query": "最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）第6条",
+      "required": [
+        {
+          "file_sha256": "798be5cd3a8a2f08e903691e52796f46bc44b9e143db2f720aeab342de30ded4",
+          "article": "第六条"
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "group": "exact",
+      "category": "version",
+      "query": "刑法第165条",
+      "required": [
+        {
+          "file_sha256": "7aac6a02d2279c83ce32bec3e836908b2bf18c12420ed67f3a3e427a550053c1",
+          "article": "第一百六十五条"
+        },
+        {
+          "file_sha256": "e48561dc3f95abb2fae83abb7208a60637596ab75e220e3c403d571101edd829",
+          "article": "第一百六十五条"
+        }
+      ]
+    },
+    {
+      "id": "R06",
+      "group": "exact",
+      "category": "version",
+      "query": "刑法第17条之一",
+      "required": [
+        {
+          "file_sha256": "7aac6a02d2279c83ce32bec3e836908b2bf18c12420ed67f3a3e427a550053c1",
+          "article": "第十七条之一"
+        },
+        {
+          "file_sha256": "e48561dc3f95abb2fae83abb7208a60637596ab75e220e3c403d571101edd829",
+          "article": "第十七条之一"
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "group": "short",
+      "category": "diagnostic",
+      "query": "抵押",
+      "required": []
+    },
+    {
+      "id": "R08",
+      "group": "short",
+      "category": "diagnostic",
+      "query": "担保",
+      "required": []
+    },
+    {
+      "id": "R09",
+      "group": "short",
+      "category": "diagnostic",
+      "query": "时效",
+      "required": []
+    },
+    {
+      "id": "R10",
+      "group": "mixed",
+      "category": "contract",
+      "query": "民法典 采取补救措施或者赔偿损失",
+      "required": [
+        {
+          "file_sha256": "b572d00fff2211c0d5eed4e790ae05efe251099784f69dc382d3418b1eda5dbf",
+          "article": "第五百七十七条"
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "group": "mixed",
+      "category": "contract",
+      "query": "保证合同 保障债权的实现",
+      "required": [
+        {
+          "file_sha256": "b572d00fff2211c0d5eed4e790ae05efe251099784f69dc382d3418b1eda5dbf",
+          "article": "第六百八十一条"
+        }
+      ]
+    },
+    {
+      "id": "R12",
+      "group": "mixed",
+      "category": "contract",
+      "query": "民法典 不转移财产的占有",
+      "required": [
+        {
+          "file_sha256": "b572d00fff2211c0d5eed4e790ae05efe251099784f69dc382d3418b1eda5dbf",
+          "article": "第三百九十四条"
+        }
+      ]
+    },
+    {
+      "id": "R13",
+      "group": "mixed",
+      "category": "company",
+      "query": "公司法 股东提前缴纳出资",
+      "required": [
+        {
+          "file_sha256": "6bc213c618018f7261d51f18a7f81a3e877b8df35ffcee403d0f66646506b677",
+          "article": "第五十四条"
+        }
+      ]
+    },
+    {
+      "id": "R14",
+      "group": "mixed",
+      "category": "company",
+      "query": "公司法人独立地位 股东有限责任",
+      "required": [
+        {
+          "file_sha256": "6bc213c618018f7261d51f18a7f81a3e877b8df35ffcee403d0f66646506b677",
+          "article": "第二十三条"
+        }
+      ]
+    },
+    {
+      "id": "R15",
+      "group": "mixed",
+      "category": "family",
+      "query": "婚姻家庭编的解释 持续性、经常性的家庭暴力",
+      "required": [
+        {
+          "file_sha256": "798be5cd3a8a2f08e903691e52796f46bc44b9e143db2f720aeab342de30ded4",
+          "article": "第一条"
+        }
+      ]
+    },
+    {
+      "id": "R16",
+      "group": "mixed",
+      "category": "family",
+      "query": "婚姻家庭编的解释 补办结婚登记",
+      "required": [
+        {
+          "file_sha256": "798be5cd3a8a2f08e903691e52796f46bc44b9e143db2f720aeab342de30ded4",
+          "article": "第六条"
+        }
+      ]
+    }
+  ]
+}

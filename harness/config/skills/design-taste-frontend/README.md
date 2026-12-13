@@ -1,81 +1,13 @@
-# tasteskill v2 (`design-taste-frontend`)
+# Taste Skill 2.5.1 庭序离线版
 
-A design skill for coding agents, built from a study of 247 curated sites (One Page Love and Awwwards
-Sites of the Day, October 2026). It gives an agent an art direction instead of letting it fall back on
-the average landing page, holds it to a strict no-ornament house style, and makes it look at its own
-render before calling the work done.
+来源为 [Leonxlnx/taste-skill v2.5.1](https://github.com/Leonxlnx/taste-skill/tree/f6b76575f949707b4e3c37cd86cb44b0b98643e8/skills/taste-skill)，提交 `f6b76575f949707b4e3c37cd86cb44b0b98643e8`。本目录保留[上游 MIT 许可证](LICENSE)。
 
-## How it works
+| 文件 | 来源与适配 |
+|---|---|
+| SKILL.md、references/layout-v4.md、references/system.md | 上游入口、网格、正文与无障碍规则的选用部分，附庭序报告分流、离线与打印要求 |
+| scripts/start.mjs、scripts/lib/color.mjs、library/*.json | 上游配色选择、品牌色、字体组合与对比度计算。保留两份完整数据。颜色模块摘自 assets/effects/fx.js；输出只包含可内联的 CSS，字体在本地查找；不设置构建钩子，支持 --no-record |
+| assets/diagrams/、references/diagrams.md | 上游图示运行时、CSS 和入口。调整注释示例，使模块可直接内联；两份预设去掉第三方图标引用；附庭序示例 |
+| scripts/shoot.mjs | 上游原版，使用本地浏览器创建页面截图 |
+| assets/charts.js、references/app-screens.md | 庭序原有 Taste Skill v2 的数值图表及其选型说明节选，继续按同一 MIT 许可保留。图表脚本 SHA-256 为 `a7e916594729576b7c7e37048a68508a3243fe8fbc9654775cd245232e9f8100` |
 
-1. **Inventory.** The agent lists what only this client has: the name and what it means, the street,
-   the numbers, the one constraint, the materials, the hours.
-2. **Draw.** `scripts/draw.mjs` deals three of 20 directions (each an idea engine seen on the
-   strongest studied sites); the agent picks the one that can carry something from the inventory, and
-   the script deals the rest: a hero composition, section compositions, a type system of real free
-   fonts, a palette, photographs, a motion, studied references, and under every blueprint a list of
-   where it disagrees with the house rules. Recent draws are remembered so projects do not repeat.
-3. **Idea and live thing.** One sentence tying the client's own material to the direction's device,
-   checked against the nearest competitor, and one thing the visitor can do on the page.
-4. **Build** from the sheet, words first, full content. When the project has no photographs of its
-   own, `scripts/assets.mjs` finds real pictures of the subject's world in open collections (its
-   street in old postcards, old maps, its materials, engravings of its trade, museum objects of its
-   kind), downloads them into the project and records their credits; the subject is drawn in code
-   only where no honest picture exists.
-5. **Gate.** `scripts/lint.mjs` (source) and `scripts/inspect.mjs` (real browser, 1440 / 768 / 390)
-   measure the house rules: headlines of two lines or fewer, no eyebrow labels, no monospace, no
-   01/02/03, no thin rules, no gradients, no resting shadows, no cream-and-terracotta, no violet, and
-   the faults blind jurors punished: no focal point, empty screens, text covered or cut, long pins,
-   sideways rows, faded text.
-6. **Look.** The inspector saves screenshots; the agent critiques them with an Awwwards-weighted
-   rubric, fixes the top three problems and repeats, at most three rounds.
-
-Five rounds of blind tests against a no-skill baseline and another design skill are recorded in
-`references/research.md` §11.
-
-## Contents
-
-```
-SKILL.md                 the run, the house rules, the laws
-references/              copy, type, colour, layout, imagery, motion, critique, tells, research
-scripts/draw.mjs         deal options / a direction / reprint / redraw; --alternatives, --photos, --site
-scripts/assets.mjs       search open image collections (Openverse, Wikimedia Commons, Art Institute of
-                         Chicago, the Met) and, with --video, real footage (Wikimedia Commons, Internet
-                         Archive, NASA); --get downloads with the credit, --credits prints them
-scripts/lint.mjs         static scan for banned patterns and stock phrases
-scripts/inspect.mjs      render, measure, photograph
-scripts/lib/             zero-dependency Chrome DevTools client, the in-page probe, the rules
-library/                 directions (20), heroes, sections, type systems, palettes, photographs,
-                         studied sites, motions
-assets/base.css, base.js an optional neutral foundation
-evals/evals.json         six briefs for testing the skill against a no-skill baseline
-```
-
-## Requirements
-
-Node 22 or newer and an installed Chrome, Edge or Chromium for `inspect.mjs` (it drives the browser
-over the DevTools protocol with Node's built-in WebSocket; nothing is installed). `draw.mjs`,
-`lint.mjs` and `assets.mjs` run on Node 18+; `assets.mjs` needs network access and no API keys. Set
-`CHROME_PATH` if the browser is somewhere unusual.
-
-## Install
-
-Copy this folder to your skills directory, for example `~/.claude/skills/design-taste-frontend/`, or keep it in
-a repository under `.claude/skills/`.
-
-## Notes
-
-- Photographs in the library are served by Lorem Picsum from Unsplash, under the Unsplash licence.
-  They are placeholders for atmosphere; replace them with the project's own pictures.
-- Pictures found with `assets.mjs` keep their own licences. By default it offers only CC0, public
-  domain, CC BY and CC BY-SA, and `--get` records the title, creator, licence and source of every
-  download in `assets/credits.json`. The page must carry the credits (`--credits` prints them).
-- `assets.mjs --video` finds short clips of the subject's world, takes a 720p-or-smaller rendition,
-  refuses files over 25 MB unless `--max-mb` is passed, and saves a poster frame with each clip; how
-  to use one on a page (muted loop, poster, stopped under reduced motion) is in
-  `references/imagery.md` §11.
-- Fonts are loaded from Google Fonts and Fontshare. Check each face's licence for your use.
-- The scores in `references/research.md` are model judgements from screenshots, not Awwwards scores.
-- The draw history lives in `~/.taste-skill/history.json` (set `TASTE_SKILL_HISTORY` to move it).
-  Delete it to reset.
-- A build takes an agent roughly 30–45 minutes and a few hundred thousand tokens with the full
-  look-and-fix loop; most of that is finding or drawing pictures when a project has no photographs.
+不随包分发第三方照片、字体文件、商标图标、3D 模型、演示素材、整站营销验收器或停止钩子。脚本无需安装 npm 依赖。庭序报告适配及调用示例见 [SKILL.md](SKILL.md)。

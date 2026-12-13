@@ -5,8 +5,10 @@ See privacy_sources.md for sources, scope and deliberate limitations.
 """
 import argparse
 from contextlib import closing, contextmanager
+import csv
 import hashlib
 import hmac
+from itertools import chain, pairwise
 import json
 import os
 from pathlib import Path
@@ -123,7 +125,11 @@ _INLINE_PERSON = _HAN+r'(?:'+_NAME_JOIN+_HAN+r'){1,3}'
 # Unknown line-wrapped names only join a final single character, never a following word/field.
 _BROKEN_PERSON = _HAN+r'(?:'+_NAME_JOIN+_HAN+r'){1,2}[ \t]{0,4}'+_OCR_NEWLINE+r'(?!'+_NEXT_FIELD+r')'+_HAN
 _PERSON_VALUE = r'(?:'+_BROKEN_PERSON+'|'+_INLINE_PERSON+r'|[\u3400-\u9fff·]{2,8})'
-_PERSON_LABEL = r'(?:姓名|联系人(?:及联系方式)?|法定代表人|负责人|经办人|签署人|委托代理人|法定代理人|原告|被告|申请人|被申请人|甲方|乙方)'
+_PERSON_LABEL = (r'(?:(?:对方|对手|付款方|收款方)?(?:户名|账户名|联系人(?:及联系方式)?)|'
+                 r'姓名|法定代表人|授权代表|负责人|经办人|签署人|签字人|签约人|委托人|受托人|'
+                 r'证人(?:姓名)?|(?:证据)?提供人|提交人|接收人|签收人|持有人|持卡人|持证人|'
+                 r'(?:委托诉讼|诉讼|委托|法定)?代理人|收件人|收款人|付款人|原告|被告|申请人|被申请人|甲方|乙方)'
+                 r'(?:[（(]自然人[）)])?')
 _LABEL_NAMES = re.compile(_PERSON_LABEL +
     r'[ \t]*[:：](?![ \t]*'+_NEXT_FIELD+r')[ \t]*(?:\r?\n[ \t]*(?!'+_NEXT_FIELD+r'))?(?P<value>'+_PERSON_VALUE+r')(?=$|[\s，。；:：、,;.（(])')
 _TITLE_NAMES = re.compile(r'(?<![\u3400-\u9fff])(?P<value>'+_BROKEN_PERSON+'|'+_INLINE_PERSON+r')(?:先生|女士)')
@@ -135,7 +141,7 @@ _CONTEXT_NAMES = [
     re.compile(r'(?<![\u3400-\u9fffA-Za-z0-9])(?P<value>'+_CONTEXT_PERSON+r')(?=将[^。；;\n\r]{1,80}?转交给)'),
     re.compile(r'转交给[ \t]*(?P<value>'+_CONTEXT_PERSON+r')(?=$|[\s，。；:：、,;.（(])'),
 ]
-_ADDRESS_LABEL = r'(?:住所地?|住址|联系地址|送达地址|通讯地址|地址|户籍地|居住地)'
+_ADDRESS_LABEL = r'(?:住所地?|(?:家庭|现)?住址|(?:联系|送达|通讯|通信|邮寄|收件|家庭|户籍)?地址|户籍地|居住地)'
 _ADDRESSES = re.compile(
     _ADDRESS_LABEL + _FIELD_VALUE_START +
     rf'(?P<value>(?:(?!{_NEXT_COLUMN.pattern})[^\n\r，,。；;]){{3,120}})')
@@ -143,22 +149,32 @@ _STREET = re.compile(r'[\u3400-\u9fff]{2,30}(?:省|市|区|县)[\u3400-\u9fff0-9
                      r'(?:路|街|巷|弄)[0-9一二三四五六七八九十百\-]{1,10}号(?:[0-9A-Za-z一二三四五六七八九十栋幢单元室楼层\-]{0,20})')
 _ORGANIZATIONS = re.compile(
     r'[\u3400-\u9fffA-Za-z0-9（）()·]{2,80}?'
-    r'(?:'+'|'.join(_OCR_GAP.join(word) for word in ('有限责任公司','股份有限公司','有限公司','合伙企业',
+    r'(?:银行(?:股份有限公司|有限责任公司)?[\u3400-\u9fff]{1,20}(?:支行|分行)|'
+    +'|'.join(_OCR_GAP.join(word) for word in ('有限责任公司','股份有限公司','有限公司','合伙企业',
                    '律师事务所','会计师事务所','研究院','研究所','医院','学校','银行'))+r')')
-_NUMBER_LABEL = r'(?:银行卡(?:号)?|银行账号|银行账户|收款账号|账户号码|账号|身份证(?:号码|号)?|统一社会信用代码|护照(?:号码|号)?)'
+_NUMBER_LABEL = (r'(?:银行卡(?:号)?|卡号|(?:银行|对方|对手|收款方?|付款方?)(?:账号|账户)|账户号码|账号|'
+                 r'(?:居民)?身份证(?:号码|号)?|公民身份号码|证件号码?|统一社会信用代码|护照(?:号码|号)?)')
+_BUSINESS_REFERENCE = re.compile(r'(?:交易流水号|银行流水号|合同编号|运单号|订单号)[ \t]*:[ \t]*$')
+_PHONE_LABEL = r'(?:联系电话|固定电话|电话|手机(?:号码|号)?|座机|传真|联系方式)'
+_LABELED_PHONE = re.compile(_PHONE_LABEL + r'[ \t]*:?[ \t]*(?P<value>(?:\+?86[ \-]?)?'
+                            r'(?:0\d{9,11}|1[3-9]\d(?:[ \-]|\r?\n)?\d{4}(?:[ \-]|\r?\n)?\d{4}))(?!\d)')
 _LABELED_NUMBERS = re.compile(r'(?P<label>' + _NUMBER_LABEL + ')' +
     r'\s*[:：]?\s*(?P<value>[A-Za-z0-9][A-Za-z0-9 \-]{5,35}[A-Za-z0-9])')
+# One code point per original character, so review and restoration retain the exact OCR spelling.
+_IDENTIFIER_VIEW = {n: n - 0xfee0 for n in range(0xff01, 0xff5f)}
+_IDENTIFIER_VIEW.update(str.maketrans({c: ' ' for c in '\u00a0\u2007\u200b\u202f\u3000'}))
 _PATTERNS = [
-    ('邮箱', re.compile(r'(?<![\w.+\-])[-\w.+]+@[\w\-]+(?:\.[\w\-]+)+')),
+    ('邮箱', re.compile(r'(?<![\w.+\-])(?:[\u3400-\u9fff]*(?:邮箱|邮件)(?=[A-Za-z0-9]))?'
+                      r'(?P<value>[-\w.+]+@[\w\-]+(?:\.[\w\-]+)*\.(?:[a-zA-Z]{2,63}(?=[\u3400-\u9fff])|[\w\-]+))')),
     ('身份证', re.compile(r'(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)')),
     ('电话', re.compile(r'(?<!\d)(?:\+?86[ \-]?)?1[3-9]\d(?:[ \-]?\d){8}(?!\d)')),
-    ('电话', re.compile(r'(?<!\d)(?:\+?86[ \-]?)?0\d{2,3}[ \-]\d{7,8}(?:[ \-]\d{1,6})?(?!\d)')),
+    ('电话', re.compile(r'(?<!\d)(?:\+?86[ \-]?)?(?:0\d{2,3}[ \-]|\(0\d{2,3}\)[ \-]?)\d{7,8}(?:[ \-]\d{1,6})?(?!\d)')),
     ('组织代码', re.compile(r'(?<![A-Za-z0-9])[159Y][1239]\d{6}[0-9A-HJ-NPQRTUWXY]{10}(?![A-Za-z0-9])')),
 ]
 
 # Only explicit naming contexts establish a brand/product identity. Quotation
 # marks alone, and generic technical/organization categories, are not identities.
-_GENERIC_VALUES = {'四轮驱动产品体系', '合同', '协议', '技术服务', '服务', '学校', '机构', '企业', '公司', '产品',
+_GENERIC_VALUES = {'四轮驱动产品体系', '合同', '协议', '技术服务', '服务', '学校', '机构', '企业', '公司', '产品', '开户银行',
                    '品牌', '模型', '系统', '平台', '相关资料', '知名', '自有', '自主', '旗下',
                    '甲方', '乙方', '丙方', '丁方', '双方', '本公司', '该公司', '本合同', '本协议',
                    '本项目', '采购方', '供应方', '买方', '卖方', '委托方', '受托方'}
@@ -209,7 +225,8 @@ _ASSOCIATION_APPOINTMENT = re.compile(
     r'(?P<value>(?:中国|全国|[\u3400-\u9fff]{2,8}(?:省|市|区))[^\n\r，,。；;]{2,50}?'
     r'(?:协会|学会|联合会)[^\n\r，,。；;]{0,65}?(?:实施运营单位|实施单位|运营单位|授权单位|指定单位|会员单位))')
 _HONORS = re.compile(r'(?:曾获(?:得)?|获得|获评|荣获|被授予|入选)\s*[“"《]?'
-                     r'(?P<value>[^\n\r，,。；;“”"《》]{2,70}?(?:一等奖|二等奖|三等奖|特等奖|金奖|银奖|铜奖|荣誉称号|优秀企业|示范企业))')
+                     r'(?P<value>(?:(?!\d\s*[万亿]?元)[^\n\r，,。；;“”"《》]){2,70}?'
+                     r'(?:一等奖|二等奖|三等奖|特等奖|金奖|银奖|铜奖|荣誉称号|优秀企业|示范企业))')
 _DEEP_KINDS = {'资质头衔', '机构覆盖规模', '荣誉'}
 
 # Only an explicit project declaration establishes a repository identity. Other
@@ -370,14 +387,21 @@ def _profile_quantity(text, start):
 
 
 def _labelled_numbers(text):
-    for match in _LABELED_NUMBERS.finditer(text):
+    identifiers = text.translate(_IDENTIFIER_VIEW)
+    for match in _LABELED_PHONE.finditer(identifiers):
+        yield text[match.start('value'):match.end('value')], '电话'
+    for match in _LABELED_NUMBERS.finditer(identifiers):
+        if re.fullmatch(r'(?:19|20)\d\d-\d{1,2}-\d{1,2}', match['value']):
+            continue
         label = match['label']
-        kind = '身份证' if '身份证' in label else '组织代码' if '信用代码' in label else '护照' if '护照' in label else '银行账号'
-        yield match['value'], kind
+        kind = ('身份证' if '身份' in label else '证件号' if '证件' in label else
+                '组织代码' if '信用代码' in label else '护照' if '护照' in label else '银行账号')
+        yield text[match.start('value'):match.end('value')], kind
 
 
 def _candidates(text, custom_terms, privacy_mode='standard', *, markdown=False):
     found = {}
+    references = set()
     # Blank paired delimiters in the matching view; group offsets still index the source.
     field_text = text
     if markdown:
@@ -401,19 +425,28 @@ def _candidates(text, custom_terms, privacy_mode='standard', *, markdown=False):
     repos = _declared_repositories(text)
     for repo in sorted(repos):
         add(repo, '仓库')
+    identifiers = text.translate(_IDENTIFIER_VIEW)
     for kind, pattern in _PATTERNS:
-        for match in pattern.finditer(text):
-            add(match.group(), kind)
+        for match in pattern.finditer(identifiers):
+            start, end = match.span(match.lastgroup or 0)
+            # Restrict only the phone heuristic. An actual contact elsewhere,
+            # an existing mapping or a custom term still masks every occurrence.
+            if (kind == '电话' and re.fullmatch(r'1[3-9]\d{9}', identifiers[start:end])
+                    and _BUSINESS_REFERENCE.search(identifiers, max(0, start-24), start)):
+                references.add(text[start:end])
+                continue
+            add(text[start:end], kind)
     for value, kind in _labelled_numbers(text):
         add(value, kind)
     for match in _ORGANIZATIONS.finditer(text):
         value = re.sub(r'^(?:本合同由|甲方|乙方|原告|被告|申请人|被申请人|与|和|向|由|及)+', '', match.group())
         if value.count('\n')<=1 and not _generic_organization(re.sub(r'\s+','',value)):
             add(value, '组织')
-    for pattern in (_LABEL_NAMES, _TITLE_NAMES):
-        for match in pattern.finditer(text):
-            if match['value'].count('\n')<=1 and _field_name(match['value']):
-                add(match['value'], '姓名')
+    for value in _labelled_names(text):
+        add(value, '姓名')
+    for match in _TITLE_NAMES.finditer(text):
+        if _field_name(match['value']):
+            add(match['value'], '姓名')
     for pattern in _CONTEXT_NAMES:
         for match in pattern.finditer(text):
             value=match['value']
@@ -469,20 +502,21 @@ def _candidates(text, custom_terms, privacy_mode='standard', *, markdown=False):
         add(match.group(), '地址')
     # Unlabelled long numbers: Luhn filters obvious dates/amounts; labeled account
     # numbers above deliberately need no checksum so OCR errors are still masked.
-    for match in re.finditer(r'(?<!\d)[3-6]\d{15,18}(?!\d)', text):
+    for match in re.finditer(r'(?<!\d)[3-6]\d{15,18}(?!\d)', identifiers):
         if re.match(r'\s*(?:元|万元|亿元)', text[match.end():]):
             continue
         digits = [int(c) for c in match.group()]
         total = sum((n * 2 - 9 if n * 2 > 9 else n * 2) if i % 2 else n
                     for i, n in enumerate(reversed(digits)))
         if total % 10 == 0:
-            add(match.group(), '银行账号')
-    return found
+            add(text[match.start():match.end()], '银行账号')
+    return found, references
 
 
 _MD_ORG_LABEL = r'(?:机构|公司|单位)名称'
-_MD_FIELD_LABEL = re.compile('|'.join((_PERSON_LABEL, _NUMBER_LABEL, _ADDRESS_LABEL, _NAMING_LABEL, _MD_ORG_LABEL)))
-_MD_NON_NAMES = {'待填', '待填写', '未填写', '请填写', '待补充', '待提供', '未提供',
+_MD_FIELD_LABEL = re.compile('|'.join((_PERSON_LABEL, _NUMBER_LABEL, _PHONE_LABEL, _ADDRESS_LABEL, _NAMING_LABEL, _MD_ORG_LABEL)))
+_MD_NON_NAMES = {'待填', '待填写', '未填写', '请填写', '待补充', '待提供', '未提供', '待确认', '不详',
+                 '尚未确定', '未确定', '待确定', '拒绝出庭', '未出庭', '已出庭', '未到庭', '已到庭',
                  '请输入', '请填写姓名', '请输入姓名', '电话', '手机', '邮箱', '地址', '备注'}
 _MD_INLINE = re.compile(r'(?P<mark>\*{1,3}|__|`{1,3})(?P<body>[^*_`\n]+?)(?P=mark)')
 _MD_DIVIDER = re.compile(r'\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*')
@@ -491,7 +525,23 @@ _MD_DIVIDER = re.compile(r'\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*')
 def _field_name(value):
     compact = re.sub(r'\s+', '', value)
     return (_specific_name(compact) and compact not in _MD_NON_NAMES
-            and not _MD_FIELD_LABEL.fullmatch(compact) and not _FORM_PROMPT.fullmatch(compact))
+            and not _MD_FIELD_LABEL.fullmatch(compact) and not _FORM_PROMPT.fullmatch(compact)
+            and not compact.endswith(('先生', '女士')))
+
+
+def _labelled_names(text):
+    for match in _LABEL_NAMES.finditer(text):
+        value = re.sub(r'(先生|女士)$', '', match['value']).rstrip()
+        if value.count('\n') > 1 or not _field_name(value):
+            continue
+        yield value
+        end = match.end()
+        while text.startswith('、', end):
+            following = re.match(r'、[ \t]*(' + _CONTEXT_PERSON + r')(?=$|[\s，。；、,;])', text[end:end+20])
+            if not following or not _person_name(following[1]):
+                break
+            yield following[1]
+            end += following.end()
 
 
 def _markdown_lines(text):
@@ -503,52 +553,136 @@ def _markdown_lines(text):
         yield line, table
 
 
-def _markdown_fields(text):
-    # These views only discover field values. Replacements run on the original Markdown.
-    lines = text.splitlines()
+_AMOUNT_COLUMNS = {label + unit for label in ('金额', '单价', '总价', '付款金额', '合同金额',
+                   '交易金额', '收入金额', '支出金额', '余额', '账户余额', '借方发生额', '贷方发生额')
+                   for unit in ('', '（元）', '(元)')}
+_TABLE_COLUMNS = _AMOUNT_COLUMNS | set('序号 编号 工号 性别 年龄 出生日期 日期 邮箱 电子邮箱 部门 行业 职务 职位 备注 '
+                                      '类型 类别 数量 比例 状态 证件类型'.split())
+
+
+def _field_rows(lines, delimiter):
+    if delimiter == ',':
+        reader = csv.reader(lines)
+        start = 0
+        # The upload worker has already checked and loaded this document. A single
+        # quoted note may be larger than the CSV module's default 128 KiB limit.
+        limit = csv.field_size_limit()
+        try:
+            csv.field_size_limit(max(limit, sum(map(len, lines))))
+            for row in reader:
+                yield row, ''.join(lines[start:reader.line_num])
+                start = reader.line_num
+        finally:
+            csv.field_size_limit(limit)
+    else:
+        for line in lines:
+            yield line.split('\t') if delimiter else None, line
+
+
+def _table_fields(text, delimiter, amount_spans):
+    # Keep offsets in the original text. CSV records can include quoted commas and newlines.
+    lines = text.splitlines(keepends=True)
     headers = []
-    for index, line in enumerate(lines):
-        plain = _MD_INLINE.sub(r'\g<body>', line)
-        if plain != line and (':' in plain or '：' in plain):
-            yield plain, line, ''
-        if '|' not in plain:
+    offset = 0
+    rows = chain(_field_rows(lines, delimiter), [(None, '')])
+    for index, ((row, line), (following, _)) in enumerate(pairwise(rows)):
+        start, offset = offset, offset + len(line)
+        if not delimiter:
+            plain = _MD_INLINE.sub(r'\g<body>', line)
+            if plain != line and (':' in plain or '：' in plain):
+                yield plain, line, ''
+            if '|' not in plain:
+                headers = []
+                continue
+            if _MD_DIVIDER.fullmatch(plain):
+                continue
+            row = re.split(r'(?<!\\)\|', plain.strip().removeprefix('|').removesuffix('|'))
+            heading = index + 1 < len(lines) and '|' in lines[index + 1] and _MD_DIVIDER.fullmatch(lines[index + 1])
+        elif len(row) < 2:
             headers = []
             continue
-        if _MD_DIVIDER.fullmatch(plain):
+        cells = [cell.strip() for cell in row]
+        labels = [cell.rstrip(':：').strip() for cell in cells]
+        if delimiter:
+            # Adjacent column names distinguish headers from alternating label/value pairs.
+            known = [label in _TABLE_COLUMNS or _MD_FIELD_LABEL.fullmatch(label) for label in labels]
+            heading = any(a and b for a, b in zip(known, known[1:]))
+            # With custom columns the only familiar header may be 姓名. Check the
+            # cell directly below it before treating its neighbour as a name.
+            if not heading and following and len(following) == len(labels):
+                heading = any(re.fullmatch(_PERSON_LABEL, label)
+                              and re.fullmatch(_CONTEXT_PERSON, cell.strip())
+                              and _person_name(cell.strip()) and _field_name(cell.strip())
+                              for label, cell in zip(labels, following))
+        if heading:
+            headers = labels
             continue
-        row = plain.strip().removeprefix('|').removesuffix('|')
-        cells = [cell.strip() for cell in re.split(r'(?<!\\)\|', row)]
-        if index + 1 < len(lines) and '|' in lines[index + 1] and _MD_DIVIDER.fullmatch(lines[index + 1]):
-            headers = cells
-            continue
-        label = cells[0].rstrip(':：').strip()
-        if len(cells) >= 2 and _MD_FIELD_LABEL.fullmatch(label):
-            yield label + '：' + cells[1], line, label
+        for label, value in zip(labels[::2], cells[1::2]):
+            if _MD_FIELD_LABEL.fullmatch(label):
+                yield label + '：' + value, line, label
         if len(cells) == len(headers):
+            cursor = 0
             for label, value in zip(headers, cells):
-                label = label.rstrip(':：').strip()
+                position = line.find(value, cursor)
+                if position >= 0:
+                    cursor = position + len(value)
+                    if label in _AMOUNT_COLUMNS and value.isdecimal():
+                        amount_spans.add((start + position, start + cursor))
                 if _MD_FIELD_LABEL.fullmatch(label):
                     yield label + '：' + value, line, label
 
 
-def _redact(text, custom_terms, mapping_path, privacy_mode='standard', *, markdown=False):
-    candidates = _candidates(text, custom_terms, privacy_mode, markdown=markdown)
-    if markdown:
-        for field, line, label in _markdown_fields(text):
-            if label and not re.fullmatch(_PERSON_LABEL + '|' + _NUMBER_LABEL, label):
+_JSON_FIELD = re.compile(r'("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*"|\d+)')
+
+
+def _json_fields(text, amount_spans):
+    # Keep duplicate keys, whitespace and the exact escape sequences for restoration.
+    for match in _JSON_FIELD.finditer(text):
+        key, raw = match.groups()
+        quoted = raw.startswith('"')
+        try:
+            label = json.loads(key).strip()
+            literal = raw[1:-1] if quoted else raw
+            if label in _AMOUNT_COLUMNS and literal.isdecimal():
+                amount_spans.add((match.start(2) + quoted, match.end(2) - quoted))
+            if _MD_FIELD_LABEL.fullmatch(label):
+                value = json.loads(raw) if quoted else raw
+                yield label + '：' + value, literal, label
+        except json.JSONDecodeError:
+            continue
+
+
+def _redact(text, custom_terms, mapping_path, privacy_mode='standard', *, markdown=False, delimiter=None, json_file=False):
+    # Office readers use tabs to delimit cells. An inline field must stop at its cell edge.
+    scan = text.replace('\t', '；') if delimiter == '\t' else text
+    candidates, references = _candidates(scan, custom_terms, privacy_mode, markdown=markdown)
+    if delimiter == '\t':
+        # Some OCR streams separate individual name characters with tabs.
+        for value in _labelled_names(text):
+            if re.fullmatch(_HAN + r'(?:\t' + _HAN + r'){1,3}', value):
+                candidates.setdefault(value, '姓名')
+    amount_spans = set()
+    if markdown or delimiter or json_file:
+        fields = _json_fields(text, amount_spans) if json_file else _table_fields(text, delimiter, amount_spans)
+
+        def add_field(line, value, kind):
+            if value in line:
+                candidates.setdefault(value, kind)
+            elif json_file and '\\' in line:
+                candidates.setdefault(line, kind)
+
+        for field, line, label in fields:
+            if label and not re.fullmatch(_PERSON_LABEL + '|' + _NUMBER_LABEL + '|' + _PHONE_LABEL, label):
                 value = field.partition('：')[2].strip()
-                if (value in line and value not in _MD_NON_NAMES and not _EMPTY_FORM_VALUE.fullmatch(value)
+                if (value not in _MD_NON_NAMES and not _EMPTY_FORM_VALUE.fullmatch(value)
                         and not _MD_FIELD_LABEL.fullmatch(value) and _specific_name(value)):
                     kind = '地址' if re.fullmatch(_ADDRESS_LABEL, label) else (
                         '组织' if re.fullmatch(_MD_ORG_LABEL, label) else '专名')
-                    candidates.setdefault(value, kind)
+                    add_field(line, value, kind)
             for value, kind in _labelled_numbers(field):
-                if value in line:
-                    candidates.setdefault(value, kind)
-            for match in _LABEL_NAMES.finditer(field):
-                value = match['value']
-                if value in line and _field_name(value):
-                    candidates.setdefault(value, '姓名')
+                add_field(line, value, kind)
+            for value in _labelled_names(field):
+                add_field(line, value, '姓名')
     with closing(sqlite3.connect(io_path(mapping_path), timeout=60)) as db, db:
         db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
@@ -562,6 +696,13 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard', *, markdo
         rows = db.execute('SELECT original,kind,token FROM replacements').fetchall()
         mapping = {original: token for original, _, token in rows}
         kinds = {original: kind for original, kind, _ in rows}
+        if references:
+            # Formatting must not expose a known contact as a business reference.
+            phones = {re.sub(r'\D', '', value.translate(_IDENTIFIER_VIEW))[-11:]
+                      for value, kind in (kinds | candidates).items() if kind == '电话'}
+            for number in references:
+                if number.translate(_IDENTIFIER_VIEW) in phones:
+                    candidates.setdefault(number, '电话')
         # Formatting variants get separate reversible tokens; only an established identity supplies their letters.
         for original,kind in (kinds | candidates).items():
             if kind == '地址' and (boundary := _NEXT_COLUMN.search(original)):
@@ -630,14 +771,14 @@ def _redact(text, custom_terms, mapping_path, privacy_mode='standard', *, markdo
             if (original not in custom and candidates.get(original, kinds[original]) == '机构覆盖规模'
                     and not _profile_quantity(text, match.start())):
                 return original
-            if original not in custom and kinds[original] in {'身份证', '电话', '银行账号'}:
+            if original not in custom and candidates.get(original, kinds[original]) in {'身份证', '证件号', '电话', '银行账号'}:
                 before = text[max(0, match.start()-16):match.start()]
                 after = text[match.end():]
                 if markdown:
                     before = re.sub(r'[*_`]', '', before)
                     after = after.lstrip(' *_`\t')
-                if (re.match(r'\s*(?:元|万元|亿元)', after)
-                        or re.search(r'(?:金额|价款|人民币|RMB|CNY|[￥¥])\s*[:：]?\s*$', before)):
+                if (match.span() in amount_spans or re.match(r'\s*(?:元|万元|亿元)', after)
+                        or re.search(r'(?:金额|余额|价款|人民币|RMB|CNY|[￥¥])\s*[:：]?\s*$', before)):
                     return original
             count += 1
             return mapping[original]
@@ -704,7 +845,11 @@ def prepare_upload(source_path, vault_dir, document_id=None, custom_terms=None, 
             context_dir = _private_child(vault, 'contexts', hashlib.sha256(context_id.encode()).hexdigest())
             context_dir.mkdir(exist_ok=True)
             mapping_path = _private_child(vault, 'contexts', context_dir.name, 'mapping.sqlite')
-        safe, count = _redact(text, custom_terms, mapping_path, privacy_mode, markdown=original.suffix == '.md')
+        markdown = original.suffix == '.md'
+        json_file = original.suffix == '.json'
+        delimiter = ',' if original.suffix == '.csv' else '\t' if '\t' in text and not (markdown or json_file) else None
+        safe, count = _redact(text, custom_terms, mapping_path, privacy_mode, markdown=markdown, delimiter=delimiter,
+                              json_file=json_file)
         safe_dir = _private_child(vault, 'safe')
         safe_dir.mkdir(exist_ok=True)
         # The output name never incorporates a source name, case name or supplied id.

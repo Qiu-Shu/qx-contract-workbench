@@ -15,18 +15,7 @@ function files(root){
  }}
  visit(root);return result;
 }
-function payloadFixture(root,fixed){
- const payload=path.join(root,'payload'),source=path.resolve(__dirname,'..'),stage=require('../packaging/stage.cjs'),manifest=[];
- fs.mkdirSync(payload);
- for(const folder of ['bridge','plugins','legacy','workspace-seed']){fs.mkdirSync(path.join(payload,folder));stage.overlay(path.join(source,folder),path.join(payload,folder),manifest,folder);}
- fs.mkdirSync(path.join(payload,'config'));stage.overlay(path.join(source,'packaging/payload-config'),path.join(payload,'config'),manifest,'config');
- stage.copyBackupConfiguration(source,payload,manifest);stage.copyDesktopRunners(source,payload,manifest);
- fs.mkdirSync(path.join(payload,'runtime'));fs.copyFileSync(path.join(fixed,'runtime/node.exe'),path.join(payload,'runtime/node.exe'));
- fs.cpSync(path.dirname(process.env.QX_TEST_PYTHON),path.join(payload,'runtime/python'),{recursive:true,filter:file=>!file.includes('__pycache__')});
- fs.symlinkSync(path.join(fixed,'node_modules'),path.join(payload,'node_modules'),'junction');
- put(path.join(payload,'config/initialization.json'),{schema:1,id:crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex')});
- return payload;
-}
+const {payloadFixture}=require('../tests/helpers/restore-payload.cjs');
 async function faultChild(requestFile){
  const request=read(requestFile),{boundary,options}=request;
  const freeze=details=>{
@@ -84,7 +73,7 @@ if(process.argv[2]==='--fault-child'){
   assert.ok(evidence&&path.isAbsolute(evidence),'Set an absolute QX_BACKUP_FAULTS_EVIDENCE directory');
   for(const key of ['QX_TEST_APP','QX_TEST_PYTHON','QX_TEST_RESTIC'])assert.ok(process.env[key]&&fs.existsSync(process.env[key]),key);
   fs.mkdirSync(evidence,{recursive:true});
-  const root=fs.mkdtempSync(path.join(evidence,'fault-fixture-')),data=path.join(root,'original'),payload=payloadFixture(root,path.resolve(process.env.QX_TEST_APP));
+  const root=fs.mkdtempSync(path.join(evidence,'fault-fixture-')),data=path.join(root,'original'),payload=payloadFixture(t,root,path.resolve(process.env.QX_TEST_APP),process.env.QX_TEST_PYTHON);
   const temp=path.join(root,'temp');fs.mkdirSync(temp);
   const common={data,payload,python:path.resolve(process.env.QX_TEST_PYTHON),restic:path.resolve(process.env.QX_TEST_RESTIC),password:'synthetic-fault-tests-only-2026'};
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>['systemroot','windir','path','pathext','userprofile','localappdata','appdata','node_path'].includes(key.toLowerCase())));
@@ -127,7 +116,7 @@ if(process.argv[2]==='--fault-child'){
    let finished=false;const exit=new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code,signal)=>{finished=true;resolve({code,signal});});});
    const terminate=()=>{
     assert.equal(finished,false,'fault child already exited');
-    const inspect=childProcess.spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`$p=Get-CimInstance Win32_Process -Filter "ProcessId = ${child.pid}" -ErrorAction Stop; $p | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress`],{encoding:'utf8',windowsHide:true,timeout:15000});
+    const inspect=childProcess.spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); $p=Get-CimInstance Win32_Process -Filter "ProcessId = ${child.pid}" -ErrorAction Stop; $p | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress`],{encoding:'utf8',windowsHide:true,timeout:15000});
     assert.equal(inspect.status,0,inspect.stderr);const identity=JSON.parse(inspect.stdout);
     assert.equal(identity.ParentProcessId,process.pid);assert.equal(path.resolve(identity.ExecutablePath).toLowerCase(),process.execPath.toLowerCase());
     assert.ok(identity.CommandLine.includes(requestFile));assert.ok(identity.CommandLine.includes('--fault-child'));

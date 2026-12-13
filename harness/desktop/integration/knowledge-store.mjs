@@ -28,6 +28,7 @@ export class KnowledgeStore{
     `);
     this.libraryPath=libraryWorkspace&&join(libraryWorkspace,'knowledge','.qx-materials','index.sqlite');
     this.db.function('qx_library_visible',(project,sources,title,content)=>+this.libraryVisible(project,JSON.parse(sources),title+' '+content));
+    this.db.function('qx_resource_visible',(project,document)=>+this.resourceAllowed({project,document}));
     this.db.prepare("INSERT OR IGNORE INTO projects VALUES('inbox','待归属','','active',?)").run(Date.now());
   }
   // Derived notes reference original document IDs; the library remains the authority for their current grants.
@@ -36,15 +37,16 @@ export class KnowledgeStore{
     for(const match of body.matchAll(/\bKB:([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}):/g))documents.add(match[1]);
     return documents;
   }
-  libraryVisible(project,sources,body=''){
+  libraryVisible(project,sources,body='',includeArchived=false){
     const documents=this.sourceDocuments(sources,body);
     if(!documents.size)return true;
     if(!this.libraryPath)return false;
     let library;
     try{
       library=new DatabaseSync(this.libraryPath,{readOnly:true});
-      const grant=library.prepare("SELECT 1 FROM kb_access WHERE document_id=? AND project IN ('*',?) LIMIT 1");
-      return [...documents].every(doc=>typeof doc==='string'&&grant.get(doc,project));
+      // Archived documents may travel with an authorized backup, but cannot feed a new answer.
+      const grant=library.prepare("SELECT 1 FROM kb_access a JOIN kb_documents d ON d.id=a.document_id WHERE a.document_id=? AND a.project IN ('*',?) AND (d.archived=0 OR ?) LIMIT 1");
+      return [...documents].every(doc=>typeof doc==='string'&&grant.get(doc,project,+includeArchived));
     }catch{return false;}finally{library?.close();}
   }
   attachLibrarySources(session,documentsBySeq){
@@ -73,10 +75,10 @@ export class KnowledgeStore{
   getProject(identifier){const row=this.db.prepare('SELECT * FROM projects WHERE id=?').get(id(identifier));if(!row)fail('项目不存在',404);return row;}
   projects(offset=0){return this.db.prepare('SELECT * FROM projects ORDER BY updated DESC,id LIMIT 50 OFFSET ?').all(Math.max(0,Math.min(100000,Number(offset)||0)));}
   resource(project,{document,title}){this.getProject(project);id(document);text(title,120);this.db.prepare('INSERT OR REPLACE INTO resources VALUES(?,?,?)').run(project,document,title);return {project,document,title};}
-  resourceAllowed(row){
-    return !this.libraryPath||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.document)||this.libraryVisible(row.project,[{documents:[row.document]}]);
+  resourceAllowed(row,includeArchived=false){
+    return !this.libraryPath||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.document)||this.libraryVisible(row.project,[{documents:[row.document]}],'',includeArchived);
   }
-  resources(project,offset=0){this.getProject(project);return this.db.prepare('SELECT * FROM resources WHERE project=? ORDER BY document LIMIT 50 OFFSET ?').all(project,Math.max(0,Number(offset)||0)).filter(r=>this.resourceAllowed(r));}
+  resources(project,offset=0){this.getProject(project);return this.db.prepare('SELECT * FROM resources WHERE project=? AND qx_resource_visible(project,document) ORDER BY document LIMIT 50 OFFSET ?').all(project,Math.max(0,Number(offset)||0));}
   sessionsForProject(project){this.getProject(project);return this.db.prepare('SELECT session FROM bindings WHERE project=?').all(project).map(r=>r.session);}
   syncMaterials(session,version,items){
     id(session);text(version,128);if(!Array.isArray(items)||items.length>5000)fail('本次资料索引过多');
@@ -217,6 +219,7 @@ export class KnowledgeStore{
     this.getProject(project);const q=String(query||'').trim().slice(0,300);if(!q)return [];
     const words=[...new Intl.Segmenter('zh',{granularity:'word'}).segment(q)].filter(x=>x.isWordLike&&x.segment.length>=2).map(x=>x.segment);
     const terms=[...new Set([...q.split(/[\s，。；、！？,:;!?]+/).filter(Boolean),...words])].slice(0,12);
+    if(!terms.length)return [];
     const clauses=terms.map(()=>'(instr(title,?)>0 OR instr(content,?)>0)').join(' OR '),args=terms.flatMap(t=>[t,t]);
     const scope=history?"(project=? OR (shared=1 AND state='confirmed'))":"(project=? OR (shared=1 AND kind IN ('rule','preference') AND state='confirmed'))";
     const rank=terms.map(()=>'(CASE WHEN instr(title,?)>0 THEN 2 ELSE 0 END + CASE WHEN instr(content,?)>0 THEN 1 ELSE 0 END)').join('+');
@@ -237,7 +240,8 @@ export class KnowledgeStore{
       else edges.push({data:{id:'belongs-'+e.id,source:p.id,target:e.id,label:'所属',candidate:false}});}
     return {nodes:nodes.slice(0,120),edges:edges.filter(e=>nodes.slice(0,120).some(n=>n.data.id===e.data.source)&&nodes.slice(0,120).some(n=>n.data.id===e.data.target)),hasMore:items.length===50||this.resources(project,offset).length===50};
   }
-  export(){return {format:'qx-layered-knowledge',version:1,created:Date.now(),notice:'仅含分层知识和索引，不含原始对话、资料原件或 API 密钥。',projects:this.db.prepare('SELECT * FROM projects').all(),bindings:this.db.prepare('SELECT * FROM bindings').all(),origins:this.origins(),entries:this.db.prepare('SELECT * FROM entries WHERE qx_library_visible(project,sources,title,content)').all()};}
+  canBackUpEntry(e){return this.libraryVisible(e.project,JSON.parse(e.sources),e.title+' '+e.content,true);}
+  export(){return {format:'qx-layered-knowledge',version:1,created:Date.now(),notice:'仅含分层知识和索引，不含原始对话、资料原件或 API 密钥。',projects:this.db.prepare('SELECT * FROM projects').all(),bindings:this.db.prepare('SELECT * FROM bindings').all(),origins:this.origins(),entries:this.db.prepare('SELECT * FROM entries').all().filter(e=>this.canBackUpEntry(e))};}
   exportPage(offset=0){
     offset=Number(offset);if(!Number.isSafeInteger(offset)||offset<0)fail('备份分页无效');
     const page=table=>this.db.prepare(`SELECT * FROM ${table} ORDER BY rowid LIMIT 25 OFFSET ?`).all(offset);
@@ -250,11 +254,10 @@ export class KnowledgeStore{
       if(e.session&&!bindings.some(b=>b.session===e.session)){const b=this.db.prepare('SELECT * FROM bindings WHERE session=?').get(e.session);if(b){bindings.push(b);dependencies.push(b);}}
       if(e.entry&&!entries.some(x=>x.id===e.entry)){const current=this.db.prepare('SELECT * FROM entries WHERE id=?').get(e.entry);if(current){entries.push(current);dependencies.push(current);}}
     }
-    const visible=e=>this.libraryVisible(e.project,JSON.parse(e.sources),e.title+' '+e.content);
-    const kept=entries.filter(visible),allowed=new Set(kept.map(e=>e.id));
+    const kept=entries.filter(e=>this.canBackUpEntry(e)),allowed=new Set(kept.map(e=>e.id));
     return {format:'qx-layered-knowledge',version:1,created:Date.now(),projects,origins,bindings,entries:kept,
-      revisions:revisions.filter(r=>allowed.has(r.entry)&&this.libraryVisible(r.project,[],r.title+' '+r.content)),
-      resources:resources.filter(r=>this.resourceAllowed(r)),next};
+      revisions:revisions.filter(r=>allowed.has(r.entry)&&this.libraryVisible(r.project,[],r.title+' '+r.content,true)),
+      resources:resources.filter(r=>this.resourceAllowed(r,true)),next};
   }
   restore(data){
     if(data?.format!=='qx-layered-knowledge'||data.version!==1)fail('备份格式不符');

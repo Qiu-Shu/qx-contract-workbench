@@ -12,7 +12,7 @@ import sys
 import os
 from uuid import UUID
 
-from store import MaterialStore
+from store import MaterialStore, io_target
 from schema_recovery import ensure_schema, open_db
 
 
@@ -151,9 +151,12 @@ class KnowledgeStore:
             raise ValueError('资料名称须为 1–240 字，分类不超过 80 字。')
         with self.store.db() as db:
             if db.execute('SELECT 1 FROM kb_documents WHERE id=?',(identifier,)).fetchone():
-                self._document(db,identifier,allow_archived=True)
+                previous = self._document(db, identifier, allow_archived=True)
+                # MaterialStore.register replaces a changed index. Reject a different
+                # original before it can discard a previously cited document's chunks.
+                self._check_source(self.store.safe(previous['path']), previous['sha256'])
         directory = self.store.safe(self.store.root / 'documents' / identifier, internal=True)
-        files = [p for p in directory.iterdir() if p.is_file()]
+        files = [directory / p.name for p in io_target(directory).iterdir() if io_target(p).is_file()]
         if len(files) != 1:
             raise ValueError('上传文件不完整，请重新上传。')
         material = self.store.register(files[0])
@@ -264,7 +267,8 @@ class KnowledgeStore:
             # Inspect only short edges for terms split at the reader's chunk boundary.
             boundary = db.execute('''WITH edges AS (
                 SELECT c.path,c.ordinal,substr(c.text,-299) AS tail,
-                    lead(c.ordinal) OVER w AS next_ordinal,lead(substr(c.text,1,299)) OVER w AS head
+                    lead(c.ordinal) OVER w AS next_ordinal,lead(c.page) OVER w AS next_page,
+                    lead(substr(c.text,1,299)) OVER w AS head
                 FROM chunks c JOIN kb_documents d ON d.path=c.path
                 WHERE '''+visible+''' AND d.archived=0 AND d.state IN ('ready','partial')
                 WINDOW w AS (PARTITION BY c.path ORDER BY c.ordinal))
@@ -272,24 +276,28 @@ class KnowledgeStore:
                     e.tail || e.head AS boundary_text,length(e.tail) AS boundary_position
                 FROM edges e JOIN chunks c ON c.path=e.path AND c.ordinal=e.ordinal
                 JOIN kb_documents d ON d.path=c.path
-                WHERE e.head IS NOT NULL
+                WHERE e.head IS NOT NULL AND (e.next_page IS c.page OR e.next_page=c.page+1)
                 AND (?='' OR d.category=?) AND ('''+
                 ' OR '.join('instr(lower(e.tail || e.head),lower(?))>0' for _ in terms)+
                 ') ORDER BY d.created_at DESC,d.id,c.ordinal', [*self.visible()[1],category,category,*terms])
-            matches=[]; skipped=set();seen=set()
+            matches=[]; skipped=set();seen=set();verified=set()
             for record in chain(rows,boundary):
                 row=dict(record)
                 key=(row['id'],row['ordinal'])
-                if key in seen:continue
+                if key in seen or row['id'] in skipped:continue
                 value=row.get('boundary_text',row['text']); lower=value.lower()
                 positions=[lower.find(term.lower()) for term in terms if term.lower() in lower]
                 if 'boundary_text' in row:
                     edge=row['boundary_position']
                     if not any(0<=lower.find(term.lower())<edge<lower.find(term.lower())+len(term) for term in terms):continue
-                try:
-                    _, material = self._current(db, row)
-                except (ValueError, OSError):
-                    skipped.add(row['id']); continue
+                # A synced replacement can preserve both size and mtime. Check each
+                # source once per query, even if several hits come from that file.
+                if row['id'] not in verified:
+                    try:
+                        self._verify_bytes(db, row)
+                    except (ValueError, OSError):
+                        skipped.add(row['id']); continue
+                    verified.add(row['id'])
                 seen.add(key)
                 if offset:
                     offset -= 1; continue
@@ -328,7 +336,7 @@ class KnowledgeStore:
 
     @staticmethod
     def _check_source(source, expected):
-        with source.open('rb') as stream:
+        with io_target(source).open('rb') as stream:
             if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                 raise ValueError('原件发生变化，不能引用旧索引。')
 
@@ -349,7 +357,7 @@ class KnowledgeStore:
             return {}
         from material_scan import row_preview
         path = self.store.safe(document['path'])
-        with path.open('rb') as original:
+        with io_target(path).open('rb') as original:
             if hashlib.file_digest(original, 'sha256').hexdigest() != document['sha256']:
                 raise ValueError('原件发生变化，不能展示历史页图。')
             original.seek(0)
@@ -424,13 +432,22 @@ class KnowledgeStore:
                 requested.difference_update(row[0] for row in rows)
         return not requested
 
-    def scope_fingerprint(self):
-        visible, params = self.visible()
+    def _scope_fingerprint(self, db):
+        # A shared grant may be revoked while the same document is still accessible
+        # through this project. A pending ZIP must not retain the broader grant.
+        query = 'SELECT d.id,a.project FROM kb_documents d LEFT JOIN kb_access a ON d.id=a.document_id'
+        params = []
+        if self.project is not None:
+            query += " WHERE a.project IN ('*',?)"
+            params.append(self.project)
         digest = hashlib.sha256()
-        with self.store.db() as db:
-            for row in db.execute('SELECT d.id FROM kb_documents d WHERE '+visible+' ORDER BY d.id', params):
-                digest.update(row[0].encode())
+        for row in db.execute(query + ' ORDER BY d.id,a.project', params):
+            digest.update(json.dumps(tuple(row)).encode())
         return digest.hexdigest()
+
+    def scope_fingerprint(self):
+        with self.store.db() as db:
+            return self._scope_fingerprint(db)
 
     def source(self, document_id):
         with self.store.db() as db:
@@ -480,7 +497,10 @@ if __name__ == '__main__':
             from legal_library_adapter import configured_root, read_history
             result = read_history(configured_root(args.workspace), request['args']['receipt'])
         else:
-            result=getattr(KnowledgeStore(args.workspace, project=request.get('project', '*')),request['action'])(**request.get('args',{}))
+            project = request.get('project', '*')
+            if not isinstance(project, str):
+                raise ValueError('知识库项目范围无效。')
+            result=getattr(KnowledgeStore(args.workspace, project=project),request['action'])(**request.get('args',{}))
         print(json.dumps({'ok':True,'result':result},ensure_ascii=False))
     except Exception as error:
         message=str(error) if isinstance(error,ValueError) else '知识库操作未完成，请检查文件和磁盘权限。'

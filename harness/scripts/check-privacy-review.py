@@ -108,6 +108,8 @@ def check_intake_ownership(browser, origin):
         def expect_review():expect(review).to_be_visible(timeout=15000)
         def confirm():review.get_by_role('button',name='确认使用此版本',exact=True).click()
         start_files();expect_review()
+        expect(review.get_by_role('textbox',name='最终入库文字',exact=True)).to_be_visible(timeout=2000)
+        assert '存入资料库' in review.inner_text() and '待发送附件' not in review.inner_text()
         assert review.evaluate("el=>el.closest('dialog:modal')?.classList.contains('qx-kb')"), 'Knowledge review is inert behind the native modal'
         expect(review.locator('header small')).to_contain_text('第 1 / 2 个文件')
         confirm();expect(review.locator('header small')).to_contain_text('第 2 / 2 个文件')
@@ -240,6 +242,8 @@ with (OUT/'stderr.log').open('w',encoding='utf8') as stderr:
             for width in [1280,420,320]:
                 page.set_viewport_size({'width':width,'height':950})
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                assert dialog.evaluate("el=>getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'"), 'Review background is transparent'
+                assert dialog.locator('header button').evaluate('button=>{const r=document.createRange();r.selectNodeContents(button);return r.getClientRects().length===1}')
                 page.screenshot(path=str(OUT/f'review-{width}.png'),full_page=True)
             page.set_viewport_size({'width':1280,'height':950})
             assert count()==0;confirm();wait(1)
