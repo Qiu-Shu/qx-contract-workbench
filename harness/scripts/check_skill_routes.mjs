@@ -50,7 +50,7 @@ async function referenceFiles(folder) {
   return result;
 }
 
-export async function checkSkillRoutes(projectRoot = root, workspace = 'workspace') {
+export async function checkSkillRoutes(projectRoot = root, workspace = 'workspace-seed') {
   const spec = JSON.parse(await readFile(join(projectRoot, 'config/skill-lifecycle.json'), 'utf8'));
   const catalog = JSON.parse(await readFile(join(projectRoot, workspace, 'legal-library/skill-catalog.json'), 'utf8'));
   const disabled = new Set(spec.skills.filter(row => row.action === 'disable').map(row => row.name));

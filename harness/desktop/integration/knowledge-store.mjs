@@ -117,16 +117,37 @@ export class KnowledgeStore{
     });
   }
   bindingInfo(session){return {project:this.binding(session),revision:this.setting('binding-revision:'+session)||0,canUndo:!!this.setting('binding-undo:'+session)};}
+  bindingPreview(session,project){
+    const old=this.bindingInfo(session),from=this.getProject(old.project).title,to=this.getProject(project).title;
+    const records=this.db.prepare('SELECT id,kind,revision,state FROM entries WHERE session=? ORDER BY id').all(session);
+    const change=old.project!==project&&old.project!=='inbox';
+    const confirmation=change&&(records.length||this.setting('automatic-scope:'+session)!==old.project)
+      ?createHash('sha256').update(JSON.stringify([session,old.project,old.revision,project,from,to,records])).digest('hex'):null;
+    return {from,to,expectedProject:old.project,revision:old.revision,entries:records.length,
+      rules:records.filter(e=>e.kind==='rule'||e.kind==='preference').length,confirmation};
+  }
   bind(session,project,options={}){id(session);this.getProject(project);return this.transaction(()=>{
     const old=this.bindingInfo(session);
     if(options.check&&(old.project!==options.expectedProject||old.revision!==options.revision))fail('工作归属已变化，请刷新后重试',409);
     if(old.project!==project){
-      // Scope changes do not change source text. Keep human corrections and capture progress.
       const automatic=this.setting('automatic-scope:'+session)===old.project;
+      if(options.manual){
+        const preview=this.bindingPreview(session,project);
+        if(preview.confirmation&&options.confirmation!==preview.confirmation)fail('请先核对迁移范围，记录如有更新需重新确认。',409);
+      }
       if(options.adoptPrivateResources&&automatic&&this.sessionsForProject(old.project).length===1)
         this.db.prepare('INSERT OR IGNORE INTO resources SELECT ?,document,title FROM resources WHERE project=?').run(project,old.project);
-      for(const row of this.db.prepare('SELECT * FROM entries WHERE session=?').all(session))this.snapshot(row,'scope-moved');
-      this.db.prepare('UPDATE entries SET project=?,shared=0,revision=revision+1,updated=? WHERE session=?').run(project,Date.now(),session);
+      // Automatic adoption of a new case keeps the same work. A correction across projects requires review.
+      const review=old.project!=='inbox'&&(!automatic||options.manual);
+      const previous=this.db.prepare("SELECT state FROM revisions WHERE entry=? AND revision=? AND project=? AND action='scope-moved'");
+      const move=this.db.prepare('UPDATE entries SET project=?,state=?,shared=0,revision=revision+1,updated=? WHERE id=?');
+      for(const row of this.db.prepare('SELECT * FROM entries WHERE session=?').all(session)){
+        const prior=options.undo&&previous.get(row.id,row.revision-1,project);
+        if(options.undo&&!prior)fail('调整后记录已有变化，请重新选择对话并核对迁移范围。',409);
+        this.snapshot(row,'scope-moved');
+        const state=prior?prior.state:review&&['active','confirmed'].includes(row.state)?'pending':row.state;
+        move.run(project,state,Date.now(),row.id);
+      }
       this.db.prepare('INSERT OR REPLACE INTO bindings VALUES(?,?)').run(session,project);
       this.setting('binding-revision:'+session,old.revision+1);this.setting('automatic-scope:'+session,null);
       this.setting('binding-undo:'+session,options.undo?null:{from:old.project,to:project,revision:old.revision+1});}

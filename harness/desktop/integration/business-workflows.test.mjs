@@ -235,6 +235,105 @@ test('contract turn admission pins the case before tool execution and rejects la
   assert.deepEqual(writes,[a,a,b],'the old completed write stays under A; no late write reaches B');
 });
 
+test('an unfiled case image can be checked without exposing the desktop or other local files',async t=>{
+  const {dir}=fixture(t),hooks=new Map(),hidden=new Set(),binding={project:'inbox',revision:0};
+  const risky=['mcp__windows__Screenshot','mcp__bb_browser__browser','wechat_send_file','cua','exec','read','read_image'];
+  const legal=['mcp__qx_knowledge__read_law','mcp__qx_legal__get_case'];
+  installWorkflows({on:(name,fn)=>hooks.set(name,fn),serial:async()=>binding,bail:()=>binding,
+    tools:{getAll:()=>[...risky,...legal].map(name=>({name}))},
+    effect:fn=>fn(),systemPrompt:{context(){}},connection:{fetch:{register(){}}}},{directory:dir,materialWorkspace:dir});
+  const agent={session:{id:'unfiled'},ctx:{tools:{restrict:({deny})=>{deny.forEach(n=>hidden.add(n));return ()=>hidden.clear();}}}};
+  const photo={type:'image',attachment:{mediaType:'image/png',attachmentId:'sha256:'+'a'.repeat(64)}};
+  const claim=(text,turn=2)=>hooks.get('agent/inbox/claimed')({agent,turn,message:{role:'user',source:{kind:'user'},content:[photo,{type:'text',text}]}});
+  const call=name=>hooks.get('tools/execute')({name,agent,arguments:{},signal:new AbortController().signal},async()=>true);
+  claim('继续，按我发的图核对本案材料。');
+  assert.deepEqual(hidden,new Set(risky));
+  hooks.get('agent/inbox/claimed')({agent,turn:2,message:{role:'user',source:{kind:'user'},content:[{type:'text',text:'再看一下。'}]}});
+  assert.deepEqual(hidden,new Set(risky));
+  for(const name of [...risky,'run_code'])await assert.rejects(call(name),/图片/);
+  for(const name of legal)assert.equal(await call(name),true);
+  hooks.get('session/event')(agent.session,{type:'turn/end',data:{turn:2}});
+  assert.equal(hidden.size,0);
+  claim('看一下这个界面上的按钮',3);
+  assert.equal(hidden.size,0);
+  assert.equal(await call('read'),true);
+});
+
+test('case work cannot use unbound desktop, browser, delivery or filesystem tools to bypass material admission',async t=>{
+  const {dir,store}=fixture(t),workspace=join(dir,'workspace'),hooks=new Map();
+  mkdirSync(join(workspace,'.qx-materials'),{recursive:true});
+  const db=new DatabaseSync(join(workspace,'.qx-materials','index.sqlite'));
+  const a='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  db.exec('CREATE TABLE legal_material_links(case_id TEXT,path TEXT,link_id TEXT,version INTEGER,sha256 TEXT)');
+  for(const [id,path] of [[a,'A.txt'],[b,'B.txt']]){
+    writeFileSync(join(workspace,path),id);
+    db.prepare('INSERT INTO legal_material_links VALUES(?,?,?,1,?)').run(id,path,id,createHash('sha256').update(id).digest('hex'));
+  }
+  db.close();
+  let binding={project:a,revision:1},dispatches=0;
+  const imageHash=createHash('sha256').update('synthetic image').digest('hex');
+  const images=join(workspace,'inbox/.harness/attachments/v1/objects',imageHash.slice(0,2));
+  mkdirSync(images,{recursive:true});writeFileSync(join(images,imageHash),'synthetic image');
+  const blocked=['mcp__windows__Screenshot','mcp__windows__Click','mcp__windows__PowerShell','mcp__windows__Clipboard',
+    'mcp__bb_browser__browser','mcp__agent_desktop__desktop_batch','mcp__agent_desktop__desktop_screenshot',
+    'mcp__scrapling__browser_actions','mcp__scrapling__make_request','wechat_send_file','feishu_send_file',
+    'read_mcp_resource','spawn_teammate','write','edit','glob','grep','apply_patch','pwsh','run_code',
+    'cua','cua_run_code','cua_click','cua_screenshot','subagent','subagent_fork','workflow',
+    'working_directory','send_message','interrupt_agent','wait_agent','list_agents',
+    'team_task_create','team_task_list','team_task_get','team_task_update'];
+  const permitted='mcp__qx_legal__get_case',hidden=new Set();
+  installWorkflows({on:(name,fn)=>hooks.set(name,fn),serial:async()=>binding,bail:()=>binding,
+    attachments:{fileHostPath:()=>join(workspace,'A.txt'),imageHostPath:()=>join(images,imageHash)},
+    tools:{getAll:()=>[...blocked,permitted].map(name=>({name}))},
+    effect:fn=>fn(),systemPrompt:{context(){}},connection:{fetch:{register(){}}}},{directory:dir,materialWorkspace:workspace});
+  const agent={session:{id:'bound'},ctx:{tools:{restrict:({deny})=>{deny.forEach(n=>hidden.add(n));return ()=>hidden.clear();}}}};
+  let turn=1;
+  const signal=new AbortController().signal,message={source:{kind:'user'},role:'user',content:[{type:'text',text:'请核对材料目录'}]};
+  const previous={...message,content:[{type:'image',attachment:{mediaType:'image/png',bytes:15,width:1,height:1,
+    attachmentId:'sha256:'+imageHash}},{type:'file',attachment:{name:'A.txt',bytes:a.length,
+    attachmentId:'sha256:'+createHash('sha256').update(a).digest('hex')}}]};
+  const call=(name,args={})=>{
+    const callId='call-'+name;
+    hooks.get('session/event')(agent.session,{type:'assistant/message',data:{turn,message:{content:[{type:'tool-call',name,id:callId}]}}});
+    return hooks.get('tools/execute')({name,callId,agent,signal,arguments:args},async()=>{dispatches++;return {value:args.file_path};});
+  };
+  hooks.get('agent/inbox/claimed')({agent,turn,message});
+  await hooks.get('agent/pre-step')({agent,turn,signal,messages:[previous]},()=>({kind:'enter'}));
+  for(const name of ['read','read_image'])await assert.rejects(call(name,{file_path:'B.txt'}),/材料|本案/);
+  for(const name of blocked)await assert.rejects(call(name,{arguments:['eval','untrusted','--tab','fake'],confirmed:true}),/本案|案件/);
+  assert.equal(dispatches,0);
+  assert.deepEqual(hidden,new Set(blocked.filter(name=>name!=='run_code')));
+  const prompt=hooks.get('system-prompt/assemble');
+  const assemble=async names=>{
+    const view={session:agent.session,ctx:{tools:{get:(name,scope)=>scope===undefined||scope===view&&names.includes(name)}}};
+    const sections=['qunxing:business-workflow','computer-use:dsh-cua','team:policy'].map(name=>({name}));
+    return (await prompt(null,{agent:view},async()=>({sections}))).sections.map(s=>s.name);
+  };
+  assert.deepEqual(await assemble([]),['qunxing:business-workflow']);
+  assert.deepEqual(await assemble(['cua','team_task_list']),['qunxing:business-workflow','computer-use:dsh-cua','team:policy']);
+  assert.equal((await call('read',{file_path:'A.txt'})).value,'A.txt');
+  await call('read_image',{file_path:join(images,imageHash)});
+  writeFileSync(join(workspace,'A.txt'),'替换后的文件');
+  await assert.rejects(call('read',{file_path:'A.txt'}),/材料/);
+  binding={project:b,revision:2};
+  await assert.rejects(call('read',{file_path:'B.txt'}),/案件/);
+  hooks.get('session/event')(agent.session,{type:'turn/end',data:{turn}});
+  assert.equal(hidden.size,0);
+  await assert.rejects(call('mcp__windows__Click'),/案件/);
+  assert.equal(dispatches,2);
+  writeFileSync(join(workspace,'A.txt'),a);
+  turn++;
+  await hooks.get('agent/pre-step')({agent,turn,signal,messages:[previous,message]},()=>({kind:'enter'}));
+  await assert.rejects(call('read',{file_path:'A.txt'}),/材料|本案/);
+  await assert.rejects(call('read_image',{file_path:join(images,imageHash)}),/材料|本案/);
+  assert.equal(dispatches,2);
+  agent.session={id:'ordinary'};binding={project:'inbox',revision:0};
+  await call('mcp__agent_desktop__desktop_version');
+  assert.equal(dispatches,3);
+  store.update('ordinary',{mode:'case',revision:0});
+  await assert.rejects(call('mcp__bb_browser__browser'),/案件/);
+});
+
 test('bound legal workflows and ordinary conversations share case and material version admission',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'qx-scope-')),store=new WorkflowStore(dir),workspace=join(dir,'workspace');
   mkdirSync(join(workspace,'.qx-materials'),{recursive:true});

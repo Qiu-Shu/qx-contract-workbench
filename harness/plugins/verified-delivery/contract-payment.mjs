@@ -1,3 +1,5 @@
+import {cents} from './contract-line-total.mjs';
+
 // Input is the successful read_case_material payloads from this turn, in this case.
 // Source offsets in receipts are Unicode code points. Do not use UTF-16 slice offsets.
 const currencies = new Map(Object.entries({
@@ -160,19 +162,69 @@ function checkQuoteLocations(line,reads) {
   })).join(table?'|':'');
 }
 
+// Check arithmetic in a pair of explicit equations, never infer a payment obligation.
+// The delivery guard verifies the material version and the original read again before release.
+function paymentArithmetic(paragraph,source,narration) {
+  const normalize=s=>s.normalize('NFKC').replace(/\s|\*\*|(?<=\d),(?=\d{3}(?:[^\d]|$))/gu,'');
+  const part=normalize(paragraph);
+  if(/税|扣除|另计|折扣|利息|抵扣|外币|美元|欧元|港元|主张|对方称/u.test(part))return;
+  const differentBases=/(?:^|[。;])(?:冲突:)?两(?:项|条款)(?:的)?(?:比例、)?基数(?:与起算点)?(?:均|都)?不同(?=$|[。;,:])/u.test(part);
+  const equations=[...part.matchAll(/(?<![\d.×*]|\d,)(?:(\d{1,16}(?:\.\d{1,2})?)元?[×*])?(\d{1,3}(?:\.\d{1,2})?)%(?:[=|]|计算为)(\d{1,16}(?:\.\d{1,2})?)元/gu)];
+  if(equations.length!==2)return;
+  if(!differentBases&&equations.some(m=>m[0].includes('计算为')))return;
+  const original=normalize(source);
+  if(differentBases&&/税|扣除|扣减|折扣|抵扣|外币|美元|欧元|港元|另计/u.test(original))return;
+  const total=/(?:^|[。;:,])(?:合同)?总价款?(?:为|:)?(?:人民币)?(\d{1,16}(?:\.\d{1,2})?)元/u.exec(original);
+  const rates=[...original.matchAll(/合同总价款?的?(\d{1,3}(?:\.\d{1,2})?)%/gu)].map(m=>cents(m[1]));
+  if(!total||rates.length!==2||original.match(/总价/gu)?.length!==3)return;
+  const [left,right]=equations,base=cents(total[1]),a=cents(left[2]),b=cents(right[2]);
+  if(!base||equations.some(m=>m[1]&&cents(m[1])!==base)||!rates.includes(a)||!rates.includes(b)||
+     !a||!b||a===b||a>10000n||b>10000n||base*a%10000n||base*b%10000n)return;
+  const x=base*a/10000n,y=base*b/10000n,sum=x+y,diff=x>y?x-y:y-x;
+  const tail=part.slice(right.index+right[0].length);
+  const gap=/(?:^|[。;:,|])(?:两者|两项)?差额(?:[为=:]|\|[—-]*\|)?(\d{1,16}(?:\.\d{1,2})?)元/u.exec(tail);
+  // A separate payment, fee or percentage later in the answer is not a sum of these two figures.
+  const remainder=gap?tail.slice(gap.index+gap[0].length):tail;
+  const combined=/(?:^|[。;:,|])(?:则|两者|两项|两笔)?合计[为=:]?(\d{1,16}(?:\.\d{1,2})?)(元|%)(?:,?(?:占比?|即|=)(\d{1,16}(?:\.\d{1,2})?)(元|%))?/u.exec(remainder);
+  const mismatch=(value,unit)=>value&&cents(value)!==(unit==='元'?sum:a+b);
+  const wrongSum=combined&&!/\d/u.test(remainder.slice(0,combined.index))&&
+    (mismatch(combined[1],combined[2])||mismatch(combined[3],combined[4]));
+  const amount=n=>n/100n+(n%100n?'.'+String(n%100n).padStart(2,'0'):'');
+  const rate=n=>amount(n).replace(/(\.\d)0$/u,'$1')+'%';
+  if(!wrongSum&&(!gap||cents(gap[1])===diff)&&x===cents(left[3])&&y===cents(right[3])){
+    if(differentBases)return '**材料对照**　原件中 '+rate(a)+' 和 '+rate(b)+' 均按合同总价计算，使用同一基数 '+amount(base)+'元。是否应当分别支付仍须核对。';
+    // Only flag an unqualified assertion about this pair. Different triggers
+    // and a shared base alone establish neither a replacement nor instalments.
+    if(/交付后[^。;]{0,24}支付合同总价/u.test(original)&&/验收后[^。;]{0,24}支付合同总价/u.test(original)&&
+       !/分期|独立|同一笔|另行支付|抵扣|取代|替代|变更为|分别支付|不再适用|以.+为准/u.test(original)&&
+       /(?:^|[，,。；;\n])\s*(?:两(?:项|条|者|笔款项))?(?:并不|不|就)?是两笔独立款项(?:[，,。；;！!]|$)/mu.test(narration))
+      return '**付款关系待核对**　交付和验收对应不同付款条件，仅凭这两处比例无法判断是分期支付还是后一条调整了前一条。请核对完整协议、变更条款和履行记录后再认定应付款。';
+    return;
+  }
+  return '**算术复核**　上文两项按同一基数 '+amount(base)+'元计算，'+rate(a)+' 为 '+amount(x)+'元，'+rate(b)+' 为 '+
+    amount(y)+'元，差额 '+amount(diff)+'元。仅作加法时合计 '+amount(sum)+'元，占 '+rate(a+b)+'。这不代表两项可以累加支付。';
+}
+
 export function reviewReadNarration(text,reads) {
   const usable=reads.filter(r=>!r.historical_snapshot&&['ready','partial'].includes(r.status)&&
     Array.isArray(r.chunks)&&Number.isSafeInteger(r.total_chunks)&&r.total_chunks>=0);
   if(!usable.length||!text)return text;
   const hasOriginal=usable.some(r=>r.chunks.some(c=>c.read_id&&typeof c.text==='string'&&c.text.trim()));
+  const input=reads.length===1&&usable[0].status==='ready'&&usable[0].total_chunks===1&&usable[0].chunks.length===1&&
+    usable[0].readArgs?.page==null&&hasOriginal&&/[%％]\s*(?:[=＝|]|计算为)/u.test(text)&&usable[0].chunks[0].text;
   let fence='',quotation='';
-  return text.split('\n').map(line=>{
+  const arithmetic=[];
+  const checkedText=text.split('\n').map(line=>{
+    if(input)arithmetic.push('');
     const delimiter=/^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if(delimiter){if(!fence)fence=delimiter;else if(delimiter[0]===fence[0]&&delimiter.length>=fence.length)fence='';return line;}
     if(fence||/^\s*>/.test(line)||!line.trim())return line;
     if(quotation){if(line.includes(quotation))quotation='';return line;}
     for(const [open,close] of [['「','」'],['“','”']]){
       if(line.lastIndexOf(open)>line.lastIndexOf(close)){quotation=close;return line;}
+    }
+    if(input&&!/(?:原文|材料|合同)(?:载明|记载|写明)[：:]/u.test(line)&&!input.includes(line.trim())){
+      outsideLiterals(line,part=>{arithmetic[arithmetic.length-1]+=part+' ';return part;});
     }
     if(!/片段|字符|\d\s*页|任何|唯一完成|start\s*=/.test(line))return line;
     // A verbatim material passage can itself describe page counts or prior reads.
@@ -184,6 +236,17 @@ export function reviewReadNarration(text,reads) {
     });
     return checked;
   }).join('\n');
+  const narration=arithmetic.join('\n');
+  for(const part of narration.split(/\n{2,}/u)){
+    if(!/[%％]/u.test(part))continue;
+    const notice=paymentArithmetic(part,input,narration);
+    if(!notice||checkedText.includes(notice))continue;
+    // Do not turn a valid marker-only appendix into a malformed inline citation.
+    const index=checkedText.search(/(?:\r?\n){2}【原文摘录】\s*(?:【摘录:[a-f0-9]{12}】\s*)*$/u);
+    const at=index<0?checkedText.length:index;
+    return checkedText.slice(0,at)+'\n\n'+notice+checkedText.slice(at);
+  }
+  return checkedText;
 }
 
 export function paymentConflicts(reads,caseId) {

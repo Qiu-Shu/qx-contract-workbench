@@ -7,7 +7,7 @@ import shutil
 from tempfile import NamedTemporaryFile
 import yaml
 
-MARKER = '# qunxing-model-recovery-v1'
+MARKER = '# qunxing-model-recovery-v3'
 
 
 def deploy(root):
@@ -15,7 +15,6 @@ def deploy(root):
     rows = yaml.safe_load((root / 'config/cordis.patch.yml').read_text(encoding='utf-8-sig'))
     entry = next(row for row in rows if row.get('id') == 'llm-deepseek'
                  and 'retryPolicy' in row.get('config', {}))
-    patch = {'id': entry['id'], 'config': {'retryPolicy': entry['config']['retryPolicy']}}
     target = root / '.local/dsh-home/profiles/web/cordis.patch.yml'
     original = target.read_bytes()
     if MARKER.encode() in original:
@@ -24,6 +23,24 @@ def deploy(root):
     document = yaml.compose(text)
     if document is not None and not isinstance(document, yaml.SequenceNode):
         raise ValueError('The existing profile must be a YAML sequence; it was not changed.')
+    defaults = entry['config']
+    policy = dict(defaults['retryPolicy'])
+    timeout = defaults.get('streamIdleTimeoutMs')
+    for row in yaml.safe_load(text) or []:
+        if not isinstance(row, dict) or row.get('id') != entry['id']:
+            continue
+        config = row.get('config') or {}
+        timeout = config.get('streamIdleTimeoutMs', timeout)
+        prior = config.get('retryPolicy') or {}
+        codes = policy['retryableCodes'] + prior.get('retryableCodes', [])
+        policy.update(prior)
+        policy['retryableCodes'] = list(dict.fromkeys(codes))
+    if policy.get('mode') == 'always':
+        policy.pop('maxRetries', None)
+        policy.pop('retryableCodes', None)
+    patch = {'id': entry['id'], 'config': {'retryPolicy': policy}}
+    if timeout is not None:
+        patch['config']['streamIdleTimeoutMs'] = timeout
     value = json.dumps(patch, ensure_ascii=False)
     if document is not None and document.flow_style:
         position = document.end_mark.index - 1

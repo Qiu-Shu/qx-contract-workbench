@@ -9,4 +9,5 @@ export function loadMcpSdk(){
 }
 export const {scrubbedParentEnv}=harness('@deepseek-ai/dsh-subprocess');
 export const {scopeOf}=harness('@deepseek-ai/dsh-scope');
+export const {Context}=harness('@deepseek-ai/cordis');
 export const bridge=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-mcp-client')));

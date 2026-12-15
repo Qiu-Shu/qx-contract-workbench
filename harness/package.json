@@ -9,14 +9,16 @@
     "eval:workflow": "node evals/quality-baseline/run.cjs",
     "test:offline": "node scripts/test-suite.cjs offline",
     "test:windows": "node scripts/test-suite.cjs windows",
-    "test:quality": "node scripts/test-suite.cjs quality"
+    "test:quality": "node scripts/test-suite.cjs quality",
+    "postinstall": "node scripts/harness-clients.cjs"
   },
   "engines": {
-    "node": ">=24.9.0"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "dependencies": {
-    "@deepseek-ai/dsh": "0.2.2-alpha.2",
+    "@deepseek-ai/dsh": "0.3.0-rc.2",
     "diff": "9.0.0",
-    "electron-updater": "6.8.12"
+    "electron-updater": "6.8.12",
+    "bb-browser": "0.14.2"
   }
 }

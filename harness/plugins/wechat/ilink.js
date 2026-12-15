@@ -753,15 +753,17 @@ function cdnMedia(uploaded) {
  * `{ baseUrl, token, toWxid, filePath, signal }` shape is extended with optional
  * text (caption)/contextToken/runId/cdnBaseUrl/timeoutMs.
  */
-export async function sendImage({ baseUrl, token, toWxid, filePath, text, contextToken, runId, cdnBaseUrl, timeoutMs, signal } = {}) {
+export async function sendImage({ baseUrl, token, toWxid, filePath, text, contextToken, runId, cdnBaseUrl, timeoutMs, signal, beforeSend } = {}) {
   const uploaded = await uploadMedia({ baseUrl, token, toWxid, filePath, mediaType: uploadMediaTypes.IMAGE, cdnBaseUrl, timeoutMs, signal });
+  if (beforeSend) await beforeSend();
   const item = { type: messageItemTypes.IMAGE, image_item: { media: cdnMedia(uploaded), mid_size: uploaded.ciphertextSize } };
   return sendUploadedMedia({ baseUrl, token, toWxid, item, caption: text, contextToken, runId, timeoutMs, signal, uploaded });
 }
 
 /** Send a local video file. VideoItem = media + `video_size` = CIPHERTEXT size. */
-export async function sendVideo({ baseUrl, token, toWxid, filePath, text, contextToken, runId, cdnBaseUrl, timeoutMs, signal } = {}) {
+export async function sendVideo({ baseUrl, token, toWxid, filePath, text, contextToken, runId, cdnBaseUrl, timeoutMs, signal, beforeSend } = {}) {
   const uploaded = await uploadMedia({ baseUrl, token, toWxid, filePath, mediaType: uploadMediaTypes.VIDEO, cdnBaseUrl, timeoutMs, signal });
+  if (beforeSend) await beforeSend();
   const item = { type: messageItemTypes.VIDEO, video_item: { media: cdnMedia(uploaded), video_size: uploaded.ciphertextSize } };
   return sendUploadedMedia({ baseUrl, token, toWxid, item, caption: text, contextToken, runId, timeoutMs, signal, uploaded });
 }
@@ -786,8 +788,9 @@ export async function sendVoice({ baseUrl, token, toWxid, filePath, text, contex
  * Send a local file attachment. FileItem = media + `file_name` (display name) +
  * `len` = PLAINTEXT byte count as a decimal STRING (not a number).
  */
-export async function sendFile({ baseUrl, token, toWxid, filePath, fileName, text, contextToken, runId, cdnBaseUrl, timeoutMs, signal } = {}) {
+export async function sendFile({ baseUrl, token, toWxid, filePath, fileName, text, contextToken, runId, cdnBaseUrl, timeoutMs, signal, beforeSend } = {}) {
   const uploaded = await uploadMedia({ baseUrl, token, toWxid, filePath, mediaType: uploadMediaTypes.FILE, cdnBaseUrl, timeoutMs, signal });
+  if (beforeSend) await beforeSend();
   const item = {
     type: messageItemTypes.FILE,
     file_item: { media: cdnMedia(uploaded), file_name: fileName || path.basename(filePath), len: String(uploaded.rawsize) },

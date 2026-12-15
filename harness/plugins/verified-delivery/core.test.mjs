@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {deliveriesInTurn,guardStream} from './core.mjs';
-import {deliverProviderResponse,runHarnessStream,Session,llm} from '../../scripts/verified-delivery-harness.mjs';
+import {deliverProviderResponse,runHarnessStream,fixtureSession,llm} from '../../scripts/verified-delivery-harness.mjs';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const tool=(id,name,args,value,error=false)=>[
   {role:'assistant',source:{kind:'model',provider:'fixture',model:'fixture'},content:[{type:'tool-call',id,name:'mcp__qx_legal__'+name,arguments:JSON.stringify(args)}]},
@@ -116,10 +116,10 @@ test('official LLM service, plugin, saved session and replay share only verified
  const f=await setup(t),raw=[];for await(const c of response())raw.push(c);
  const delivered=await runHarnessStream(f.messages,raw,f.root);
  assert.match(JSON.stringify(delivered.visible),/2008/);assert.doesNotMatch(JSON.stringify(delivered),/2028/);
- const session=Session.create('delivery-test');
+ const session=fixtureSession('delivery-test');
  session.append('assistant/message',{turn:0,step:0,message:delivered.message,stream:delivered.stream},{surfaceOp:'append'});
  const events=JSON.parse(JSON.stringify(session.snapshotEvents()));
- const restored=Session.create('restored',events);
+ const restored=fixtureSession('restored',events);
  assert.doesNotMatch(JSON.stringify(restored.snapshotEvents()),/2028/);
  assert.deepEqual(llm.assembleAssistantStream(events[0].data.stream).blocks(),delivered.message.content);
  assert.match(delivered.message.content[0].text,/result.docx/);
@@ -353,10 +353,8 @@ async function auditedStream(root,messages,next,bind=async()=>mixedScope,onRead=
  const blocks=llm.assembleAssistantStream(accumulator.snapshot()).blocks();
  return {raw:chunks,visible:chunks.filter(c=>c.type==='text-delta').map(c=>c.text).join(''),saved:blocks.filter(b=>b.type==='text').map(b=>b.text).join('\n')};
 }
-test('normal stop keeps certified 60/50 conflict and removes inexact model law citation',async t=>{
- const {root}=await setup(t),path='合同.txt';
- const quotes=['预付款按合同总价60%支付。','附件一 同一预付款按合同总价50%支付。'];
- const body=quotes.join('\n'),sha256=hash(body),readId=randomUUID(),location='text:0';
+async function recordContractRead(root,path,body){
+ const sha256=hash(body),readId=randomUUID(),location='text:0';
  await writeFile(join(root,path),body);
  const db=new DatabaseSync(join(root,'.qx-materials/index.sqlite'));
  try{
@@ -364,6 +362,39 @@ test('normal stop keeps certified 60/50 conflict and removes inexact model law c
   db.prepare('INSERT INTO legal_material_links(case_id,path,sha256,version,link_id) VALUES(?,?,?,?,?)').run('case-a',path,sha256,1,'contract-link');
   db.prepare('INSERT INTO legal_read_sources VALUES(?,?,?,?,?,?,?)').run('contract-link',readId,0,null,location,null,body);
  }finally{db.close();}
+ return {sha256,readId,location};
+}
+test('payment arithmetic stays with the original answer, citations and current material version',async t=>{
+ const {root}=await setup(t),path='合成材料.txt';
+ const body='总价为人民币120000元。正文约定交付后七日内支付合同总价的30%。补充约定验收后十日内支付合同总价的45%。';
+ const {sha256,readId,location}=await recordContractRead(root,path,body);
+ const input={case_id:'case-a',path},read={...input,sha256,status:'ready',material_version:1,total_chunks:1,
+   chunks:[{read_id:readId,ordinal:0,page:null,location,text:body}]};
+ const messages=[{role:'user',content:[{type:'text',text:'核对合同付款条款的冲突和两个口径的金额差，查阅保证合同原文。'}]},
+  ...tool('calc','read_case_material',input,read)];
+ appendLawRead(messages);
+ const answer='120000×30%＝36000元。120000×45%＝54000元。若分别付款，则合计75000元，占比62.5%。\n「'+mixedOriginal+'」 '+mixedRef;
+ const run=()=>auditedStream(root,messages,()=>response(answer));
+ const result=await run();
+ assert.equal(result.visible,result.saved);assert.ok(result.saved.startsWith(answer));
+ assert.match(result.saved,/算术复核.*90000元.*75%/u);
+ const marker='【摘录:'+mixedReceipt.receipt_sha256.slice(-12)+'】';
+ const block=messages.at(-1).content[0];
+ block.text=JSON.stringify({...JSON.parse(block.text),excerpt_request:marker});
+ const appendix=answer.split('\n')[0]+'\n\n【原文摘录】\n'+marker;
+ const withQuote=await auditedStream(root,messages,()=>response(appendix));
+ assert.ok(withQuote.saved.startsWith(answer.split('\n')[0]));
+ assert.match(withQuote.saved,/算术复核.*90000元/u);
+ assert.ok(withQuote.saved.includes('「'+mixedOriginal+'」 '+mixedRef));
+ await writeFile(join(root,path),'不同版本');
+ const stale=await run();assert.match(stale.saved,/材料版本已变化/u);
+ assert.doesNotMatch(stale.saved,/75000|90000|LAW:/u);
+});
+
+test('normal stop keeps certified 60/50 conflict and removes inexact model law citation',async t=>{
+ const {root}=await setup(t),path='合同.txt';
+ const quotes=['预付款按合同总价60%支付。','附件一 同一预付款按合同总价50%支付。'];
+ const body=quotes.join('\n'),{sha256,readId,location}=await recordContractRead(root,path,body);
  const read={case_id:'case-a',path,sha256,material_version:1,chunks:[{read_id:readId,ordinal:0,page:null,location,text:body}],
   payment_review:{schema:1,terms:quotes.map((quote,i)=>({item:'预付款',basis:'合同总价',comparison:'fixed',
    percent:i?'50':'60',explicit_same:i===1,source:{case_id:'case-a',path,sha256,version:1,read_id:readId,ordinal:0,index:0,

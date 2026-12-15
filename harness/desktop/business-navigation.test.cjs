@@ -5,8 +5,8 @@ const {createRequire}=require('node:module');
 const dsh=createRequire(require.resolve('@deepseek-ai/dsh/package.json'));
 const web=createRequire(dsh.resolve('@deepseek-ai/dsh-web-app/package.json'));
 const source=fs.readFileSync(web.resolve('@deepseek-ai/dsh-client-ui-workspace/client'),'utf8');
-const start=source.indexOf('createInWorkspace(workspace, options) {');
-const end=source.indexOf('\n\t\t\t/**',start);
+const start=source.indexOf('createInWorkspace(workspace,options){');
+const end=source.indexOf('async createNamed(request)',start);
 assert.ok(start>0&&end>start);
 const create=vm.runInNewContext('({'+source.slice(start,end)+'})').createInWorkspace;
 for(const mode of ['reception','contract','case','hearing','media'])test(`ordinary new chat skips the blank ${mode} workflow without deleting it`,()=>{

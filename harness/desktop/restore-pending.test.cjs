@@ -1,6 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {createRequire}=require('node:module'),{pathToFileURL}=require('node:url');
 const moduleFile=path.join(__dirname,'restore-pending.cjs');
 const api=()=>require(moduleFile);
 const payload=process.env.QX_RESTORE_TEST_PAYLOAD;
@@ -22,7 +21,7 @@ test('freezes every queue, retains originals and records hold/draft/cancel witho
  const done=await api().prepareRestoredState({...opts,decisions});assert.equal(done.drafts.length,1);
  assert.deepEqual(read(opts.root,wechat).pending,[]);assert.equal(read(opts.root,wechat).active,null);assert.equal(read(opts.root,wechat).history[0].status,'completed');
  assert.equal(read(opts.root,content).enabled,false);assert.equal(read(opts.root,content).active,null);assert.equal(read(opts.root,content).lastReport.pending,false);assert.equal(read(opts.root,content).lastReport.submitted,true);assert.equal(read(opts.root,content).lastReport.content,'既有报告');
- assert.equal(read(opts.root,schedule).tables.tasks.s1.status,'inactive');assert.equal(read(opts.root,schedule).tables.tasks.s1.lastDelivery.messageId,'sent');
+ assert.equal(read(opts.root,schedule).tables.tasks.s1.status,'paused');assert.equal(read(opts.root,schedule).tables.tasks.s1.lastDelivery.messageId,'sent');
  assert.equal(fs.readFileSync(path.join(opts.root,'.local/restore-original',wechat)).compare(original),0);
  assert.match(fs.readFileSync(path.join(opts.root,done.drafts[0]),'utf8'),/待处理微信资料/);assert.match(done.drafts[0],/^workspace\/drafts\//);
  assert.equal(read(opts.root,'.local/restore-pending.json').pending.find(p=>p.kind==='schedule').decision,'cancel');
@@ -98,14 +97,23 @@ test('Feishu malformed inbox records fail before any restored file changes',asyn
   assert.equal(fs.existsSync(path.join(opts.root,'.local/restore-pending.json')),false);
  }
 });
-async function libs(){const req=createRequire(path.join(payload,'package.json')),load=name=>import(pathToFileURL(req.resolve('@deepseek-ai/'+name)).href);return {load,...await load('cordis'),...await load('dsh-session'),persistence:await load('dsh-session-persistence-jsonl'),...await load('dsh-session-format-catalog')};}
+const libs=()=>api().loadHarness(payload);
 async function offline(lib,root,compression,run){const ctx=new lib.Context(),fiber=ctx.plugin(lib.persistence,{root,compression});try{await fiber.await();return await run(ctx.sessionPersistence);}finally{await fiber.dispose();}}
-test('fixed Harness zstd: clear inbox by appended events; preserve original and message content; restore new cwd', {skip:!payload},async t=>{
+// An optional old payload exercises actual compressed journals across the upgrade.
+const legacy=process.env.QX_RESTORE_LEGACY_PAYLOAD;
+async function oldWriter(dir){
+ const req=require('node:module').createRequire(path.join(dir,'package.json'));
+ const load=name=>import(require('node:url').pathToFileURL(req.resolve('@deepseek-ai/'+name)));
+ const {Context}=await load('cordis'),{Session,SESSION_FORMAT_VERSION}=await load('dsh-session');
+ return {Context,persistence:await load('dsh-session-persistence-jsonl'),create:(id,cwd)=>new Session(id,undefined,{version:SESSION_FORMAT_VERSION,id,cwd,createdAt:Date.now(),isSeeded:false,delegationDepth:0})};
+}
+for(const previous of [false,true])test((previous?'legacy to rc.2':'current')+' Harness zstd: clear inbox by appended events; preserve original and message content; restore new cwd', {skip:!payload||previous&&!legacy},async t=>{
  const opts=fixture(t),lib=await libs(),sourceSessions=path.join(opts.sourceRoot,'.local/dsh-home/sessions'),oldCwd=path.join(opts.sourceRoot,'workspace'),id='case/中文';
- const session=new lib.Session(id,undefined,{version:lib.SESSION_FORMAT_VERSION,id,cwd:oldCwd,createdAt:Date.now(),isSeeded:false,delegationDepth:0});
+ const writer=previous?await oldWriter(legacy):lib;
+ const session=previous?writer.create(id,oldCwd):lib.detached(lib.buildSessionHeader(id,{cwd:oldCwd,delegationDepth:0}));
  session.append('agent/inbox/spliced',{target:'next-turn',start:0,inserted:[{id:'m1',role:'user',content:[{type:'text',text:'literal '+oldCwd}],source:{kind:'user'}}]});
  session.append('agent/inbox/spliced',{target:'next-step',start:0,inserted:[{id:'m2',role:'user',content:[{type:'text',text:'second '+oldCwd}],source:{kind:'user'}}]});
- const events=session.snapshotEvents();await offline(lib,sourceSessions,'zstd',async store=>{const handle=await store.create(session.header);try{await handle.append(events);await handle.flush();}finally{await handle.close();}});
+ const events=session.snapshotEvents();await offline(writer,sourceSessions,'zstd',async store=>{const handle=await store.create(session.header);try{await handle.append(events);await handle.flush();}finally{await handle.close();}});
  const before=treeDigest(opts.sourceRoot);fs.cpSync(opts.sourceRoot,opts.root,{recursive:true});
  const inspected=await api().inspectRestoredState(opts);assert.equal(inspected.pending.filter(p=>p.kind==='session-inbox').length,2);assert.deepEqual(treeDigest(opts.sourceRoot),before);
  const result=await api().prepareRestoredState({...opts,decisions:Object.fromEntries(inspected.pending.map(p=>[p.id,'hold']))});assert.equal(result.pending.length,2);assert.deepEqual(treeDigest(opts.sourceRoot),before);
@@ -113,7 +121,7 @@ test('fixed Harness zstd: clear inbox by appended events; preserve original and 
    const listing=await store.list();assert.equal(listing.length,1);assert.equal(listing[0].header.cwd,path.join(opts.destination,'workspace'));assert.ok(listing[0].location.path.includes('enabled-workspace'));
    const handle=await store.open(id,'read');try{const {events:after}=await handle.read();assert.deepEqual(after.slice(0,events.length),events);const inbox={'next-turn':[],'next-step':[]};for(const e of after){if(e.type==='agent/inbox/spliced')inbox[e.data.target].splice(e.data.start,e.data.removedCount||0,...e.data.inserted);}assert.deepEqual(inbox,{'next-turn':[],'next-step':[]});assert.equal(after.filter(e=>e.type==='agent/inbox/spliced'&&e.data.outcome==='canceled').length,2);}finally{await handle.close();}
    const resumed=await store.open(id,'write');try{
-    const before=await resumed.read(),next=lib.Session.fromRestore(id,before.events,resumed.header,resumed.inheritedEventCount,before.eventState,[]);
+    const before=await resumed.read(),next=lib.detached(resumed.header,before.events,resumed.inheritedEventCount,before.eventState);
     next.append('agent/inbox/spliced',{target:'next-turn',start:0,inserted:[{id:'fresh-followup',role:'user',content:[{type:'text',text:'仅处理新指令'}],source:{kind:'user'}}]});
     await resumed.append(next.snapshotEvents(before.events.length));const after=await resumed.read(),queues={'next-turn':[],'next-step':[]};
     for(const e of after.events)if(e.type==='agent/inbox/spliced')queues[e.data.target].splice(e.data.start,e.data.removedCount||0,...e.data.inserted);
@@ -124,13 +132,24 @@ test('fixed Harness zstd: clear inbox by appended events; preserve original and 
 test('fixed Harness external-cwd sessions and dependent routing stay quarantined', {skip:!payload},async t=>{
  const opts=fixture(t),lib=await libs(),sessions=path.join(opts.root,'.local/dsh-home/sessions');
  const id='outside',cwd=path.join(path.dirname(opts.root),'unselected-original-folder');
- const session=new lib.Session(id,undefined,{version:lib.SESSION_FORMAT_VERSION,id,cwd,createdAt:Date.now(),isSeeded:false,delegationDepth:0});
+ const session=lib.detached(lib.buildSessionHeader(id,{cwd,delegationDepth:0}));
  await offline(lib,sessions,'none',async store=>{const h=await store.create(session.header);try{await h.flush();}finally{await h.close();}});
  write(opts.root,'.local/dsh-home/qx-wechat/qx-route.json',{sessionId:id});
  const preview=await api().inspectRestoredState(opts);assert.equal(preview.pending.filter(p=>p.kind==='external-workspace').length,1);
  await api().prepareRestoredState(opts);assert.deepEqual(read(opts.root,'.local/dsh-home/qx-wechat/qx-route.json'),{});
  await offline(lib,sessions,'none',async store=>assert.deepEqual(await store.list(),[]));
  await offline(lib,path.join(opts.root,'.local/restore-original',SESSIONS_TEST),'none',async store=>{const saved=await store.list();assert.equal(saved[0].header.cwd,cwd);});
+});
+test('restored inactive, paused and ended schedules stay dormant and preserve receipts',async t=>{
+ const opts=fixture(t);queues(opts.root);
+ const state=read(opts.root,schedule),tasks=state.tables.tasks;
+ for(const status of ['inactive','paused','ended'])tasks[status]={...tasks.s1,record:{...tasks.s1.record,id:status},status};
+ write(opts.root,schedule,state);
+ const saved=await api().prepareRestoredState(opts);
+ assert.equal(saved.pending.filter(p=>p.kind==='schedule').length,1);
+ const actual=read(opts.root,schedule).tables.tasks;
+ assert.equal(actual.s1.status,'paused');
+ for(const status of ['inactive','paused','ended'])assert.deepEqual(actual[status],tasks[status]);
 });
 test('fixed Harness schedule backend freezes actual global-null storage and keeps delivery receipt', {skip:!payload},async t=>{
  const opts=fixture(t),lib=await libs(),{JsonStorageBackend}=await lib.load('dsh-storage-json'),{scheduleDomain,createAtScheduleRecord}=await lib.load('dsh-schedule');
@@ -140,7 +159,7 @@ test('fixed Harness schedule backend freezes actual global-null storage and keep
  try{await unit.putRecord('tasks',record.id,{sessionId:'case',record,status:'active'});}finally{await backend.close();}
  assert.equal(read(opts.root,schedule).global,null);const preview=await api().inspectRestoredState(opts);assert.match(preview.pending[0].preview,/完整提醒正文/);
  const result=await api().prepareRestoredState({...opts,decisions:{[preview.pending[0].id]:'draft'}});assert.match(fs.readFileSync(path.join(opts.root,result.drafts[0]),'utf8'),/完整提醒正文/);
- const reopened=new JsonStorageBackend(storageRoot);try{const checked=await (await reopened.kv.open(descriptor)).loadAll();const task=scheduleDomain.tables.tasks.valueSchema.parse(checked.tables.tasks[record.id]);assert.equal(task.status,'inactive');assert.deepEqual(task.record,record);}finally{await reopened.close();}
+ const reopened=new JsonStorageBackend(storageRoot);try{const checked=await (await reopened.kv.open(descriptor)).loadAll();const task=scheduleDomain.tables.tasks.valueSchema.parse(checked.tables.tasks[record.id]);assert.equal(task.status,'paused');assert.deepEqual(task.record,record);}finally{await reopened.close();}
 });
 const SESSIONS_TEST='.local/dsh-home/sessions';
 function treeDigest(root){const result={};function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else result[path.relative(root,file)]=require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');}}walk(root);return result;}

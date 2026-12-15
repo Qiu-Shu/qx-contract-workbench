@@ -105,6 +105,30 @@ test('only a second conduct date at the same admitted law locator is bound withi
   assert.equal(deliver(invalid,mismatch).locator.bind_context,undefined);
 });
 
+test('only remove exact public citation copies with a usable excerpt marker and keep ambiguous or clipped lines',async()=>{
+  const {admitKnowledgeResult}=await import('./knowledge-budget.mjs');
+  const label='LAW:'+'b'.repeat(64),marker='【摘录:aaaaaaaaaaaa】',text='第一条 合成原句。';
+  const row={state:'read',citation_label:label,citation_line:'「'+text+'」 '+label,excerpt_request:marker,
+    receipt:{kind:'law',scope:'public_law',receipt_sha256:'a'.repeat(64),native_ref:{quote:text,citation_id:label.slice(4)}},extra:'保留'};
+  const project=(body,brief=true)=>{
+    const content=[{type:'text',text:JSON.stringify(body)}],value={content,structuredContent:body},budget={used:0};
+    const out=admitKnowledgeResult(budget,'mcp__qx_knowledge__read_law',{content,value},{kind:'accept'},brief).value;
+    const result=JSON.parse(out.content[0].text);
+    assert.deepEqual(result,out.structuredContent);assert.deepEqual(result.receipt,body.receipt);
+    assert.equal(result.extra,'保留');assert.ok(budget.used>=Buffer.byteLength(out.content[0].text));
+    return result;
+  };
+  assert.equal(project(row).citation_line,undefined);
+  assert.equal(project(row,false).citation_line,row.citation_line);
+  for(const change of [{excerpt_request:null},{excerpt_request:'【摘录:bbbbbbbbbbbb】'},{citation_label:'LAW:bad'},
+    {receipt:{...row.receipt,scope:'other'}},{citation_line:'「另一句话」 '+label}]){
+    const input={...row,...change};assert.deepEqual(project(input),input);
+  }
+  const partial={...row,receipt:{...row.receipt,native_ref:{...row.receipt.native_ref,quote:'前文\n'+text}},
+    citation_lines:[row.citation_line]};
+  delete partial.citation_line;assert.deepEqual(project(partial),partial);
+});
+
 test('law tools count flat and structured projections, retaining large results and verifying mirrors',async()=>{
   const {admitKnowledgeResult}=await import('./knowledge-budget.mjs');
   const ref='LAW:'+'a'.repeat(64),quality={missing_attachment_count:3,notes:'质'.repeat(330)};

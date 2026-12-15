@@ -46,10 +46,19 @@ async function loadHarness(payload){
  try{
   payload=absolute(payload);const req=createRequire(path.join(payload,'package.json'));
   const load=name=>import(pathToFileURL(req.resolve('@deepseek-ai/'+name)).href);
-  for(const name of ['dsh-session','dsh-session-persistence-jsonl','dsh-session-format-catalog']){
-   const pkg=JSON.parse(fs.readFileSync(req.resolve('@deepseek-ai/'+name+'/package.json'),'utf8'));if(pkg.version!=='0.2.2-alpha.2')fail('RESTORE_PENDING_HARNESS_VERSION');
+  for(const name of ['dsh-session','dsh-session-store','dsh-session-data','dsh-session-persistence-jsonl','dsh-session-format-catalog']){
+   const pkg=JSON.parse(fs.readFileSync(req.resolve('@deepseek-ai/'+name+'/package.json'),'utf8'));if(pkg.version!=='0.3.0-rc.2')fail('RESTORE_PENDING_HARNESS_VERSION');
   }
-  return {load,...await load('cordis'),...await load('dsh-session'),persistence:await load('dsh-session-persistence-jsonl'),...await load('dsh-session-format-catalog'),...await load('dsh-session-format-catalog/message-projections')};
+  const {Context}=await load('cordis'),{Session}=await load('dsh-session-store');
+  const {checkSessionLog,buildSessionHeader}=await load('dsh-session');
+  const {ArraySessionData,SessionDataService}=await load('dsh-session-data');
+  const {currentSessionMessageProjections:projections}=await load('dsh-session-format-catalog/message-projections');
+  const service=new SessionDataService(new Context());
+  function detached(header,events,inheritedEventCount,eventState='snapshot'){
+   const log=checkSessionLog(header.id,header,events,inheritedEventCount,eventState);
+   return Session.fromData(new ArraySessionData(log,service),{mode:events?'restore':'create',projections});
+  }
+  return {load,Context,detached,buildSessionHeader,persistence:await load('dsh-session-persistence-jsonl')};
  }catch(error){if(error.code?.startsWith('RESTORE_'))throw error;fail('RESTORE_PENDING_HARNESS_UNAVAILABLE');}
 }
 async function withPersistence(lib,root,compression,run){
@@ -112,8 +121,8 @@ async function inspectAll({root,payload,sourceRoot}){
   if(schedules.unit?.name!=='schedule'||schedules.unit.version!==1||!(schedules.global===null||object(schedules.global))||!object(schedules.tables?.tasks)||Object.keys(schedules.tables).some(k=>k!=='tasks'))fail('RESTORE_PENDING_FORMAT');
   records.set(SCHEDULE,schedules);
   for(const [id,task] of Object.entries(schedules.tables.tasks)){
-   if(!object(task)||!object(task.record)||task.record.id!==id||typeof task.sessionId!=='string'||!['active','inactive',undefined].includes(task.status))fail('RESTORE_PENDING_FORMAT');
-   if(task.status!=='inactive')add('schedule',id,'会话定时提醒','active',task.record);
+   if(!object(task)||!object(task.record)||task.record.id!==id||typeof task.sessionId!=='string'||!['active','inactive','paused','ended',undefined].includes(task.status))fail('RESTORE_PENDING_FORMAT');
+   if(task.status===undefined||task.status==='active')add('schedule',id,'会话定时提醒','active',task.record);
   }
  }
  const workspace=record(root,WORKSPACE);if(workspace){
@@ -172,7 +181,7 @@ async function prepareRestoredState(options){
    if(value.lastReport?.pending)value.lastReport.pending=false;
    if(value.lastReport)value.lastReport.path=rebind(value.lastReport.path,sourceRoot,destination,'.local/content-watch/reports');
   }
-  if(relative===SCHEDULE)for(const task of Object.values(value.tables.tasks))task.status='inactive';
+  if(relative===SCHEDULE)for(const task of Object.values(value.tables.tasks))if(task.status===undefined||task.status==='active')task.status='paused';
   if(relative===WORKSPACE){
    for(const [id,row] of Object.entries(value.tables.workspaces)){
     if(state.externalWorkspaces.has(id))delete value.tables.workspaces[id];
@@ -193,7 +202,7 @@ async function prepareRestoredState(options){
    for(const old of state.sessions){
     if(state.externalSessions.has(old.header.id))continue;
     const header={...old.header,...(old.header.cwd===undefined?{}:{cwd:rebind(old.header.cwd,sourceRoot,destination)})};
-    const session=state.lib.Session.fromRestore(header.id,old.events,header,old.inheritedEventCount,old.eventState,state.lib.currentSessionMessageProjections);
+    const session=state.lib.detached(header,old.events,old.inheritedEventCount,old.eventState);
     for(const target of ['next-step','next-turn'])if(old.inbox[target].length)session.append('agent/inbox/spliced',{target,start:0,removedCount:old.inbox[target].length,inserted:[],outcome:'canceled'});
     const handle=await store.create(header,{inheritedEventCount:old.inheritedEventCount});
     try{await handle.append(session.snapshotEvents());await handle.flush();}finally{await handle.close();}
@@ -212,4 +221,4 @@ async function prepareRestoredState(options){
  write(root,PENDING,{schema:1,preparedAt:new Date().toISOString(),pending:pending.map(item=>({...item,text:taskText(state.details.get(item.id))})),originals,history});
  return {...publicResult(state),pending,drafts};
 }
-module.exports={inspectRestoredState,prepareRestoredState};
+module.exports={inspectRestoredState,prepareRestoredState,loadHarness};

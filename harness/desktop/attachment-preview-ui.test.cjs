@@ -8,13 +8,13 @@ const dsh=createRequire(require.resolve('@deepseek-ai/dsh/package.json'));
 const web=createRequire(dsh.resolve('@deepseek-ai/dsh-web-app/package.json'));
 function component(folder,name){
   const source=fs.readFileSync(web.resolve(`@deepseek-ai/dsh-client-ui-${folder==='chat-edit'?'chat':'attachment'}/client`),'utf8');
-  const start=source.indexOf(`function ${name}(`),end=source.indexOf('//#endregion',start);
+  const start=source.indexOf(`function ${name}(`),end=source.indexOf(name==='FileCard'?'function lightboxLabels(':'function usageOutputTokens(',start);
   assert.ok(start>=0&&end>start);
   const jsx=(type,props)=>({type,props});
   return vm.runInNewContext(source.slice(start,end)+`;${name}`,{
-    react_jsx_runtime:{jsx,jsxs:jsx},react:{Fragment:'fragment'},EMPTY_LABELS:[],
+    react_jsx_runtime:{jsx,jsxs:jsx},react:{Fragment:'fragment',useCallback:fn=>fn},EMPTY_LABELS:[],
     FileCard_module_css_default:new Proxy({},{get:(_,key)=>key}),MessageItem_module_css_default:new Proxy({},{get:(_,key)=>key}),
-    _deepseek_ai_dsh_client_ui_primitives:{fileExtension:()=> 'docx',fileSizeText:()=> '42 B',FileTypeIcon:'icon',UserMessageBubble:'bubble'},
+    _deepseek_ai_dsh_client_ui_primitives_client:{fileExtension:()=> 'docx',fileSizeText:()=> '42 B',FileTypeIcon:'icon',UserMessageBubble:'bubble'},
   });
 }
 function buttons(node){if(!node||typeof node!=='object')return [];return [...(node.type==='button'?[node]:[]),...[node.props?.children].flat(3).flatMap(buttons)];}

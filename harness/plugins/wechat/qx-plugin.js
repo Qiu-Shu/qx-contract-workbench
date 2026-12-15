@@ -92,7 +92,8 @@ export async function apply(ctx,config={}) {
       agent.followup(userMessage);forwarded++;
       const outcome=await waiting;
       if(outcome.error || ['timeout','not-claimed'].includes(outcome.stopReason))throw new Error(outcome.error || `当前会话尚未完成（${outcome.stopReason}），请到工作台查看；不会自动重发。`);
-      if(outcome.text)await reply(outcome.text,recipient);
+      if(outcome.deliveryUnconfirmed)await reply('未能确认全部文件送达，请先核对微信和工作台记录。未自动重发。',recipient);
+      else if(outcome.text)await reply(outcome.text,recipient);
       else if(!outcome.deliveredByTool)await reply('本轮已结束，没有可发送的文字；请在工作台查看处理记录。',recipient);
       lastError='';
     } catch(error) {
@@ -159,7 +160,8 @@ export async function apply(ctx,config={}) {
   const activeAccount=await readOptional(activeAccountPath,{});
   account=accounts.find(record=>record.accountId===activeAccount.accountId) || (accounts.length===1?accounts[0]:null);
   if(account)seen=seen.map(id=>id.includes(':')?id:account.accountId+':'+id);
-  if(account && config.autoConnect!==false) await startMonitor(account);
+  let paused=activeAccount.paused===true;
+  if(account && !paused && config.autoConnect!==false)await startMonitor(account);
 
   const activating=()=>loginPending&&login?.status==='confirmed';
   const scanning=()=>loginPending||login&&!['confirmed','cancelled','error','give_up'].includes(login.status);
@@ -184,7 +186,7 @@ export async function apply(ctx,config={}) {
       const record={accountId:result.accountId,...await state.loadAccount(result.accountId)};
       if(!record.userId||!record.token)throw new Error('扫码未返回完整账号，请重试。');
       await writeAtomic(activeAccountPath,{accountId:record.accountId});
-      if(!disposed&&login===attempt)await startMonitor(record);
+      if(!disposed&&login===attempt){paused=false;await startMonitor(record);}
     }).catch(error=>{lastError=String(error.message??error);}).finally(()=>{if(login===attempt)loginPending=false;});
   }
   async function bindSession(target){
@@ -197,14 +199,30 @@ export async function apply(ctx,config={}) {
     }finally{if(resume&&account)await startMonitor(account);}
   }
 
+  async function checkFileAccess(exec,recipient,connection){
+    if(!recipient?.userId)throw new Error('尚未绑定本人微信');
+    const agent=exec?.agent,id=agent?.session?.id,signal=exec?.signal;
+    signal?.throwIfAborted();
+    if(!id||id!==sessionId||ctx.agents.get(id)!==agent||!(await selectableSessions()).some(row=>row.id===id))
+      throw new Error('请在当前绑定的有效微信会话中操作。');
+    const directory=ctx.get('workingDirectory')??ctx.workingDirectory;
+    const cwd=await directory?.ensure?.(agent,signal??new AbortController().signal);
+    if(typeof cwd!=='string'||resolve(cwd)!==workspace)throw new Error('当前微信会话不属于配置的工作区。');
+    signal?.throwIfAborted();
+    if(disposed||paused||!connection||connection.signal.aborted||monitor!==connection||account!==recipient||id!==sessionId||ctx.agents.get(id)!==agent)
+      throw new Error('微信连接已暂停或会话发生变化，请核对连接后再操作。');
+  }
   ctx.inject(['tools'],toolCtx=>{
     const disposeFind=toolCtx.tools.register({
       name:'wechat_find_desktop_files',description:'按用户提供的文件名查找本人电脑桌面文件，只返回文件名、路径和大小，不读取正文。多个匹配先请用户选一个，不能猜测发送；桌面子目录须明确指定。',
       parameters:{name:{type:'string',required:true,description:'用户指定的文件名或文件名片段'},directory:{type:'string',description:'桌面内相对目录，默认桌面当前层，不扫描整盘'}},
       output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},timeoutMs:30000,
-      async execute(args){
-        if(!account?.userId)throw Error('尚未绑定本人微信');
-        return JSON.stringify(await desktopFiles.find(args.name,args.directory));
+      async execute(args,exec){
+        const recipient=account,connection=monitor;
+        await checkFileAccess(exec,recipient,connection);
+        const found=await desktopFiles.find(args.name,args.directory);
+        await checkFileAccess(exec,recipient,connection);
+        return JSON.stringify(found);
       },
     });
     toolCtx.effect(()=>disposeFind,'qx-wechat desktop file lookup');
@@ -212,16 +230,18 @@ export async function apply(ctx,config={}) {
       name:'wechat_send_file',description:'按用户明确要求，把工作区或本人电脑桌面内指定的文件发回已扫码绑定的本人微信。桌面文件先复制到工作区，原件不改动；不支持客户或群收件人。多个候选必须先明确选择。',
       parameters:{path:{type:'string',required:true,description:'工作区内或桌面查找返回的已选文件绝对路径'}},
       output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},timeoutMs:300000,
-      async execute(args){
-        const recipient=account;
-        if(!recipient?.userId)throw new Error('尚未绑定本人微信');
+      async execute(args,exec){
+        const recipient=account,connection=monitor;
+        await checkFileAccess(exec,recipient,connection);
         const context=(await state.loadContextTokens(recipient.accountId))[recipient.userId]?.token;
         if(!context)throw new Error('请先从本人微信发送一条消息');
         const path=await desktopFiles.prepare(args.path);
         const file=await prepareOutbound(path,{maxBytes:Number.MAX_SAFE_INTEGER});
         const send=file.kind==='image'?protocol.sendImage:file.kind==='video'?protocol.sendVideo:protocol.sendFile;
-        if(disposed||account!==recipient)throw new Error('微信已切换，文件未发送，请在当前会话重新操作。');
-        await send({baseUrl:recipient.baseUrl,token:recipient.token,toWxid:recipient.userId,filePath:path,fileName:file.name,contextToken:context});
+        await checkFileAccess(exec,recipient,connection);
+        const signal=exec.signal?AbortSignal.any([exec.signal,connection.signal]):connection.signal;
+        await send({baseUrl:recipient.baseUrl,token:recipient.token,toWxid:recipient.userId,filePath:path,fileName:file.name,contextToken:context,signal,
+          beforeSend:()=>checkFileAccess(exec,recipient,connection)});
         return `已发回本人微信：${file.name}`;
       },
     });
@@ -258,8 +278,15 @@ export async function apply(ctx,config={}) {
         } else if(body.action==='prepare'){await getAgent();}
         else if(body.action==='cancel'){if(login)logins.cancel(login);}
         else if(body.action==='verify'){if(!login)throw new Error('没有扫码请求');logins.submitVerifyCode(login,body.code);}
-        else if(body.action==='pause'){await pauseReceiving();}
-        else if(body.action==='resume'){if(scanning())throw new Error('请先取消扫码。');if(!account)throw new Error('请先扫码连接微信。');await startMonitor(account);}
+        else if(body.action==='pause'){
+          if(account)await writeAtomic(activeAccountPath,{accountId:account.accountId,paused:true});
+          paused=true;await pauseReceiving();
+        }else if(body.action==='resume'){
+          if(scanning())throw new Error('请先取消扫码。');
+          if(!account)throw new Error('请先扫码连接微信。');
+          await writeAtomic(activeAccountPath,{accountId:account.accountId,paused:false});
+          paused=false;await startMonitor(account);
+        }
         else if(body.action==='new-session'){
           if(scanning())throw new Error('请完成或取消当前扫码后再新建会话。');
           assertSwitchable();const controller=ctx.get('sessionController');if(!controller)throw new Error('会话服务尚未就绪。');

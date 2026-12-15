@@ -2,6 +2,10 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {unpackKnowledgeResult} from './knowledge-memory.mjs';
+import layout from './citation-layout.cjs';
+export function normalizeArticle(label){
+  return typeof label==='string'?label.normalize('NFKC').replace(/〇/g,'零').replace(/\d+/g,layout.chineseNumber):'';
+}
 export const knowledgeLimits=Object.freeze({start:4096,recall:6144,read:4096});
 export const jsonBytes=value=>Buffer.byteLength(JSON.stringify(value),'utf8');
 export function clipUtf8(value,limit){
@@ -23,7 +27,7 @@ export function chargeKnowledgeResult(budget,content,value,name){
 }
 
 /** Project only the known law JSON protocol. Keep the signed receipt and all unknown source fields. */
-export function admitKnowledgeResult(budget,name,result,decision){
+export function admitKnowledgeResult(budget,name,result,decision,consultation=false){
   const content=decision.content??result.content;
   const value=Object.hasOwn(decision,'value')?decision.value:result.value;
   const unchanged=()=>{chargeKnowledgeResult(budget,content,value,name);return decision;};
@@ -41,6 +45,10 @@ export function admitKnowledgeResult(budget,name,result,decision){
   let newSnapshots;
   const newDateLocations=[];
   if(name.endsWith('__search_law')&&decision.kind==='accept'&&!result.isError&&row.state==='ready'&&Array.isArray(row.matches)){
+    if(consultation?.refs)for(const hit of row.matches){
+      const ref=lawReadRef(consultation,row,hit);
+      if(ref&&!Object.hasOwn(hit,'read_ref'))hit.read_ref=ref;
+    }
     const date=row.context?.conduct_date;
     if(typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)){
       for(const hit of row.matches){
@@ -70,8 +78,19 @@ export function admitKnowledgeResult(budget,name,result,decision){
     const officialRanges=budget.relatedLawSnapshots?.has(comparison?.official_snapshot_sha256);
     if(related&&Array.isArray(row.receipt.quality?.relations)) newSnapshots=row.receipt.quality.relations
       .map(relation=>relation?.official_snapshot_sha256).filter(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v));
-    const mirrorsTitle=typeof row.title==='string'&&row.title===row.receipt.native_ref?.title;
-    if((related||officialRanges)&&mirrorsTitle&&row.coverage&&equal(row.coverage,row.receipt.coverage)&&!Object.hasOwn(row,'coverage_path')){
+    const ref=row.receipt.native_ref,signature=row.receipt.receipt_sha256;
+    // A standalone consultation can cite the exact receipt text via its issued marker.
+    // Keep curated subsets (clipped lines), other sources and every signed field.
+    const brief=consultation&&row.receipt.scope==='public_law'&&!related&&!comparison&&
+      /^[a-f0-9]{64}$/.test(signature)&&row.excerpt_request==='【摘录:'+signature.slice(-12)+'】'&&
+      /^[a-f0-9]{64}$/.test(ref?.citation_id)&&row.citation_label==='LAW:'+ref.citation_id&&typeof ref.quote==='string';
+    if(brief){
+      const cite=line=>'「'+line+'」 '+row.citation_label;
+      if(row.citation_line===cite(ref.quote))delete row.citation_line;
+      if(Array.isArray(row.citation_lines)&&equal(row.citation_lines,ref.quote.split(/\r?\n/u).map(cite)))delete row.citation_lines;
+    }
+    const mirrorsTitle=typeof row.title==='string'&&row.title===ref?.title;
+    if((brief||related||officialRanges)&&mirrorsTitle&&row.coverage&&equal(row.coverage,row.receipt.coverage)&&!Object.hasOwn(row,'coverage_path')){
       const {coverage,title,...fields}=row;
       row={...fields,coverage_path:'receipt.coverage'};
     }
@@ -96,9 +115,17 @@ export function admitKnowledgeResult(budget,name,result,decision){
 const discoveryTools=new Set(['mcp__qx_knowledge__search_law','mcp__qx_knowledge__search_knowledge','mcp__qx_knowledge__list_knowledge']);
 const sourceTools=new Set(['mcp__qx_knowledge__read_law','mcp__qx_knowledge__read_knowledge','mcp__qx_knowledge__read_knowledge_citation','mcp__qx_legal__read_case_material']);
 const progressNotice={
-  read:'请读回仍需要的候选原文或未读合同范围，使用已经返回的证据。请分别说明工具失败、成功查询的候选数和仍缺的来源。',
-  final:'本轮已为答复保留一步，现有检索停止。请直接向用户说明已由原文支持的结论、适用条件和仍缺的证据；若合同覆盖不全，要说明未读范围。'
+  read:'本轮已停止新检索。请读回仍需要的候选原文或未读合同范围，使用已经返回的证据。读取法条时沿用候选的完整 locator，保留 fragment_id。资料已足够时直接答复。',
+  final:'本轮已为答复保留一步，现有检索停止。所有工具调用均已关闭，请直接交付用户所需的内容，说明依据、适用条件和仍缺的证据。若合同覆盖不全，要说明未读范围。'
 };
+function phaseDenial(mode,name){
+  if(mode==='final'||mode==='read'&&discoveryTools.has(name))return progressNotice[mode];
+}
+export const asksForChecklist=q=>/(?:清单|列表|注意事项|要准备什么|准备哪些)/u.test(q)&&
+  !/(?:不要|不用|无需|不需要|别).{0,6}(?:清单|列表|注意事项)/u.test(q);
+const checklistGuide='\n先给可直接使用的分项清单，写清要做什么、准备什么。把依据与操作建议分开。只说明条文约束的主体和事项，不把某种约定的形式要求扩大为改变权属的唯一途径。只附原文时，在文末空行后的【原文摘录】下逐行复制本轮返回的 excerpt_request。已有足够依据就停止检索，简述缺口，避免重复法效提示或罗列工具次数。';
+const excerptGuide='\n保留分析正文。需要附法条原文时，正文写条号和分析，末尾空一行写【原文摘录】，下面每行只复制一条本轮实际返回的 excerpt_request，系统会核对并补入原文。不要手写或缩写 LAW 编号。';
+const chinaDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'});
 
 const sourceLabels = {law:'法规库', kb:'律所资料', material:'案件材料', unknown:'资料工具'};
 const typeLabels = {draft_rule:'草案',historical_form:'历史模板',template:'模板',example_report:'示例报告',
@@ -107,6 +134,7 @@ const operationLabels = {search:'查询', list:'列档', read:'读取', unknown:
 const repeatedResultNotice='同一来源、位置及检索条件已在本轮返回。请复用该结果，或读取不同原文、版本或下一位置。';
 const fragmentRetryNotice='上次目标片段读取范围无效。此调用省去了片段定位，将从首条开始。重试目标条文请保留原 fragment_id 和日期，按范围提示修正 offset 或 limit；确需从首条读请显式传 offset=0。';
 const reasonLabels = {
+  closed:'已停止，本次未执行',
   navigation:'省略目标片段定位，尚未读取原文',
   parameters:'查询参数不合规，请核对查询长度和结果数（法规检索 limit 为 1–8）',
   read_parameters:'法规读取参数不合规，请核对原 locator 和工具参数', terms:'未形成有效检索词',
@@ -118,6 +146,7 @@ const reasonLabels = {
 };
 
 function failureReason(text, args, name) {
+  if (text.includes(progressNotice.read)||text.includes(progressNotice.final)) return 'closed';
   if (/unknown tool|tool.*not found/i.test(text)) return 'unknown_tool';
   if (/QUERY_TOO_SHORT_OR_NO_TERMS/.test(text)) return 'terms';
   if (text.includes(fragmentRetryNotice)) return 'navigation';
@@ -202,11 +231,12 @@ function describeOutcomes(outcomes) {
   return '工具执行记录：'+rows.join('；')+'。候选数按每次返回计算；零候选限该次查询、索引和权限。';
 }
 
-export function lawAuditNotes(audit){
+export function lawAuditNotes(audit,compact=false){
   const lines=[];
-  if(audit?.summary)lines.push(audit.summary);
+  if(audit?.summary&&!compact)lines.push(audit.summary);
   if(audit?.budgetBlocks)lines.push('有 '+audit.budgetBlocks+' 次法规查询因预算受限未返回结果，候选数未知。');
-  if(audit?.dates)lines.push(audit.dates+'。这些日期只记录各次工具传参；行为时间及查询基准日仍须从问题或案件材料分别核实，缺少时保留未知。');
+  if(compact&&audit?.readBudgetBlocks)lines.push('有 '+audit.readBudgetBlocks+' 次法规原文读取受预算限制。');
+  if(audit?.dates&&(!compact||/\d{4}-\d{2}-\d{2}/u.test(audit.dates)))lines.push(audit.dates+'。这些日期只记录各次工具传参；行为时间及查询基准日仍须从问题或案件材料分别核实，缺少时保留未知。');
   return lines;
 }
 
@@ -415,13 +445,18 @@ export function createKnowledgeProgress(){
     return pending;
   }
   const materialChunks=new Set();
+  const civilArticles=new Set();
+  let completeLaw=false,needsDetail=false,briefReadStep=null;
   let completedStep=0,lastNewReadStep=0;
   let consultedLibrary=false,budgetBlocks=0,readBudgetBlocks=0,returnedLawSearches=0,returnedLawReads=0,lawCallCount=0;
   let discoveryAttempts=0,active=false,stalled=0,emptyRun=0,failures=0,repeats=0,readStep=null,finalStep=null,lastToolStep=0;
   return {
-    get mode(){return finalStep!==null?'final':readStep!==null?'read':'open';},
+    get mode(){return finalStep!==null?'final':readStep!==null||briefReadStep!==null?'read':'open';},
+    expand(){briefReadStep=null;},
     get receiptCount(){return receipts.size;},
     get hasFailures(){return active&&failures>0;},
+    get canAnswer(){return completeLaw&&!needsDetail&&!failures;},
+    hasCivilArticle(article){return civilArticles.has(article);},
     outcomeSummary(){return describeOutcomes(outcomes);},
     comparisonGuide(){
       const groups=[];
@@ -441,8 +476,8 @@ export function createKnowledgeProgress(){
       return {...related.length&&{pendingRelatedReads:related},...pending.length&&{pendingConductReads:pending},consultedLibrary,budgetBlocks,returnedLawSearches,...lawCallCount&&{lawCallCount,returnedLawReads},...readBudgetBlocks>0&&{readBudgetBlocks},summary:describeOutcomes(outcomes),
       dates:[...lawDates].join('。'),readConductDates:[...readConductDates]};},
     deny(name,args){
-      if(finalStep!==null)return progressNotice.final;
-      if(readStep!==null&&discoveryTools.has(name))return progressNotice.read;
+      const denied=phaseDenial(this.mode,name);
+      if(denied)return denied;
       if(!discoveryTools.has(name)&&!sourceTools.has(name))return;
       if(name==='mcp__qx_knowledge__read_law' && !args?.fragment_id && !Object.hasOwn(args||{},'offset') &&
           rangeRetries.get(lawReadContext(args))?.step===completedStep)return fragmentRetryNotice;
@@ -450,7 +485,7 @@ export function createKnowledgeProgress(){
       if(seen.has(key))return repeatedResultNotice;
       if(failedRequests.get(key)>=2)return '相同工具及参数已连续失败两次。请改正来源、版本或位置；仍不可读的内容列为待核。';
     },
-    observe(event,project){
+    observe(event,project,brief=false,shortReads){
       const a=event.data||{};
       if(event.type==='step/end'&&Number.isSafeInteger(a.step)&&a.step>=completedStep){
         completedStep=a.step;
@@ -478,7 +513,7 @@ export function createKnowledgeProgress(){
           const reused=kind==='error'&&seen.has(callKey(call.name,call.args))&&message.isError===true&&
             message.content?.length===1&&message.content[0]?.text==='Error: '+repeatedResultNotice;
           if(source==='law'&&operation==='read'&&kind==='read'&&outcome.fixed)returnedLawReads++;
-          const detail=reused ? '已提示复用本轮已有结果，本次未重新执行' : kind==='error' ? '失败，'+reasonLabels[reason] : kind==='unavailable' ? '未取得结果，'+reasonLabels[reason] :
+          const detail=reused ? '已提示复用本轮已有结果，本次未重新执行' : reason==='closed' ? reasonLabels[reason] : kind==='error' ? '失败，'+reasonLabels[reason] : kind==='unavailable' ? '未取得结果，'+reasonLabels[reason] :
             kind==='read' ? (outcome.historical?'已读历史快照':outcome.fixed?'已读原文':'已返回文字，固定收据未齐，')+count+'个片段' :
               '成功，返回'+count+(operation==='list'?'条目录记录':'条候选');
           const description=sourceLabels[source]+operationLabels[operation]+detail+
@@ -522,6 +557,19 @@ export function createKnowledgeProgress(){
         const linked=Number.isSafeInteger(call.seq)&&Number.isSafeInteger(call.turn)&&call.turn===a.turn&&call.step===a.step&&
           call.session===event.sessionId&&event.seq>call.seq&&event.sourceEventSeqs?.includes(call.seq)&&
           message.role==='tool'&&message.source?.kind==='tool'&&message.source.callId===message.toolCallId;
+        if(brief&&call.name==='mcp__qx_knowledge__read_law'){
+          const {coverage:c,native_ref:ref,quality}=data.receipt||{};
+          if(linked&&project&&outcome?.fixed&&ref?.article&&!ref.ambiguous&&ref.fragment_role==='article_candidate'&&
+             c?.next===null&&c.start===c.fragment_start&&c.end===c.fragment_end&&c.end>c.start&&
+             quality?.context&&!quality.missing_attachment_count&&
+             Object.entries(quality.context).every(([k,v])=>!v||k==='query_date'&&v===chinaDate.format())&&
+             Array.isArray(quality.relations)&&!quality.relations.some(r=>r?.relation==='amends')&&!data.related_reads?.length&&
+             Array.isArray(quality.flags)&&!quality.flags.some(f=>/draft|older_wording|ambiguous/u.test(f))){
+            completeLaw=true;
+            if(ref.title==='中华人民共和国民法典'||ref.title==='民法典')civilArticles.add(normalizeArticle(ref.article));
+            emptyRun=0; // Only subsequent searches can demonstrate that discovery has stalled.
+          }else needsDetail=true;
+        }
         const lawContext=outcome?.source==='law'&&(
           outcome.kind==='read'?data.receipt?.quality?.context:
           ['candidates','empty'].includes(outcome.kind)?data.context:null);
@@ -583,6 +631,15 @@ export function createKnowledgeProgress(){
           if(!Array.isArray(matches))return;
           for(const hit of matches){
             if(!hit||typeof hit!=='object')continue;
+            if(shortReads&&linked&&call.name==='mcp__qx_knowledge__search_law'&&outcome?.kind==='candidates'&&hit.read_ref&&
+               hit.read_ref===lawReadRef(shortReads,data,hit)){
+              const {refs}=shortReads,key=hit.read_ref;
+              if(!refs.has(key)){
+                const article=normalizeArticle(hit.article);
+                const exact=matches.length===1&&article&&normalizeArticle(call.args?.query).includes(article);
+                refs.set(key,{locator:hit.locator,requestedAt:exact?call.step:null});
+              }else if(!equal(refs.get(key)?.locator,hit.locator))refs.set(key,null);
+            }
             const locator=hit.locator||hit;
             const id=hit.citation||locator.fragment_id||hit.document_id||hit.id||locator.record_id;
             if(!id)continue;
@@ -596,11 +653,14 @@ export function createKnowledgeProgress(){
         const unproductive=failures+repeats;
         const stalledSearch=discoveryAttempts>=5&&((a.step>=8&&emptyRun>=5)||(a.step>=12&&stalled+unproductive>=4));
         if(readStep===null&&active&&(stalledSearch||(a.step>=7&&unproductive>=4)))readStep=a.step+1;
+        if(!brief||!this.canAnswer||pendingDocuments.size)briefReadStep=null;
+        else if(emptyRun>=2)briefReadStep??=a.step+1;
+        const closing=briefReadStep??readStep;
         // Extend only for actual, advancing pages. An abandoned cursor or a failed attachment cannot hold the turn open.
         const advancing=[...pendingDocuments.values()].some(p=>p.step>=a.step-1);
-        if(readStep!==null&&finalStep===null&&!advancing){
-          const noNewRead=a.step>=readStep+1&&lastNewReadStep<readStep;
-          if(noNewRead||a.step>=readStep+2)finalStep=a.step+1;
+        if(closing!==null&&finalStep===null&&!advancing){
+          const noNewRead=a.step>=closing+1&&lastNewReadStep<closing;
+          if(noNewRead||a.step>=closing+2)finalStep=a.step+1;
         }
       }
     },
@@ -608,16 +668,89 @@ export function createKnowledgeProgress(){
   };
 }
 
-export function installKnowledgeProgress(ctx){
+// Only a standalone first question can start small. File blocks, past turns and
+// case-specific facts keep the normal workbench, even if they also ask for a list.
+function generalConsultation(message){
+  if(message?.source?.kind!=='user'||message.role!=='user'||message.content?.length!==1||message.content[0].type!=='text')return false;
+  const q=message.content[0].text.trim();
+  if(q.length>96||!/(?:法律|民法典|合同|保证人|公证|婚前|结婚|继承|遗嘱|劳动关系|试用期|违约金|定金|著作权|商标权)/u.test(q))return false;
+  if(/[\d\n《》]|[十百千万亿]元|[一二三四五六七八九十]+[年月日]|本案|案件|涉案|附件|材料中|上文|前面|继续|此前|截图|扫描|文件|原件|这份|这段/u.test(q))return false;
+  if(/我方|我司|对方|当事人|我已|已经|甲方|乙方|签了|签过|已签|起诉|诉讼|庭审|仲裁|证据|判例|案例|争议|冲突|审查|比对|修订|新旧|施行|失效|生效日|时效|涉外|境外|香港|澳门|台湾/u.test(q))return false;
+  if(/(?:我|他|她|我们|双方)(?:的)?(?:父母|房子|房产|名下|出资|借了|逾期)|债权转让|债务转移|(?:债务人|借款人)(?:破产|失联|下落不明)|放弃抗辩/u.test(q))return false;
+  if(/深入|深度|分析|论证|研判|评估|结合|高强度|高思考|计算|起草|写一份|帮我写|拟定|生成|制作|导出|下载|保存|发送|联网|官网|检索|逐条|全文|查找|模板|word|pdf/iu.test(q))return false;
+  return asksForChecklist(q)||/什么是|是什么|一般来说|一般咨询|通常|有哪些|如何理解|什么意思|需要注意|有什么区别|多久|要带什么|怎么准备/u.test(q);
+}
+const consultationTools=new Set(['knowledge_start','knowledge_recall','knowledge_read','skill','read','read_method_reference',
+  'ask_user_question','mcp__qx_knowledge__search_law','mcp__qx_knowledge__read_law']);
+const guaranteeTopics={681:'保证合同定义',685:'成立方式',687:'一般保证及例外'};
+const civilHint=n=>'第'+n+'条（'+guaranteeTopics[n]+'）';
+
+const lawReader='mcp__qx_knowledge__read_law';
+function lawReadRef({sessionId},row,hit){
+  const loc=hit?.locator;
+  if(hit?.role!=='article_candidate'||hit.ambiguous!==false||hit.check_amendment||!loc||
+     Object.keys(loc).length!==4||loc.offset!==0||!row.context||Object.values(row.context).some(Boolean)||
+     loc.generation_id!==row.generation_id||!/^[a-f0-9]{32}$/.test(loc.generation_id)||
+     ![loc.record_id,loc.fragment_id].every(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)))return;
+  return createHash('sha256').update(JSON.stringify([sessionId,loc])).digest('hex').slice(0,12);
+}
+
+// The model keeps its own short call. The native executor sees the original locator
+// before logging, permission checks, duplicate detection and MCP dispatch.
+function offerLawRefs(agent){
+  const {session,ctx:{tools}}=agent;
+  // 0.3 captures exact definitions before pre-step. Project a schema only for this turn,
+  // and translate a separate call list before Harness records or authorizes it.
+  if(tools.selectRoot?.(agent)?.constructor.name!=='NativeToolRegistry')return;
+  const refs=new Map(),calls=new Set();
+  return {sessionId:session.id,refs,calls,
+    describe(schemas){
+      const reader=schemas.find(t=>t.name===lawReader);
+      if(!reader)return;
+      const {required,...parameters}=reader.parameters;
+      reader.parameters={...parameters,properties:{...parameters.properties,read_ref:{type:'string'}}};
+      reader.description='候选有 read_ref 时只传 {"read_ref":"该短码"}，逐条调用。其他情况用完整 locator。'+reader.description;
+    },
+    expand(batch){
+      return batch.map(call=>{
+        if(call.name!==lawReader)return call;
+        let args;try{args=JSON.parse(call.arguments);}catch{return call;}
+        const locator=refs.get(args?.read_ref)?.locator;
+        if(!locator||Object.keys(args).length!==1)return call;
+        calls.add(call.id);
+        return {...call,arguments:JSON.stringify(locator)};
+      });
+    }
+  };
+}
+
+export function installKnowledgeProgress(ctx,inWorkflow){
   const turns=new WeakMap();
+  ctx.on?.('qx/knowledge/law-refs',agent=>{
+    const state=turns.get(agent?.session);
+    return state?.expand?state.shortReads:undefined;
+  });
   const activeSessions=new Map();
+  const implicitHigh=new WeakMap();
+  // Inbox admission is synchronous. Resolve an unspecified effort before that
+  // point, so a provider configured for off or max keeps its own default.
+  ctx.on?.('agent/created',async({agent,signal})=>{
+    const route=agent.model?.current();
+    if(route?.provider!=='deepseek-official'||route.reasoningEffort!==undefined||agent.session.requestHeader?.())return;
+    try{
+      const {reasoning}=await ctx.llm.resolveModelInfo(route.provider,route.model,signal);
+      if(reasoning?.defaultEffort==='high'&&reasoning.efforts.some(e=>e.id==='low'))implicitHigh.set(agent,route.model);
+    }catch{/* Leave model selection to the loop when metadata is unavailable. */}
+  });
   ctx.on?.('qx/knowledge/current-turn-audit',async sessionId=>{
     const state=activeSessions.get(sessionId);
     if(!state)return;
     const pinned=await state.readScope,now=pinned&&await binding(sessionId);
     if(activeSessions.get(sessionId)!==state)return;
-    const audit=state.progress.lawAudit(pinned&&pinned.project===now?.project&&pinned.revision===now?.revision?pinned.project:undefined);
-    if(audit.consultedLibrary)return {...audit,binding:pinned};
+    const matched=pinned&&pinned.project===now?.project&&pinned.revision===now?.revision;
+    const audit=state.progress.lawAudit(matched?pinned.project:undefined);
+    if(audit.consultedLibrary)return {...audit,binding:pinned,...state.expand&&{standaloneConsultation:true,
+      ...matched&&state.directDraft&&{directDraft:true}}};
   });
   async function binding(id){
     if(!id||!ctx.serial)return null;
@@ -629,10 +762,77 @@ export function installKnowledgeProgress(ctx){
   }
   function clear(session){
     const previous=turns.get(session);
+    previous?.expand?.(true);
     previous?.release?.();
+    previous?.removeLoader?.();
     if(session.id&&activeSessions.get(session.id)===previous)activeSessions.delete(session.id);
     turns.delete(session);
   }
+  // The inbox is claimed before the SDK freezes the step's declarations. A scoped
+  // mask intersects existing permissions and never changes stored messages.
+  ctx.on?.('agent/inbox/claimed',({agent,turn,message})=>{
+    const session=agent.session,state=turns.get(session);
+    if(!state)return;
+    if(state.claimed){state.expand?.();return;}
+    state.claimed=true;
+    const selection=agent.model?.current();
+    if(turn!==1||session.requestHeader?.()||selection?.provider!=='deepseek-official'||
+       !generalConsultation(message)||inWorkflow?.(session.id))return;
+    const scope=ctx.bail?.('qx/knowledge/current-binding',session.id);
+    if(scope?.revision!==0||scope.project!=='inbox'&&!/^task-[a-f0-9]{32}$/u.test(scope.project))return;
+    const tools=agent.ctx.tools;
+    const allow=[...consultationTools].filter(name=>tools.get(name));
+    if(!allow.includes('mcp__qx_knowledge__search_law')||!allow.includes('mcp__qx_knowledge__read_law'))return;
+    const release=tools.restrict({allow});
+    state.shortReads=offerLawRefs(agent);
+    const question=message.content[0].text;
+    const signing=/签字|签名|签署|签约|签订|签合同|签保证|盖章/u.test(question);
+    if(signing&&/保证合同|保证人|一般保证|连带责任保证/u.test(question)){
+      const definition=/(?:什么是|何为|如何理解)保证合同|保证合同(?:是什么(?=呢|[？?，,。；、\s]|$)|是?什么意思|的?(?:定义|含义|概念))/u.test(question);
+      state.signingArticles=definition?[681,685,687]:[685,687];
+      state.shortAnswer=/简短|简要|简答|简明|简洁|简单说|简单介绍/u.test(question)&&
+        !/详细|详尽|展开|例外|除外|举证|证明|放弃|拒绝权|先诉抗辩|(?:不要|不必|不用|别)简/u.test(question);
+    }
+    const removeContext=agent.ctx.systemPrompt.context({name:'qunxing:consultation',order:261,interpolate:false,
+      text:()=> '一般咨询只核对核心依据。通常一次批量检索、一次批量读回原文即可答复。每个条号单独调用，独立调用放在同一步。只为影响主要结论的缺口补查。'+
+        (state.shortAnswer&&!state.checklist?'用户要简答，正文约150字。':'用户要简答时，正文用一句通俗解释和三四个短要点，约200字。')+
+        '要清单时按事项分组，列具体材料和操作。不要自行推荐金额或期限，不把未核实的办理要求写成硬性条件。检索未命中只说明本次未查到。'+
+        (signing?'签署前咨询应一并核对合同成立方式、责任范围、期限与例外。看当事人身份和具体承诺，不能仅凭签字位置或文书标题断定责任。':'')+
+        (state.signingArticles?
+          (allow.includes('knowledge_start')?'首步先调用 knowledge_start 获取项目索引，可同时查不依赖索引的公开法条。读原文前核对索引。':'')+
+          '同批检索民法典'+state.signingArticles.map(civilHint).join('、')+'，同批读回再引用。签字建议简述，涉及其他法定规则才一并查相应条文。':'')+
+        '发现具体案件或其他任务时用 qx_load_workbench_tools 继续。'});
+    // The loop snapshots effort after inbox admission and reuses it across retries.
+    // Restore the prior selection (including adapter defaults) unless the user changed it.
+    const lower=['deepseek-flash','deepseek-v4-flash','deepseek-v4-pro'].includes(selection.model)&&
+      (selection.reasoningEffort==='high'||selection.reasoningEffort===undefined&&implicitHigh.get(agent)===selection.model);
+    if(lower){
+      agent.model.select({...selection,reasoningEffort:'low'});
+      // Only these short requests have an explicit set of core articles.
+      const checklist=asksForChecklist(question);
+      if(state.shortAnswer&&!checklist&&!/连带|区别|追偿|免责|无效/u.test(question))state.draftArticles=state.signingArticles;
+      else if(checklist&&!state.signingArticles&&/婚前财产|婚前协议/u.test(question)&&
+        !/详细|详尽|例外|举证|担保|股权|债权|债务|继承|赠与|彩礼/u.test(question))state.draftArticles=[1063,1065];
+    }
+    function restoreEffort(){
+      const current=agent.model.current();
+      if(current?.provider===selection.provider&&current.model===selection.model&&current.reasoningEffort==='low')
+        agent.model.select(selection);
+    }
+    state.expand=(ending=false)=>{
+      release();removeContext();state.expand=null;
+      state.progress.expand();
+      if(state.progress.mode==='open'){state.release?.();state.release=null;state.notified=null;}
+      // A session/event listener may not append another event during publication.
+      if(lower){if(ending)queueMicrotask(restoreEffort);else restoreEffort();}
+    };
+    state.removeLoader=tools.register({
+      name:'qx_load_workbench_tools',description:'需要案件、附件、文书、案例、网络等其他工具时，恢复当前会话已有权限内的完整工具，下一步可用。一般法律咨询直接用本地法库即可。',
+      parameters:{type:'object',properties:{},additionalProperties:false},
+      output:{schema:{type:'object'},render:()=>[{type:'text',text:'下一步可用当前会话已授权的工具。'}]},
+      execute(){state.expand?.();return {};}
+    });
+  });
   ctx.on?.('session/event',(session,event)=>{
     if(event.type==='turn/start'){
       clear(session);
@@ -644,14 +844,22 @@ export function installKnowledgeProgress(ctx){
     if(event.type==='turn/end'){clear(session);return;}
     const state=turns.get(session);
     if(!state)return;
+    if(event.type==='user/message'&&(!event.data.source||event.data.source.kind==='user')){
+      state.checklist=event.data.content?.some(b=>b.type==='text'&&asksForChecklist(b.text));
+    }
     const prior=state.progress.mode;
     const resultId=event.type==='tool/result'&&event.data?.message?.toolCallId;
-    state.progress.observe(event,resultId&&state.lawOwners?.get(resultId));
+    state.progress.observe(event,resultId&&state.lawOwners?.get(resultId),!!state.expand,state.expand&&state.shortReads);
     if(resultId)state.lawOwners?.delete(resultId);
     if(state.agent&&state.progress.mode!==prior){
       const tools=state.agent.ctx.tools;
       state.release?.();
-      if(state.progress.mode==='final')state.release=tools.restrict({allow:[]});
+      if(state.progress.mode==='open'){state.release=null;state.notified=null;return;}
+      // Keep the DeepSeek prefix stable. The scoped guard runs after policy/approval
+      // and also covers agent-local tools which restrict({allow:[]}) leaves visible.
+      if(session.requestHeader?.()?.config?.provider==='deepseek-official'&&typeof tools.guard==='function'){
+        state.release=tools.guard(({name})=>phaseDenial(state.progress.mode,name));
+      }else if(state.progress.mode==='final')state.release=tools.restrict({allow:[]});
       else{
         const deny=[...discoveryTools].filter(name=>tools.get(name));
         if(deny.length)state.release=tools.restrict({deny});
@@ -662,6 +870,8 @@ export function installKnowledgeProgress(ctx){
     const state=exec.agent?.session&&turns.get(exec.agent.session);
     if(!state)return next();
     exec.signal?.throwIfAborted();
+    const blocked=phaseDenial(state.progress.mode,exec.name);
+    if(blocked)return {kind:'deny',reason:blocked};
     const decision=await next();
     if(decision.kind!=='allow')return decision;
     exec.signal?.throwIfAborted();
@@ -676,9 +886,14 @@ export function installKnowledgeProgress(ctx){
     if(exec.name.startsWith('mcp__qx_knowledge__')||sourceTools.has(exec.name)){
       state.readScope??=binding(exec.agent.session.id);
       const pinned=await state.readScope;
-      if(exec.name==='mcp__qx_knowledge__read_law'&&exec.callId&&pinned){
-        const now=await binding(exec.agent.session.id);
-        if(now?.project===pinned.project&&now.revision===pinned.revision){
+      if(exec.name===lawReader&&Object.hasOwn(exec.arguments??{},'read_ref'))
+        return {kind:'deny',reason:'短码无效或与其他参数混用。请用本轮候选的完整 locator 读取原文。'};
+      if(exec.name===lawReader&&exec.callId){
+        const now=pinned&&await binding(exec.agent.session.id);
+        const same=pinned&&now?.project===pinned.project&&now.revision===pinned.revision;
+        if(state.shortReads?.calls.has(exec.callId)&&(!same||!state.expand||turns.get(exec.agent.session)!==state))
+          return {kind:'deny',reason:'读取短码已失效，请按当前工作重新检索。'};
+        if(same){
           state.lawOwners??=new Map();
           state.lawOwners.set(exec.callId,pinned.project);
         }
@@ -691,8 +906,9 @@ export function installKnowledgeProgress(ctx){
     const state=turns.get(agent.session);
     if(!state)return next();
     state.agent=agent;
+    state.directDraft=false;
     signal.throwIfAborted();
-    async function note(summary,text){
+    async function note(summary,text,autoExcerpt=false){
       const pinned=await state.readScope;
       const current=pinned&&await binding(agent.session.id);
       signal.throwIfAborted();
@@ -707,9 +923,13 @@ export function installKnowledgeProgress(ctx){
             '请原样调用 mcp__qx_knowledge__read_law：'+JSON.stringify(locator)+'。保留 offset 与 limit，按成功返回的该项原句及编号引用。')}));
       const followup=gap&&(state.progress.deny('mcp__qx_knowledge__read_law',gap.locator)?'已读案件材料中的行为日 '+gap.conduct_date+' 尚缺《'+gap.title+'》'+gap.article+'的独立读回。':
         '已读案件材料另列行为日 '+gap.conduct_date+'；《'+gap.title+'》'+gap.article+'已有修正关系，仍须按该行为日读回同一原件范围。请调用 mcp__qx_knowledge__read_law：'+JSON.stringify(gap.locator)+'。成功返回独立收据后再逐日比较。');
+      const guide=state.checklist&&audit?.lawCallCount&&!comparison&&(!state.guided||summary==='本轮资料读取收尾');
+      if(guide)state.guided=true;
+      const excerpt=matched&&audit?.returnedLawReads&&!comparison&&!gap&&!related.length&&!state.excerptGuided&&!guide&&!autoExcerpt;
+      if(excerpt||guide&&audit?.returnedLawReads)state.excerptGuided=true;
       return {id:crypto.randomUUID(),role:'user',
         source:{kind:'qx-knowledge-budget',form:'notice',summary,...matched&&{binding:pinned}},
-        content:[{type:'text',text:typeof text==='function'?text(matched):text},...(evidence?[{type:'text',text:evidence}]:[]),
+        content:[{type:'text',text:(typeof text==='function'?text(matched):text)+(guide?checklistGuide:excerpt?excerptGuide:'')},...(evidence?[{type:'text',text:evidence}]:[]),
           ...(comparison?[{type:'text',text:comparison}]:[]),...(followup?[{type:'text',text:followup}]:[]),...related]};
     }
     if(state.progress.refusedFinal(step)){
@@ -724,15 +944,47 @@ export function installKnowledgeProgress(ctx){
         const dates=state.progress.lawAudit().dates;
         const pinned=await state.readScope;
         const audit=state.progress.lawAudit(pinned?.project);
-        const signature=dates+'\n'+state.progress.comparisonGuide()+'\n'+JSON.stringify([audit.pendingConductReads,audit.pendingRelatedReads]);
+        const ready=!!state.expand&&state.progress.canAnswer&&!audit.pendingConductReads&&!audit.pendingRelatedReads;
+        const gaps=[];
+        if(ready&&state.signingArticles){
+          for(const n of state.signingArticles)if(!state.progress.hasCivilArticle(normalizeArticle('第'+n+'条')))gaps.push(civilHint(n));
+          // New search dates can change the signature before any original is read.
+          if(gaps.length&&state.askedForSupplement)return decision;
+        }
+        // A single batch can finish one read and discover another requested article.
+        const fresh=[];
+        if(ready&&state.shortReads&&!state.signingArticles&&!state.askedForSupplement){
+          for(const [ref,hit] of state.shortReads.refs){
+            if(hit?.requestedAt===step-1&&!state.progress.deny(lawReader,hit.locator))fresh.push(ref);
+          }
+        }
+        // Only one drafting step per consultation. A further tool call returns
+        // to the original selection and can still expand the workbench.
+        if(ready&&!fresh.length&&!gaps.length&&!state.progress.comparisonGuide()&&
+           state.draftArticles?.every(n=>state.progress.hasCivilArticle(normalizeArticle('第'+n+'条')))){
+          state.directDraft=true;
+          state.draftArticles=null;
+        }
+        const signature=dates+'\n'+ready+'\n'+state.progress.comparisonGuide()+'\n'+JSON.stringify([audit.pendingConductReads,audit.pendingRelatedReads,!!gaps.length,!!fresh.length]);
         if(!dates||state.notifiedDates===signature)return decision;
         state.notifiedDates=signature;
-        const notice=await note('法规查询的日期口径',matched=>matched?
+        const autoExcerpt=ready&&state.shortAnswer&&!state.checklist&&!gaps.length;
+        const notice=await note(ready?'一般咨询原文已读':'法规查询的日期口径',matched=>matched&&ready?
+          (gaps.length?'签署要点尚缺民法典'+gaps.join('、')+'完整原文。优先读已有定位，必要时只补一批检索并读回，仍缺则简述限制。':
+           fresh.length?'刚按条号查到的候选还未读回。涉及核心依据的请用 read_ref 同批读回再答复，短码为 '+fresh.join('、')+'。无需另行搜索。':
+           '核心依据够用就直接交付，不再搜索周边问题。')+
+          '逐项对照已读原文和例外。未读条号不要列为依据，区分建议与法定义务，不推定法效。'+
+          (autoExcerpt?'正文约150字，用四行短句回答。'+
+            '分别写通俗含义（保留原文中“或者”两侧的触发条件）、书面成立方式、一般保证拒绝权的前提、签前核对责任方式和范围及期间。'+
+            '明确保证人、债权人、债务人，不用“你”代指。例外只提示“有法定例外，见原文”，不逐项转述，不归类或计数。'+
+            '每项依据只标第几条，系统按条号核对并附原文。第四行签前建议写完立即结束，不抄原文，不写附录或总结。':
+            state.directDraft&&state.checklist?'清单只列核心事项。区分双方财产约定的书面形式要求和公证办理建议，不扩写无关业务。':''):matched?
           dates+'。这些日期是工具参数。请对照用户问题和已读案件材料，逐个核对有来源的行为时间；缺少行为日或查询日时留空。':
-          '请按当前案件重新核对行为日和查询日。');
+          '请按当前案件重新核对行为日和查询日。',autoExcerpt);
+        if((gaps.length||fresh.length)&&notice.source.binding)state.askedForSupplement=true;
         return {...decision,messages:[...decision.messages,notice]};
       }
-      const notice=await note('工具读取失败','请按每次返回的状态和数量写明结果。工具失败时保留具体缺口，已有候选须读取原文。律所样本、模板和案件陈述须区分于正式法源。');
+      const notice=await note('工具读取失败','先回答用户的问题。区分失败、零命中和已成功的读取，不自行合计工具次数。只说明影响判断的缺口，必要候选须读取原文。律所样本、模板和案件陈述须区分于正式法源。');
       const details=notice.content.slice(1).map(block=>block.text).join('\n');
       if(state.warned===details)return decision;
       state.warned=details;
@@ -742,6 +994,10 @@ export function installKnowledgeProgress(ctx){
     state.notified=mode;
     return {...decision,messages:[...decision.messages,await note(mode==='final'?'本轮资料读取收尾':'本轮资料读取预算',progressNotice[mode])]};
   });
+  return session=>{
+    const state=turns.get(session);
+    return state?.expand?state.shortReads??true:false;
+  };
 }
 
 export function knowledgeIndex(entry){return {id:entry.id,kind:entry.kind,title:clipUtf8(entry.title,150),state:entry.state,revision:entry.revision,...entry.sourceStatus==='unavailable'?{sourceStatus:'unavailable',sourceNotice:'来源对话未迁入，保存正文已保留；原文暂不可追溯。'}:{}};}

@@ -116,29 +116,48 @@ test('packaged contract catalog and Word assets match the product templates',t=>
   for(const row of templates)assert(records.some(f=>f.target.endsWith('/'+row.asset)&&f.sha256===row.source.sha256));
 });
 
-test('staging replaces both prebuilt Chinese brand strings and matches the development UI patches',t=>{
-  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-brand-stage-'));
+test('the locked Harness clients are reproducible, retain branding and reject changed inputs',t=>{
+  const modules=path.resolve(__dirname,'../node_modules'),clients=require('./runtime-manifest.json').clients;
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-clients-'));
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
-  const base=path.join(temp,'base'),payload=path.join(temp,'payload');
-  const productName=require('./app-template.json').productName;
-  const labels=[['dsh-client-ui-conversation','"hero.headline": "'],['dsh-client-ui-settings-models','welcomeTitle: "欢迎使用']];
-  for(const [name,prefix] of labels){
-    const relative=`node_modules/@deepseek-ai/${name}/lib/client.js`;
-    for(const dir of [base,payload])fs.mkdirSync(path.dirname(path.join(dir,relative)),{recursive:true});
-    fs.writeFileSync(path.join(base,relative),prefix+'AI师兄法律助手平台"');
+  for(const [name,[,after]] of Object.entries(clients)){
+    const relative='@deepseek-ai/dsh-client-ui-'+name,dir=path.join(temp,relative);
+    fs.mkdirSync(path.join(dir,'lib'),{recursive:true});
+    for(const file of ['package.json','lib/client.js'])fs.copyFileSync(path.join(modules,relative,file),path.join(dir,file));
+    const content=fs.readFileSync(path.join(dir,'lib/client.js'),'utf8');
+    if(['conversation','settings-models'].includes(name))assert.ok(content.includes(require('./app-template.json').productName));
+    assert.equal(require('node:crypto').createHash('sha256').update(content).digest('hex'),after);
   }
-  const {stageBrandHeadings}=require('./stage.cjs');
-  const generated=stageBrandHeadings(base,payload,productName);
-  assert.deepEqual(stageBrandHeadings(base,payload,productName),generated);
-  for(const [index,[name,prefix]] of labels.entries()){
-    const relative=`node_modules/@deepseek-ai/${name}/lib/client.js`;
-    const updated=fs.readFileSync(path.join(payload,relative),'utf8');
-    assert.equal(updated,prefix+'庭序 律师 AI"');
-    const patch=fs.readFileSync(path.join(__dirname,'../patches',`@deepseek-ai__${name}@0.2.2-alpha.2.patch`),'utf8');
-    assert.ok(patch.split('\n').some(line=>line.startsWith('+')&&line.includes(updated)));
-    assert.equal(generated[index].target,'resources/workbench/'+relative);
-    assert.equal(generated[index].sha256,require('node:crypto').createHash('sha256').update(updated).digest('hex'));
+  const {prepare}=require('../scripts/harness-clients.cjs');
+  prepare(temp);
+  fs.appendFileSync(path.join(temp,'@deepseek-ai/dsh-client-ui-chat/lib/client.js'),'/*modified*/');
+  assert.throws(()=>prepare(temp),/Unexpected Harness client input/);
+});
+
+test('Windows staging drops pnpm shims with absolute build paths, preserving package binaries',t=>{
+  const modules=fs.mkdtempSync(path.join(os.tmpdir(),'qx-shims-'));
+  t.after(()=>fs.rmSync(modules,{recursive:true,force:true}));
+  const dir=path.join(modules,'@deepseek-ai','dsh-office-kit');
+  const shims=[path.join(modules,'.bin'),path.join(dir,'node_modules','.bin')];
+  for(const folder of [...shims,path.join(dir,'bin')]){
+    fs.mkdirSync(folder,{recursive:true});
+    fs.writeFileSync(path.join(folder,'dsoffice'),'synthetic');
   }
+  require('./stage-harness.cjs').removeInstallMetadata(modules);
+  for(const folder of shims)assert.ok(!fs.existsSync(folder));
+  assert.ok(fs.existsSync(path.join(dir,'bin','dsoffice')));
+});
+
+test('a stale optional Office package cannot silently pass Harness setup',t=>{
+  const {checkWindowsModules}=require('./stage-harness.cjs');
+  const modules=path.resolve(__dirname,'../node_modules');
+  if(process.platform==='win32'&&process.arch==='x64')checkWindowsModules(modules);
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx-old-office-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const dir=path.join(temp,'@deepseek-ai/libreoffice-kit-win32-x64');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({version:'0.1.5'}));
+  assert.throws(()=>checkWindowsModules(temp),/libreoffice-kit-win32-x64/);
 });
 
 test('runner overlay includes new backup entry points without shipping development tests',t=>{

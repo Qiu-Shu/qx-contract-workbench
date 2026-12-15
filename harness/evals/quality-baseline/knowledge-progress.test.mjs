@@ -4,7 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,join} from 'node:path';
 import {runAgent} from './kernel.mjs';
-import {createKnowledgeProgress,installKnowledgeProgress,chargeKnowledgeResult,knowledgeToolOutcome,savedLawAudit,lawAuditNotes} from '../../desktop/integration/knowledge-budget.mjs';
+import {createKnowledgeProgress,installKnowledgeProgress,admitKnowledgeResult,chargeKnowledgeResult,knowledgeToolOutcome,savedLawAudit,lawAuditNotes} from '../../desktop/integration/knowledge-budget.mjs';
 
 const search='mcp__qx_knowledge__search_law',read='mcp__qx_knowledge__read_law';
 const describe=name=>({name,description:name,parameters:{type:'object',properties:{query:{type:'string'}}}});
@@ -154,6 +154,570 @@ test('real agent freezes a read-only tool set then an empty set for the final re
  assert.equal(stop.data.source.kind,'qx-knowledge-budget');assert.match(stop.data.content[0].text,/尚无完整答复/);
 });
 
+test('DeepSeek keeps the schema prefix across 16 steps while the agent blocks discovery and final calls',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-prefix-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ for(const defy of [false,true]){
+  const schemas=new Set(),executed=[],notices=[];
+  const result=await runAgent({workspace:dir,caseId:'synthetic-budget-case',skillsRoot:resolve(import.meta.dirname,'../../config/skills'),
+   provider:'deepseek-official',prompt:'整理合成资料的准备清单',tools:[search,read,'mcp__qx_knowledge__search_knowledge',
+    'mcp__qx_knowledge__list_knowledge','synthetic_write'].map(describe),
+   async respond(options){
+    const step=notices.length+1;
+    schemas.add(JSON.stringify(options.tools));
+    notices.push(options.messages.findLast(m=>m.source?.kind==='qx-knowledge-budget')?.source.summary);
+    if(step===16)return defy?call('synthetic_write',step):text('合成清单已整理。');
+    return call(step===13||step===15?read:search,step);
+   },async execute(name,{query}){
+    const step=Number(query.slice(2));executed.push(step);
+    return {is_error:false,result:name===search?{state:'ready',matches:step<8?[{id:query}]:[]}:
+     {state:'read',receipt:{kind:'law',native_ref:{quote:'合成片段'},receipt_sha256:String(step).repeat(32)}}};
+   }});
+  assert.equal(result.steps,16);
+  assert.equal(notices[12],'本轮资料读取预算');assert.equal(notices[15],'本轮资料读取收尾');
+  assert.deepEqual(executed,[1,2,3,4,5,6,7,8,9,10,11,12,13,15]);
+  assert.equal(result.termination,defy?'blocked':'completed');
+  assert.equal(schemas.size,1);
+  assert.equal(result.events.filter(e=>e.type==='request/header').length,1);
+  const notice=result.events.find(e=>e.type==='user/message'&&e.data.source?.summary==='本轮资料读取收尾').data.content;
+  assert.match(notice[0].text,/分项清单.*excerpt_request/);
+  assert.match(notice[1].text,/已停止，本次未执行/);assert.doesNotMatch(notice[1].text,/工具执行失败/);
+ }
+});
+
+test('standalone reads keep the signed original once, while case reads and later turns retain copyable lines',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-law-copy-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const label='LAW:'+'c'.repeat(64),quote='第一条 合成原句。\n但下列情况除外。';
+ const receipt={kind:'law',receipt_sha256:'a'.repeat(64),scope:'public_law',native_ref:{quote,title:'合成法',citation_id:label.slice(4)},
+   quality:{flags:['unverified'],context:{conduct_date:null,query_date:null}},coverage:{start:0,end:quote.length,next:null}};
+ const law={state:'read',title:'合成法',receipt,coverage:receipt.coverage,quality:receipt.quality,citation_label:label,
+   citation_lines:quote.split('\n').map(line=>'「'+line+'」 '+label),excerpt_request:'【摘录:aaaaaaaaaaaa】'};
+ for(const simple of [true,false]){
+  let step=0;
+  const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   caseId:'inbox',prompt:simple?'一般来说，什么是保证合同？':'请核对本案合同的争议。',followups:['继续核对本案材料。'],
+   tools:[search,read].map(describe),async execute(){return {is_error:false,result:law};},async respond({messages}){
+    return ++step%2?call(read,step):text('保留合成答复。');
+   }});
+  const results=run.events.filter(e=>e.type==='tool/result').map(e=>JSON.parse(e.data.message.content[0].text));
+  assert.equal(results.length,2);
+  for(const [index,row] of results.entries()){
+   assert.deepEqual(row.receipt,receipt);
+   assert.equal(row.excerpt_request,law.excerpt_request);
+   assert.deepEqual(row.citation_lines,simple&&index===0?undefined:law.citation_lines);
+  }
+  assert.equal(run.finalText,'保留合成答复。');
+ }
+});
+
+test('a follow-up sends one checked original without rewriting the answer, receipts or a new live read',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-follow-law-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const article='第六百八十一条',title='中华人民共和国民法典',quote=article+' 保证合同合成原件。';
+ const locator={generation_id:'1'.repeat(32),record_id:'a'.repeat(64),fragment_id:'b'.repeat(64),offset:0};
+ const native_ref={...locator,article,title,quote,citation_id:'c'.repeat(64),version_id:'e'.repeat(64),fragment_role:'article_candidate',ambiguous:false};
+ const quality={flags:[],relations:[],context:{conduct_date:null,query_date:null},legal_status:'unverified'};
+ const coverage={start:0,end:quote.length,fragment_start:0,fragment_end:quote.length,next:null};
+ const receipt={kind:'law',scope:'public_law',native_ref,quality,coverage,receipt_sha256:'d'.repeat(64)};
+ const data={state:'read',title,receipt,quality,coverage,citation_label:'LAW:'+native_ref.citation_id,excerpt_request:'【摘录:dddddddddddd】'};
+ const tool={name:read,description:'读取法条',parameters:{type:'object',properties:{generation_id:{type:'string'},record_id:{type:'string'},fragment_id:{type:'string'},offset:{type:'integer'}}}};
+ const first='什么是保证合同？',follow='请结合前面答复重新查阅原文。',answer='我方合成意见，参见第681条。';
+ const inputs=[];
+ const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+  caseId:'inbox',prompt:first,followups:[follow,'继续说明。'],tools:[describe(search),tool],model:'deepseek-flash',reasoningEffort:'high',
+  async respond({messages,reasoningEffort}){
+   inputs.push({messages,reasoningEffort});
+   if([1,3].includes(inputs.length))return {blocks:[{type:'tool-call',id:'a'+inputs.length,name:read,arguments:JSON.stringify(locator)}]};
+   return text(inputs.length===2?answer:'后续合成正文。');
+  },async execute(){return {is_error:false,result:structuredClone(data)};},
+  async historyRun(action){assert.equal(action,'law_history');return {state:'historical_read',title,text:quote,quality,coverage,native_ref};}});
+ assert.equal(run.termination,'completed');assert.deepEqual(run.recheckErrors??[],[]);
+ const originals=run.events.filter(e=>e.type==='tool/result').map(e=>JSON.parse(e.data.message.content[0].text));
+ assert.deepEqual(originals.map(r=>r.receipt),[receipt,receipt]);
+ const saved=run.events.filter(e=>e.type==='assistant/message').find(e=>e.data.message.content[0].text?.startsWith(answer)).data.message;
+ assert.ok(saved.content[0].text.includes(quote));
+ assert.equal(inputs.length,5);
+ assert.deepEqual(inputs.map(i=>i.reasoningEffort),['low','low','high','high','high']);
+ for(const [i,{messages}] of inputs.entries()){
+  const tools=messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content[0].text));
+  if(i===1)assert.deepEqual(tools[0],originals[0]);
+  if(i<2)continue;
+  assert.ok(messages.some(m=>m.content.some(b=>b.text===follow)));
+  assert.deepEqual(messages.find(m=>m.id===saved.id).content,saved.content);
+  assert.equal(tools[0].state,'historical_law');
+  assert.deepEqual(tools[0].locator,locator);
+  assert.equal(tools[0].quality.legal_status,'unverified');
+  assert.equal(JSON.stringify(tools[0]).includes(quote),false);
+  if(i>=3)assert.deepEqual(tools[1],originals[1]);
+ }
+});
+
+test('standalone read refs expand before native policy, logging and dispatch and expire on expansion and the next turn',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-law-ref-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const loc=i=>({generation_id:'1'.repeat(32),record_id:'a'.repeat(64),fragment_id:i.repeat(64),offset:0});
+ const row={state:'ready',generation_id:loc('b').generation_id,context:{conduct_date:null,query_date:null,region:null,procedure_stage:null},
+  matches:['b','c'].map((i,n)=>({locator:loc(i),article:'第'+(n+1)+'条',role:'article_candidate',ambiguous:false}))};
+ const long={...loc('d'),offset:13,limit:42,conduct_date:'2020-01-01'};
+ const tool=(name,id,args)=>({type:'tool-call',id,name,arguments:JSON.stringify(args)});
+ const invoke=(id,args)=>tool(read,id,args);
+ const reader={name:read,description:'原文',parameters:{type:'object',required:['generation_id','record_id'],
+  properties:{generation_id:{type:'string'},record_id:{type:'string'},fragment_id:{type:'string'}}}};
+ let old;
+ for(const mode of ['expand','followup','case']){
+  const offers=[],calls=[],draft='之前的合成答复，保留全文。';
+  let refs;
+  const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   caseId:mode==='case'?'synthetic-case':'inbox',prompt:'一般来说，什么是保证合同？',followups:mode==='followup'?['继续处理本案']:[],
+   tools:[describe(search),reader],async respond(options){
+    const schema=options.tools.find(t=>t.name===read).parameters;
+    offers.push(schema);
+    if(offers.length===1)return {blocks:[tool(search,'find',{query:'合成法'})]};
+    if(offers.length===2){
+     const hits=JSON.parse(options.messages.find(m=>m.toolCallId==='find').content[0].text).matches;
+     refs=hits.map(h=>h.read_ref);
+     if(mode==='case')return {blocks:[invoke('full',long)]};
+     return {blocks:[invoke('second',{read_ref:refs[1]}),invoke('first',{read_ref:refs[0]})]};
+    }
+    if(mode==='case')return text(draft);
+    if(offers.length===3)return {blocks:[invoke('stale',{read_ref:old||'unknown'}),invoke('mixed',{read_ref:refs[0],...long}),
+     invoke('duplicate',loc('b')),invoke('full',long)]};
+    if(offers.length===4)return mode==='expand'?{blocks:[tool('qx_load_workbench_tools','expand',{})]}:text(draft);
+    if(offers.length===5)return {blocks:[invoke('expired',{read_ref:refs[0]})]};
+    return text('保留后续答复。');
+   },async execute(name,args){
+    if(name===search)return {is_error:false,result:row};
+    calls.push(args);
+    return {is_error:false,result:{state:'read',receipt:{kind:'law',receipt_sha256:'d'.repeat(64),native_ref:{...args,quote:'合成条文。'},
+     quality:{context:{...row.context,conduct_date:args.conduct_date??null}}}}};
+   }});
+  assert.equal(run.termination,'completed');
+  if(mode==='case'){
+   assert.deepEqual(refs,[undefined,undefined]);assert.deepEqual(calls,[long]);assert.deepEqual(offers[0],reader.parameters);continue;
+  }
+  assert.equal(offers[0]?.properties?.read_ref?.type,'string');
+  assert.ok(refs.every(r=>typeof r==='string'&&r.length<=16));assert.notEqual(refs[0],refs[1]);
+  assert.notEqual(refs[0],old);old=refs[0];
+  assert.deepEqual(calls,[loc('c'),loc('b'),long]);
+  const events=run.events,original=events.find(e=>e.type==='assistant/message'&&e.data.step===2);
+  assert.deepEqual(JSON.parse(original.data.message.content.find(b=>b.id==='second').arguments),{read_ref:refs[1]});
+  for(const [id,k] of [['second','c'],['first','b']]){
+   const e=events.find(e=>e.type==='tool/call'&&e.data.callId===id);
+   assert.deepEqual(JSON.parse(e.data.arguments),loc(k));
+   assert.ok(events.find(r=>r.type==='tool/result'&&r.data.message.toolCallId===id).sourceEventSeqs.includes(e.seq));
+  }
+  for(const id of ['stale','mixed','expired','duplicate'])assert.equal(events.find(e=>e.type==='tool/result'&&e.data.message.toolCallId===id)?.data.message.isError,true,id);
+  assert.deepEqual(offers.at(-1),reader.parameters);
+  assert.deepEqual(offers.at(-1).required,['generation_id','record_id']);
+  assert.ok(!Object.hasOwn(offers.at(-1).properties,'read_ref'));
+  assert.equal(run.finalText,'保留后续答复。');
+  if(mode==='followup')assert.ok(events.some(e=>e.type==='assistant/message'&&e.data.message.content.some(b=>b.text===draft)));
+ }
+});
+
+test('a read ref needs an admitted search result, a unique ordinary article and the same case binding',async()=>{
+ const hooks=new Map(),session={id:'synthetic'},signal=new AbortController().signal;
+ let scope={project:'inbox',revision:0};
+ const native=new class NativeToolRegistry{};
+ const tools={get:()=>true,restrict:()=>()=>{},register:()=>()=>{},selectRoot:()=>native};
+ const agent={session,model:{current:()=>({provider:'deepseek-official'})},ctx:{tools,systemPrompt:{context:()=>()=>{}}}};
+ const mode=installKnowledgeProgress({on:(n,fn)=>hooks.set(n,fn),serial:async()=>scope,bail:()=>scope});
+ const emit=(type,seq,data,parents)=>hooks.get('session/event')(session,{type,seq,data:{turn:1,step:1,...data},sourceEventSeqs:parents});
+ emit('turn/start',1);
+ hooks.get('agent/inbox/claimed')({agent,turn:1,message:{role:'user',source:{kind:'user'},content:[{type:'text',text:'什么是保证合同？'}]}});
+ const permit=(name,callId,args)=>hooks.get('tools/pre-execute')({agent,signal,name,callId,arguments:args},async()=>({kind:'allow'}));
+ await permit(search,'s',{query:'合成法'});
+ const loc={generation_id:'a'.repeat(32),record_id:'b'.repeat(64),fragment_id:'c'.repeat(64),offset:0};
+ const hit={locator:loc,ambiguous:false,role:'article_candidate'};
+ function issue(matches,context={conduct_date:null}){
+  const row={state:'ready',generation_id:loc.generation_id,context,matches},content=[{type:'text',text:JSON.stringify(row)}];
+  const result=admitKnowledgeResult({used:0},search,{content,value:{content,structuredContent:row}},{kind:'accept'},mode(session)).value;
+  assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+  return result;
+ }
+ const page=issue([hit,{...hit,ambiguous:true},{...hit,check_amendment:'修正案'},{...hit,role:'heading'},
+  ...[{offset:1},{generation_id:'f'.repeat(32)},{region:'上海'},{fragment_id:null},{limit:10}].map(diff=>({...hit,locator:{...loc,...diff}}))]);
+ const [first,...rest]=page.structuredContent.matches;
+ assert.ok(first.read_ref);assert.ok(rest.every(h=>!h.read_ref));assert.deepEqual(first.locator,loc);assert.ok(!hit.read_ref);
+ assert.ok(!issue([hit],{conduct_date:'2020-01-01'}).structuredContent.matches[0].read_ref);
+ const one={read_ref:first.read_ref},expand=()=>{
+  const calls=[{id:'r',name:read,arguments:JSON.stringify(one)}];
+  return JSON.parse((hooks.get('qx/knowledge/law-refs')(agent)?.expand(calls)??calls)[0].arguments);
+ };
+ assert.deepEqual(expand(),one);
+ const pair=(id,seq,parents)=>{
+  emit('tool/call',seq,{callId:id,name:search,arguments:'{}'});
+  emit('tool/result',seq+1,{message:{role:'tool',toolCallId:id,source:{kind:'tool',callId:id},content:page.content}},parents);
+ };
+ pair('unlinked',2,[1]);assert.deepEqual(expand(),one);
+ pair('s',4,[4]);assert.deepEqual(expand(),loc);
+ scope={project:'inbox',revision:1};
+ assert.equal((await permit(read,'r',loc)).kind,'deny');
+ emit('turn/end',6);
+ assert.deepEqual(expand(),one);
+});
+
+test('a new exact candidate returned beside a successful read is not treated as a completed checklist',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-law-next-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const generation_id='f'.repeat(32),record_id='c'.repeat(64);
+ const issue=(name,id,args)=>({type:'tool-call',id,name,arguments:JSON.stringify(args)});
+ const questions=['民法典 第1065条 夫妻财产约定','民法典 第1063条 夫妻个人财产','公证法 第十一条 公证事项'];
+ const find=i=>issue(search,'q'+i,{query:questions[i]});
+ const reads=[],notes=[];
+ let nextRef,step=0;
+ const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+  caseId:'inbox',prompt:'想给准备结婚的两个人一份婚前财产和公证准备清单，有哪些法律上的注意事项？',
+  tools:[search,read].map(describe),async respond({messages}){
+   notes.push(messages.findLast(m=>m.source?.kind==='qx-knowledge-budget')?.content[0].text);
+   const ref=i=>JSON.parse(messages.find(m=>m.toolCallId==='q'+i).content[0].text).matches[0].read_ref;
+   if(++step===1)return {blocks:[find(0)]};
+   if(step===2)return {blocks:[issue(read,'one',{read_ref:ref(0)}),find(1),find(2)]};
+   if(step===3){nextRef=ref(1);return {blocks:[issue(read,'two',{read_ref:nextRef})]};}
+   return text('保留清单。');
+  },async execute(name,args){
+   const context={conduct_date:null,query_date:null};
+   if(name===search){
+    const i=questions.indexOf(args.query);
+    const locator={generation_id,record_id,fragment_id:String(i).repeat(64),offset:0};
+    return {result:{state:'ready',generation_id,context,matches:i===2?[]:[{locator,ambiguous:false,role:'article_candidate',article:i?'第一千零六十三条':'第一千零六十五条'}]}};
+   }
+   reads.push(args);
+   return {result:{state:'read',receipt:{kind:'law',receipt_sha256:args.fragment_id,quality:{context,flags:[],relations:[]},
+    coverage:{start:0,fragment_start:0,end:5,fragment_end:5,next:null},native_ref:{...args,quote:'合成条文。',
+     article:args.fragment_id[0]==='0'?'第一千零六十五条':'第一千零六十三条',fragment_role:'article_candidate',ambiguous:false}}}};
+  }});
+ assert.equal(run.finalText,'保留清单。');
+ assert.doesNotMatch(notes[2],/核心依据够用就直接交付/);
+ assert.ok(notes[2].includes(nextRef));assert.ok(!notes[2].includes(record_id));
+ assert.match(notes[3],/核心依据够用就直接交付/);assert.equal(reads.length,2);
+});
+
+test('a new standalone consultation can load the full workbench on demand without replacing messages',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-consult-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const prompt='一般来说，什么是保证合同？签字前需要注意什么？';
+ const extra='mcp__qx_legal__read_case_material',expand='qx_load_workbench_tools';
+ const ordinary='task-'+'1'.repeat(32);
+ async function run(q,caseId=ordinary){
+  const offers=[];
+  const result=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   caseId,prompt:q,tools:[search,read,extra,'mcp__windows__FileSystem','knowledge_start'].map(describe),
+   async respond(options){
+    offers.push(options.tools.map(t=>t.name));
+    assert.ok(options.messages.some(m=>m.source?.kind==='user'&&m.content[0].text===q));
+    if(offers.length===1&&offers[0].includes(expand)){
+     assert.equal(JSON.stringify(options.messages).includes('不能仅凭签字位置'),q===prompt);
+    }
+    if(offers.length===1&&offers[0].includes(expand))return {blocks:[{type:'tool-call',name:expand,id:'expand',arguments:'{}'}]};
+    return text('完整保留的合成回复');
+   },async execute(){assert.fail('no external execution');}});
+  assert.equal(result.finalText,'完整保留的合成回复');
+  return offers;
+ }
+ const offers=await run(prompt);
+ assert.equal(offers.length,2);
+ assert.ok([search,read,'knowledge_start','skill'].every(name=>offers[0].includes(name)));
+ assert.ok(!offers[0].includes(extra)&&!offers[0].includes('mcp__windows__FileSystem'));
+ assert.ok(offers[1].includes(extra)&&offers[1].includes('mcp__windows__FileSystem'));
+ for(const q of ['劳动合同试用期最长多久？','婚前财产公证要带什么？'])assert.ok((await run(q))[0].includes(expand));
+ for(const [q,caseId] of [[prompt,'34b501ab-c232-42fd-a856-cf085bcffe2f'],['请结合附件核对保证合同，列出注意事项'],
+  ['一般来说，签保证合同有哪些风险？本金为十万元，已在诉讼中'],['按上文继续整理婚前财产清单'],
+  ['我签了保证合同，保证期间一般有多久？'],['帮我写一份婚前财产协议，通常包括哪些内容？']]){
+  const [first]=await run(q,caseId);
+  assert.ok(first.includes(extra)&&!first.includes(expand),q);
+ }
+});
+
+test('only a standalone consultation gets low effort, restored on expansion, follow-up or failure',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-effort-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const simple='一般来说，什么是保证合同？',complex='请查阅本案附件，逐条核对付款比例并计算两份协议的差额。';
+ async function run({prompt=simple,followups=[],reasoningEffort,defaultEffort,expand,fail,caseId='inbox'}={}){
+  const efforts=[];
+  const result=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   model:'deepseek-flash',reasoningEffort,defaultEffort,caseId,prompt,followups,tools:[search,read].map(describe),
+   async respond(options){
+    efforts.push(options.reasoningEffort);
+    if(efforts.length===1&&fail)throw Error('synthetic connection reset');
+    if(efforts.length===1&&expand)return {blocks:[{type:'tool-call',name:'qx_load_workbench_tools',arguments:'{}',id:'switch'}]};
+    return text('合成回答 '+efforts.length);
+   },async execute(){assert.fail('no external calls');}});
+  assert.equal(result.termination,'completed');
+  return efforts;
+ }
+ assert.deepEqual(await run({reasoningEffort:'high',followups:[complex]}),['low','high']);
+ assert.deepEqual(await run({expand:true}),['low','high']);
+ assert.deepEqual(await run({fail:true,followups:[complex]}),['low','high']);
+ assert.deepEqual(await run({caseId:'case-bound'}),['high']);
+ assert.deepEqual(await run({prompt:complex}),['high']);
+ assert.deepEqual(await run({prompt:'请深入分析，什么是保证合同？'}),['high']);
+ assert.deepEqual(await run({prompt:'我司已经违约，保证合同有哪些补救办法？'}),['high']);
+ assert.deepEqual(await run({prompt:'什么是保证合同？请结合债务人破产和主债权转让论证。'}),['high']);
+ assert.deepEqual(await run({prompt:'什么是保证合同？用高思考模式。'}),['high']);
+ for(const prompt of ['什么是保证合同？我给朋友签了担保，他没还款，能否拒付？',
+  '婚前财产准备清单，房子是我父母出资买的，写在他名下，该怎么办？',
+  '什么是保证合同？主债权转让后原保证人是否免责？请简短说明。',
+  '签保证合同需要注意什么？债务人破产，保证人放弃抗辩，简要说明。',
+  '请核对本案的保证合同和付款条件，列出缺失的证据清单。'])
+  assert.deepEqual(await run({prompt}),['high'],prompt);
+ assert.deepEqual(await run({reasoningEffort:'max'}),['max']);
+ assert.deepEqual(await run({reasoningEffort:'off'}),['off']);
+ assert.deepEqual(await run({defaultEffort:'max'}),['max']);
+ assert.deepEqual(await run({defaultEffort:'off'}),['off']);
+});
+
+test('short advice keeps low effort through drafting and condenses only the verified closing notice',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-draft-step-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const simple='一般来说，什么是保证合同？签字前需要注意什么？请用通俗的话简短说明。';
+ const list='想给准备结婚的两个人一份婚前财产和公证准备清单，有哪些法律上的注意事项？';
+ async function run({prompt=simple,caseId='inbox',articles=[681,685,687],edit,effort='high',expand=false,follow=false,extra=false,omitKey=false,brief=false}={}){
+  const efforts=[],inputs=[];
+  const r=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   model:'deepseek-flash',reasoningEffort:effort,caseId,prompt,tools:[search,read].map(describe),
+   followups:follow?['结合本案补充协议和保证书逐一核对付款冲突。']:[],
+   async respond(o){
+    efforts.push(o.reasoningEffort);inputs.push(o.messages);
+    if(efforts.length===1)return {blocks:articles.map(n=>call(read,n).blocks[0])};
+    if(efforts.length===2&&expand)return {blocks:[{type:'tool-call',name:'qx_load_workbench_tools',id:'switch',arguments:'{}'}]};
+    if(efforts.length===2&&extra)return call(read,686);
+    return text('原回答和原件保留。');
+   },
+   async execute(name,{query}){
+    const n=query.slice(2),article='第'+n+'条',quote=article+' 合成资料。';
+    const native_ref={title:'中华人民共和国民法典',article,quote,fragment_role:'article_candidate',ambiguous:false,citation_id:n.padStart(64,'c')};
+    const receipt={kind:'law',scope:'public_law',receipt_sha256:n.padStart(64,'d'),native_ref,
+     coverage:{start:0,end:quote.length,fragment_start:0,fragment_end:quote.length,next:null},quality:{context:{},flags:[],relations:[]}};
+    if(n==='687')edit?.(receipt);
+    return {is_error:false,result:{state:'read',receipt,citation_label:'LAW:'+native_ref.citation_id,
+     excerpt_request:omitKey?undefined:'【摘录:'+receipt.receipt_sha256.slice(-12)+'】'}};
+   }});
+  assert.equal(r.termination,'completed');assert.equal(r.finalText,'原回答和原件保留。');
+  assert.equal(inputs[1].filter(m=>m.role==='tool').length,articles.length);
+  assert.ok(inputs[1].some(m=>m.content.some(b=>b.text===prompt)));
+  const hint=inputs[1].findLast(m=>m.source?.kind==='qx-knowledge-budget')?.content[0].text||'';
+  assert.equal(hint.startsWith('核心原文已读。'),brief,prompt);
+  if(brief){
+   assert.ok(hint.length<150,hint);
+   if(prompt===list)assert.match(hint,/个人财产.*书面.*公证.*建议/u);
+   else{
+    assert.equal(hint.includes('681条'),articles.includes(681));
+    assert.equal(hint.includes('两种触发'),articles.includes(681));
+    assert.match(hint,/685条.*书面.*687条.*一般保证.*前.*拒绝.*例外.*范围.*期间/u);
+   }
+   assert.match(hint,/已读条号.*原文/u);
+   assert.ok(inputs[1].filter(m=>m.role==='tool').every(m=>m.content[0].text.includes('合成资料')));
+  }
+  if(follow)assert.ok(inputs.at(-1).some(m=>m.role==='assistant'&&m.content.some(b=>b.text==='原回答和原件保留。')));
+  return efforts;
+ }
+ assert.deepEqual(await run({follow:true,brief:true}),['low','low','high']);
+ assert.deepEqual(await run({prompt:'签保证合同时需要注意什么？请简短说明。',articles:[685,687],brief:true}),['low','low']);
+ assert.deepEqual(await run({prompt:list,articles:[1065,1063],brief:true}),['low','low']);
+ assert.deepEqual(await run({expand:true,brief:true}),['low','low','high']);
+ assert.deepEqual(await run({extra:true,brief:true}),['low','low','low']);
+ assert.deepEqual(await run({articles:[681,685]}),['low','low']);
+ assert.deepEqual(await run({omitKey:true}),['low','low']);
+ assert.deepEqual(await run({caseId:'case-bound'}),['high','high']);
+ assert.deepEqual(await run({prompt:'请完整读取本案，核对保证合同以及付款条件和补充约定的冲突。'}),['high','high']);
+ assert.deepEqual(await run({prompt:'签保证合同需要注意什么？借款人失联了，债权人要我先赔，请简短说明。'}),['high','high']);
+ assert.deepEqual(await run({prompt:list,articles:[1063]}),['low','low']);
+ assert.deepEqual(await run({prompt:'什么是保证合同？签字时谁负举证责任？请详细说明。'}),['low','low']);
+ assert.deepEqual(await run({prompt:'签保证合同时，一般保证和连带责任保证有什么区别？请简短说明。',articles:[685,687]}),['low','low']);
+ assert.deepEqual(await run({effort:'max'}),['max','max']);
+ assert.deepEqual(await run({effort:'low'}),['low','low']);
+ for(const edit of [r=>r.coverage.next=3,r=>r.native_ref.ambiguous=true,r=>r.quality.flags=['draft'],
+    r=>r.quality.official_comparison={comparison:'different'},r=>r.quality.context.conduct_date='2025-01-01',
+    r=>r.quality.relations=[{relation:'amends'}],r=>r.native_ref.title='其他法'])
+  assert.deepEqual(await run({edit}),['low','low']);
+});
+
+test('short consultations stop discovery on diminishing returns only after a complete, ordinary law read',()=>{
+ const receipt={kind:'law',receipt_sha256:'a'.repeat(64),native_ref:{quote:'合成原文',article:'第一条',fragment_role:'article_candidate',ambiguous:false},
+  coverage:{start:2,end:8,fragment_start:2,fragment_end:8,next:null},quality:{context:{},flags:[],relations:[]}};
+ function replay(r,brief=true){
+  const p=createKnowledgeProgress();
+  for(let step=1;step<=4;step++){
+   const callId='c'+step,sessionId='synthetic',data=step===2?{state:'read',receipt:r}:{state:'ready',matches:step===1?[{id:'hit'}]:[]};
+   p.observe({type:'tool/call',seq:step*3,sessionId,data:{turn:1,step,callId,name:step===2?read:search,arguments:'{}'}});
+   p.observe({type:'tool/result',seq:step*3+1,sessionId,sourceEventSeqs:[step*3],data:{turn:1,step,message:{role:'tool',source:{kind:'tool',callId},
+    toolCallId:callId,content:[{type:'text',text:JSON.stringify(data)}]}}},'task-test',brief);
+   p.observe({type:'step/end',data:{step}},undefined,brief);
+   if(step<=3)assert.equal(p.mode,'open');
+  }
+  return p;
+ }
+ const quick=replay(receipt);assert.equal(quick.mode,'read');assert.ok(quick.deny(search,{}));assert.equal(quick.deny(read,{offset:3}),undefined);
+ quick.expand();assert.equal(quick.mode,'open');assert.equal(quick.deny(search,{query:'另一项待查依据'}),undefined);
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format();
+ assert.equal(replay({...receipt,quality:{...receipt.quality,context:{query_date:today}}}).mode,'read');
+ assert.equal(replay(receipt,false).mode,'open');
+ for(const patch of [{coverage:{...receipt.coverage,next:{offset:5}}},{coverage:{...receipt.coverage,start:3}},
+  ...[{context:{conduct_date:today}},{context:{query_date:'2021-02-01'}},{context:{region:'浙江'}},
+   {relations:[{relation:'amends'}]},{missing_attachment_count:1},{flags:['older_wording_incomplete_for_current_rule']}]
+   .map(overrides=>({quality:{...receipt.quality,...overrides}})),
+  {native_ref:{...receipt.native_ref,ambiguous:true}},{receipt_sha256:''}]){
+  assert.equal(replay({...receipt,...patch}).mode,'open');
+ }
+});
+
+test('later questions keep both sides of the original exchange and the full tool set',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-history-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const first='一般咨询，什么是保证合同？',reply='第一轮分析原文，包括例外、限制与操作步骤。',second='合同有哪些形式？';
+ const extra='mcp__qx_legal__read_case_material',expand='qx_load_workbench_tools';
+ let count=0;
+ const result=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+  caseId:'inbox',prompt:first,followups:[second],tools:[search,read,extra].map(describe),
+  async respond(options){
+   const names=options.tools.map(x=>x.name);
+   if(++count===1){assert.ok(names.includes(expand)&&!names.includes(extra));return text(reply);}
+   assert.ok(names.includes(extra)&&!names.includes(expand));
+   assert.deepEqual(options.messages.flatMap(m=>m.content.filter(b=>b.type==='text').map(b=>b.text))
+    .filter(q=>[first,reply,second].includes(q)),[first,reply,second]);
+   return text('第二轮补充。');
+  },async execute(){assert.fail('no execution');}});
+ assert.equal(result.finalText,'第二轮补充。');
+ assert.deepEqual(result.events.filter(e=>e.type==='assistant/message').map(e=>e.data.message.content[0].text),[reply,'第二轮补充。']);
+});
+
+test('workflow, attachment, prior header, reassigned project and non-DeepSeek turns keep their original permissions',()=>{
+ const hooks=new Map(),session={id:'synthetic'};
+ let workflow=false,revision=0,provider='deepseek-official',allowed,loader,removed;
+ const tools={get:()=>true,restrict:({allow})=>{allowed=allow;return ()=>{allowed=null;};},
+  register(tool){loader=tool;return ()=>{loader=null;};}};
+ const agent={session,model:{current:()=>({provider})},ctx:{tools,systemPrompt:{context:()=>()=>{removed=true;}}}};
+ const message={source:{kind:'user'},role:'user',content:[{type:'text',text:'什么是保证合同？'}]};
+ installKnowledgeProgress({on:(name,fn)=>hooks.set(name,fn),bail:()=>({project:'inbox',revision})},()=>workflow);
+ const emit=type=>hooks.get('session/event')(session,{type,data:{turn:1}});
+ const claim=(msg=message)=>hooks.get('agent/inbox/claimed')({agent,message:msg,turn:1});
+ const full=msg=>{emit('turn/start');claim(msg);assert.ok(!allowed&&!loader);emit('turn/end');};
+ workflow=true;full();workflow=false;
+ revision=1;full();revision=0;
+ provider='other';full();provider='deepseek-official';
+ session.requestHeader=()=>({});full();session.requestHeader=()=>null;
+ full({...message,content:[...message.content,{type:'file',name:'补充协议.pdf'}]});
+ emit('turn/start');claim();assert.ok(allowed&&loader);
+ claim();assert.ok(!allowed&&removed);emit('turn/end');assert.ok(!loader);
+ emit('turn/start');claim();assert.ok(allowed&&loader);
+ emit('turn/end');assert.ok(!allowed&&!loader);
+});
+
+test('signing consultation checks formation and exceptions before suggesting closure, with one bounded supplement',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-coverage-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const notes=[],requests=[];
+ const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+  caseId:'inbox',prompt:'一般来说，什么是保证合同？签字前需要注意什么？请简短说明。',tools:[read,search].map(describe),
+  async respond(options){
+   const messages=options.messages.filter(m=>m.source?.kind==='qx-knowledge-budget');
+   notes.push(messages.map(m=>m.content[0].text));
+   const step=notes.length;
+   return step<5?call(step===2?search:read,step):text('保留合成答复。');
+  },async execute(name,args){
+   if(name===search)return {is_error:false,result:{state:'ready',matches:[{}],context:{}}};
+   const i=requests.length;requests.push(args.query);
+   const article=['第六百八十一条','第６８５条','第六百八十七条'][i];
+   return {is_error:false,result:{state:'read',receipt:{kind:'law',receipt_sha256:String(i).repeat(64),
+    native_ref:{quote:article+' 合成条文。'+(i===2?'但是法律另有规定的除外。':''),title:'中华人民共和国民法典',article,fragment_role:'article_candidate',ambiguous:false},
+    coverage:{start:1,end:5,fragment_start:1,fragment_end:5,next:null},quality:{context:{},flags:[],relations:[]}}}};
+  }});
+ assert.equal(run.termination,'completed');assert.equal(requests.length,3);
+ assert.match(notes[1].at(-1),/685条.*687条/u);
+ assert.doesNotMatch(notes[1].at(-1),/立即交付/u);
+ assert.deepEqual(notes[2],notes[1]); // Search candidates alone must not prompt early delivery.
+ assert.deepEqual(notes[3],notes[1]);
+ assert.equal(notes.at(-1).filter(n=>n.includes('685条')).length,1);
+ assert.match(notes.at(-1).at(-1),/直接交付/u);
+ assert.match(notes.at(-1).at(-1),/例外/u);
+ assert.match(notes.at(-1).at(-1),/按条号.*核对/u);
+ assert.doesNotMatch(notes.at(-1).at(-1),/复制.*excerpt_request/u);
+});
+
+test('the first batch covers a requested definition without adding it to signing-only or unrelated questions',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-definition-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const both='保证合同是什么？签字前需要注意什么？请简短说明。';
+ for(const [prompt,expected,complete] of [[both,[681,685,687],true],['一般来说，什么是保证合同？签字前需要注意什么？请简短说明。',[681,685,687]],
+    ['保证合同什么意思？签字前需要注意什么？',[681,685,687]],
+    ['保证合同是什么时候成立的？签字前需要注意什么？',[685,687]],
+    ['保证合同是什么？签字前要注意什么？请详细说明，不要简答。',[681,685,687],true],
+    ['签保证合同前，简要说说一般保证的法定例外有哪些？',[685,687],true],
+    ['一般来说，签保证合同前，简要说明谁举证和谁可以放弃拒绝权？',[685,687],true],
+    ['签订保证合同需要注意什么？',[685,687]],['什么是保证合同？',[]],['婚前财产公证要带什么？',[]]]){
+  let step=0,first,notice;
+  const withIndex=prompt===both;
+  const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   caseId:'inbox',prompt,tools:(withIndex?[read,search,'knowledge_start']:[read,search]).map(describe),
+   async respond({messages}){
+    if(!step++){
+     first=messages.flatMap(m=>m.content.map(block=>block.text)).join('\n');
+     return {blocks:[685,687,681].map(n=>call(read,n).blocks[0])};
+    }
+    notice=messages.findLast(m=>m.source?.kind==='qx-knowledge-budget')?.content[0].text;
+    return text('保留合成正文。');
+   },async execute(name,{query}){
+    const n=query.slice(2),article='第'+n+'条';
+    return {is_error:false,result:{state:'read',receipt:{kind:'law',receipt_sha256:n.padStart(64,'0'),
+     native_ref:{title:n==='681'&&!complete?'合成法':'民法典',article,quote:article+' 合成条文。',fragment_role:'article_candidate',ambiguous:false},
+     coverage:{start:0,end:10,fragment_start:0,fragment_end:10,next:null},quality:{context:{},flags:[],relations:[]}}}};
+   }});
+  assert.equal(run.finalText,'保留合成正文。');
+  if(withIndex)assert.match(first,/先调用 knowledge_start.*第681条/u);
+  else assert.doesNotMatch(first,/knowledge_start|核对索引/u);
+  assert.deepEqual([...first.matchAll(/第(681|685|687)条/g)].map(m=>Number(m[1])),expected,prompt);
+  if(expected.includes(681)&&!complete)assert.match(notice,/尚缺.*第681条/);
+  else assert.doesNotMatch(notice,/签署要点尚缺/);
+  if(prompt===both){
+   assert.match(notice,/约150字.*按条号.*核对/u);
+   assert.match(notice,/保证人.*债权人.*债务人.*例外.*不逐项/u);
+   assert.match(notice,/只提示.*法定例外.*不.*归类/u);
+   assert.doesNotMatch(notice,/复制.*excerpt_request/u);
+  }else assert.doesNotMatch(notice,/按条号.*核对|约150字|不逐项/u);
+ }
+});
+
+test('newly discovered case work can reopen retrieval after the consultation has stopped searching',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-resume-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const extra='mcp__qx_legal__read_case_material',calls=[],notices=[];
+ const result=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+  caseId:'inbox',prompt:'一般咨询，什么是保证合同？',tools:[read,search,extra].map(describe),
+  async respond(options){
+   notices.push(options.messages.findLast(m=>m.source?.kind==='qx-knowledge-budget')?.source.summary);
+   const step=notices.length;
+   if(step===1)return call(read,step);
+   if(step===4)return {blocks:[{type:'tool-call',id:'expand',name:'qx_load_workbench_tools',arguments:'{}'}]};
+   if(step===5)assert.ok(options.tools.some(t=>t.name===extra));
+   return step<6?call(search,step):text('已重新查找本案依据。');
+  },async execute(name,args){
+   calls.push(args.query);
+   if(name===read)return {is_error:false,result:{state:'read',receipt:{kind:'law',receipt_sha256:'a'.repeat(64),
+    native_ref:{quote:'合成原文',article:'第一条',fragment_role:'article_candidate',ambiguous:false},
+    coverage:{start:1,end:5,fragment_start:1,fragment_end:5,next:null},quality:{context:{},flags:[],relations:[]}}}};
+   return {is_error:false,result:{state:'ready',matches:[]}};
+  }});
+ assert.equal(result.termination,'completed');assert.equal(result.finalText,'已重新查找本案依据。');
+ assert.equal(notices[1],'一般咨询原文已读');assert.equal(notices[3],'本轮资料读取预算');
+ assert.deepEqual(calls,['查询1','查询2','查询3','查询5']);
+});
+
+test('the DeepSeek guard covers locally registered tools and is released with its turn',async()=>{
+ const hooks=new Map(),guards=new Set(),signal=new AbortController().signal;
+ installKnowledgeProgress({on:(name,fn)=>hooks.set(name,fn)});
+ const session={requestHeader:()=>({config:{provider:'deepseek-official'}})};
+ const tools={guard(fn){guards.add(fn);return ()=>guards.delete(fn);}};
+ const agent={session,ctx:{tools}};
+ const emit=(type,data)=>hooks.get('session/event')(session,{type,data});
+ const denied=name=>[...guards].some(g=>g({name}));
+ emit('turn/start',{turn:1});
+ await hooks.get('agent/pre-step')({agent,step:1,signal},async()=>({kind:'enter',messages:[]}));
+ for(let step=1;step<=10;step++){
+  const callId='tool-'+step;
+  emit('tool/call',{step,callId,name:step<=8?search:read,arguments:JSON.stringify({query:callId})});
+  emit('tool/result',{step,message:{toolCallId:callId,content:[{type:'text',text:'{"state":"ready","matches":[]}'}]}});
+  emit('step/end',{step});
+  if(step===8){
+   assert.ok(denied(search)&&denied('mcp__qx_knowledge__search_knowledge')&&denied('mcp__qx_knowledge__list_knowledge'));
+   assert.ok(!denied(read)&&!denied('agent_local'));
+  }
+ }
+ assert.equal(guards.size,1);assert.ok(denied(read)&&denied('agent_local'));
+ const decision=await hooks.get('tools/pre-execute')({agent,name:'agent_local',signal},()=>assert.fail('no approval in the final step'));
+ assert.equal(decision.kind,'deny');
+ emit('turn/end',{turn:1});assert.equal(guards.size,0);
+});
+
 test('concurrent sessions, cancellation and the next user turn keep independent scopes and budgets',async()=>{
  const hooks=new Map();installKnowledgeProgress({on:(name,cb)=>hooks.set(name,cb)});
  const sessionA={},sessionB={},args={query:'独立来源'},signal=new AbortController().signal;
@@ -199,6 +763,7 @@ test('calendar tool failures never inject a legal retrieval notice while unavail
  fail('k1','mcp__qx_knowledge__unavailable_read');
  const step=await hooks.get('agent/pre-step')({agent,step:4,signal},next);
  assert.equal(step.messages[0].source.kind,'qx-knowledge-budget');
+ assert.match(step.messages[0].content[0].text,/区分失败.*零命中.*不自行合计/);
 });
 
 test('final notice includes count-only evidence from the initially admitted case, and omits it after a rebind or absent scope', async()=>{

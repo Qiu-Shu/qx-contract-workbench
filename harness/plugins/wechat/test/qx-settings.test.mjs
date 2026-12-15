@@ -22,7 +22,7 @@ async function setup(options={}){
     effect(fn){const f=fn();if(typeof f==='function')cleanup.push(f)},inject(names,fn){fn(ctx)},
     tools:{register(){return()=>{}}},webServer:{register(route){routes.set(route.path,route.handler);return()=>{}}},
     agents:{get:id=>({session:{id}})}};
-  await apply(ctx,{workspace,stateDir,sessionId:'first',autoConnect:false});
+  await apply(ctx,{workspace,stateDir,sessionId:'first',autoConnect:options.autoConnect??false});
   async function request(path,body,token,beforeBody){
     let status,payload;
     const req={method:body?'POST':'GET',headers:{host:'127.0.0.1:3080',origin:'http://127.0.0.1:3080',...(token?{'x-qx-token':token}:{})},socket:{remoteAddress:'127.0.0.1'},async *[Symbol.asyncIterator](){beforeBody?.();yield JSON.stringify(body)}};
@@ -89,4 +89,16 @@ test('confirmation remains locked until credentials and active account are ready
     assert.equal((await env.action({action:'pause'})).status,200);
     assert.equal((await env.request('/qx-wechat/state')).payload.connected,false);
   }finally{release();env.close()}
+});
+test('pause survives restart and explicit resume restores automatic polling',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'qx-restart-')),state=new WechatState({root:join(root,'state')});
+  t.after(async()=>{const {rm}=await import('node:fs/promises');await rm(root,{recursive:true,force:true});});
+  await state.init();await state.saveAccount('bot',{userId:'owner',token:'fake',baseUrl:'https://example.invalid'});
+  t.mock.method(globalThis,'fetch',async(_url,{signal})=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true})));
+  for(const [connected,action] of [[true,'pause'],[false,'resume'],[true,'pause']]){
+    const env=await setup({root,autoConnect:true});
+    try{assert.equal((await env.request('/qx-wechat/state')).payload.connected,connected);
+      assert.equal((await env.action({action})).status,200);
+    }finally{env.close();}
+  }
 });

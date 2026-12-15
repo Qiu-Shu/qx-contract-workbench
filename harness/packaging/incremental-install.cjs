@@ -59,7 +59,8 @@ function validatePlan(value){
   for(const item of changes){let parent=path.posix.dirname(item.path);while(parent!=='.'){if(names.has(parent.toLowerCase()))fail('UPDATE_PLAN','File/directory type changes require a full repair installer');parent=path.posix.dirname(parent);}}
   const marker=changes.find(c=>c.path===MARKER);
   if(!marker||marker.oldSha256!==value.baseMarker.sha256||marker.newSha256!==value.targetMarker.sha256)fail('UPDATE_PLAN');
-  return {schema:1,product:PRODUCT,fromVersion:value.fromVersion,toVersion:value.toVersion,patchSha256:value.patchSha256,baseMarker:{path:MARKER,sha256:value.baseMarker.sha256},targetMarker:{path:MARKER,sha256:value.targetMarker.sha256},changes};
+  if(value.commonPatchSha256!==undefined&&!HASH.test(value.commonPatchSha256))fail('UPDATE_PLAN');
+  return {schema:1,product:PRODUCT,...(value.commonPatchSha256?{commonPatchSha256:value.commonPatchSha256}:{}),fromVersion:value.fromVersion,toVersion:value.toVersion,patchSha256:value.patchSha256,baseMarker:{path:MARKER,sha256:value.baseMarker.sha256},targetMarker:{path:MARKER,sha256:value.targetMarker.sha256},changes};
 }
 function planId(plan){return crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex');}
 function syncFile(file){const fd=fs.openSync(file,'r+');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}
@@ -176,10 +177,10 @@ function acquire(root){
     try{fs.unlinkSync(temporary);}catch(error){if(!['ENOENT','EPERM','EACCES'].includes(error.code))throw error;}
   }
 }
-async function nativePatch(executable,work,patched,patch,onSpawn){
+async function nativePatch(executable,work,patched,patch,onSpawn,overlay=false){
   const nativePath=value=>'\\\\?\\'+path.resolve(value);
   await new Promise((resolve,reject)=>{
-    const child=spawn(executable,['-C-all',nativePath(work),nativePath(patch),nativePath(patched)],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+    const child=spawn(executable,['-C-all',...overlay?['-f']:[],nativePath(work),nativePath(patch),nativePath(patched)],{windowsHide:true,stdio:['ignore','pipe','pipe']});
     let preparationError,log='';
     for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{log=(log+chunk).slice(-12000);});
     child.on('spawn',()=>{try{onSpawn(child.pid);}catch(error){preparationError=error;child.kill();}});
@@ -205,7 +206,8 @@ async function applyUpdate({installDir,planFile,patchFile,hpatchz,onProgress=()=
     }
     if(previous){const recovered=recoverUnlocked(root,previous);if(recovered.cleanupPending){if(previous.planId===id){verifyFiles(root,plan,'newSha256');return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length,cleanupPending:true};}fail('UPDATE_CLEANUP_PENDING');}}
     if(fileMatches(root,MARKER,plan.targetMarker.sha256)){verifyFiles(root,plan,'newSha256');return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length};}
-    if(hash(patchFile)!==plan.patchSha256)fail('UPDATE_PATCH_HASH');
+    const common=path.join(path.dirname(patchFile),'common.hdiff');
+    if(hash(patchFile)!==plan.patchSha256||(plan.commonPatchSha256&&hash(common)!==plan.commonPatchSha256))fail('UPDATE_PATCH_HASH');
     if(hash(hpatchz)!==HPATCH_SHA256)fail('UPDATE_PATCH_ENGINE');
     if(!fileMatches(root,MARKER,plan.baseMarker.sha256))fail('UPDATE_BASE_MISMATCH');
     verifyFiles(root,plan,'oldSha256');
@@ -216,7 +218,10 @@ async function applyUpdate({installDir,planFile,patchFile,hpatchz,onProgress=()=
       const work=path.join(tx,'work'),patched=path.join(tx,'patched'),backup=path.join(tx,'backup');fs.mkdirSync(work);fs.mkdirSync(backup);
       onProgress({phase:'preparing',changedFiles:plan.changes.length});
       for(const item of plan.changes)if(item.oldSha256!==null&&!item.omitPatchInput){const target=checkedPath(work,item.path);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(checkedPath(root,item.path),target);}
-      await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(patchFile),pid=>{journal.nativePid=pid;writeJournal(tx,journal);});
+      const recordWorker=pid=>{journal.nativePid=pid;writeJournal(tx,journal);};
+      await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(patchFile),recordWorker);
+      // Merge only in the disposable transaction. verifyWork checks the entire union before a single installed file moves.
+      if(plan.commonPatchSha256)await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(common),recordWorker,true);
       journal.nativePid=null;writeJournal(tx,journal);verifyWork(patched,plan);
       verifyFiles(root,plan,'oldSha256');journal.phase='applying';writeJournal(tx,journal);
       let completed=0;

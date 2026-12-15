@@ -57,9 +57,10 @@ def execute(command):
 
 def tab_argument(arguments):
     try:
-        if arguments.count('--tab')!=1:raise ValueError('tab')
+        if arguments.count('--tab')!=1 or any(v.startswith('--tab=') for v in arguments):raise ValueError('tab')
         tab=arguments[arguments.index('--tab')+1]
-        if not tab or tab.startswith('-'):raise ValueError('tab')
+        # bb-browser also resolves short aliases and numeric positions, which can change.
+        if not re.fullmatch(r'[0-9a-fA-F]{32}',tab):raise ValueError('tab')
         return tab
     except (ValueError,IndexError):
         raise ToolError('请使用 open 返回的完整 tabId，并显式提供 --tab ID。') from None
@@ -83,16 +84,16 @@ def browser(arguments: list[str]) -> dict:
         raise ToolError(str(error)) from None
     with LOCK:
         action=arguments[0]
-        if action not in {'open','status','site'}:
-            # Reject an unspecified target before the CLI can touch its current tab.
-            tab_argument(arguments)
+        if action=='open' and any(v=='--tab' or v.startswith('--tab=') for v in arguments):
+            raise ToolError('open 只新建标签页。切换网址请用 goto 并指定完整 tabId。')
+        if action not in {'open','status','site'} or '--tab' in arguments:
+            tab=tab_argument(arguments)
         if action in {'goto','close','back','forward','reload','eval','site','check','uncheck','select',
                       'fill','type','hover','scroll','snap','snapshot'}:
             # Discard before dispatch: an error/timeout can still follow a page mutation.
             if action=='site':SNAPSHOTS.clear()
-            else:SNAPSHOTS.pop(tab_argument(arguments),None)
+            else:SNAPSHOTS.pop(tab,None)
         if action=='click':
-            tab=tab_argument(arguments)
             if len(arguments)!=4 or arguments[2]!='--tab' or not re.fullmatch(r'@?\d+',arguments[1]):
                 raise ToolError('点击格式：click @实际ref --tab 完整ID。')
             token=SNAPSHOTS.get(tab)
@@ -101,8 +102,9 @@ def browser(arguments: list[str]) -> dict:
             script='''(() => {
               const snapshot=window.__qxBbSnapshot;
               if(!snapshot || snapshot.token!==TOKEN) throw new Error('快照已失效，请重新观察');
-              const node=snapshot.nodes[REF];
-              if(!(node instanceof HTMLElement)||!node.isConnected) throw new Error('节点已改变，请重新观察');
+              delete window.__qxBbSnapshot;
+              const target=snapshot.nodes[REF],node=target?.node;
+              if(!(node instanceof HTMLElement)||!node.isConnected||!target.unchanged()) throw new Error('节点已改变，请重新观察');
               if(node.matches(':disabled,[aria-disabled="true"]')) throw new Error('目标不可用');
               node.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
               const rect=node.getBoundingClientRect();
@@ -111,6 +113,7 @@ def browser(arguments: list[str]) -> dict:
               const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
               if(!hit||(hit!==node&&!node.contains(hit))) throw new Error('目标被遮挡，请重新观察');
               node.focus({preventScroll:true});
+              if(!node.isConnected||!target.unchanged()) throw new Error('节点已改变，请重新观察');
               HTMLElement.prototype.click.call(node);
               return {activation:'dom',action_dispatched:true,business_outcome:'not_checked'};
             })()'''.replace('TOKEN',json.dumps(token)).replace('REF',json.dumps(ref))
@@ -118,22 +121,29 @@ def browser(arguments: list[str]) -> dict:
             SNAPSHOTS.pop(tab,None)
             return evaluate(tab,script)
         if action=='press':
-            tab=tab_argument(arguments)
-            if len(arguments)!=4 or arguments[2]!='--tab' or not re.fullmatch(r'[0-9a-fA-F]{32}',tab):
+            if len(arguments)!=4 or arguments[2]!='--tab':
                 raise ToolError('按键格式：press Enter --tab open返回的完整tabId。')
             SNAPSHOTS.pop(tab,None)
             return execute([NODE,str(Path(__file__).with_name('browser-keyboard.mjs')),tab,arguments[1]])
         result=execute(command)
         if action in {'snap','snapshot'}:
-            tab=tab_argument(arguments)
             refs=result.get('result',{}).get('snapshotData',{}).get('refs',{})
             token=uuid4().hex
-            # Keep actual node identity: a later replacement at the same XPath is stale.
+            # A framework can reuse the same button for another action. Keep the
+            # label and destination check inside the page, never in the model result.
             script='''(() => {
               const refs=REFS,nodes={};
+              const action=n=>JSON.stringify([location.href,n.getAttribute('aria-label'),n.title,n.href,
+                n.type,n.form?.action,n.form?.method,n.getAttribute('formaction'),n.getAttribute('formmethod'),
+                n.matches('input[type=submit],input[type=button]')?n.value:n.textContent]);
               for(const [ref,info] of Object.entries(refs)){
                 if(!info.xpath)continue;
-                try { nodes[ref]=document.evaluate(info.xpath,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue; } catch {}
+                try {
+                  const node=document.evaluate(info.xpath,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;
+                  if(!(node instanceof HTMLElement))continue;
+                  const observed=action(node);
+                  nodes[ref]={node,unchanged:()=>observed===action(node)};
+                } catch {}
               }
               window.__qxBbSnapshot={token:TOKEN,nodes};return {snapshot_saved:true};
             })()'''.replace('TOKEN',json.dumps(token)).replace('REFS',json.dumps(refs,ensure_ascii=False))

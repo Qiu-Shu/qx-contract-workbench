@@ -8,7 +8,7 @@ const {execFileSync}=require('node:child_process');
 const {load,sevenZip}=require('./toolchain.cjs');
 const lock=require('./bootstrap.lock.json');
 const runtime=require('./runtime-manifest.json');
-const {verifyRuntimeManifest,verifyPatchInputs}=require('./verify-runtime-manifest.cjs');
+const {verifyRuntimeManifest}=require('./verify-runtime-manifest.cjs');
 const upstreamInputs=runtime.components.filter(c=>c.source==='upstream-artifact').flatMap(c=>[
   {file:c.file,url:c.url,cache:c.cache,sha256:c.sha256},
   {file:c.license,...c.licenseArtifact},
@@ -161,18 +161,6 @@ function copyContentWatchAssets(payload,manifest){
     copySource(path.join(root,relative),target,'resources/workbench/'+relative,manifest);
   }
 }
-function stageBrandHeadings(base,payload,productName){
-  // Both prebuilt UI bundles in the pinned bootstrap already contain the former Chinese name.
-  const previous='AI师兄法律助手平台';
-  return ['dsh-client-ui-conversation','dsh-client-ui-settings-models'].map(name=>{
-    const relative=`node_modules/@deepseek-ai/${name}/lib/client.js`;
-    const original=fs.readFileSync(path.join(base,relative),'utf8');
-    if(original.split(previous).length!==2)throw Error('Unexpected pinned brand heading in '+relative);
-    const updated=original.replace(previous,productName);
-    fs.writeFileSync(path.join(payload,relative),updated);
-    return {target:'resources/workbench/'+relative,sha256:crypto.createHash('sha256').update(updated).digest('hex')};
-  });
-}
 async function main(){
   await verifyRuntimeManifest(runtime,{os:process.platform,arch:process.arch});
   if(!process.argv[2])throw Error('Usage: node stage.cjs <new-stage-directory> [verified-0.2.14-installer]');
@@ -190,6 +178,7 @@ async function main(){
   execFileSync(seven,['x',installer,'-o'+container,'-y','$PLUGINSDIR/app-64.7z'],{windowsHide:true,stdio:'pipe'});
   execFileSync(seven,['x',path.join(container,'$PLUGINSDIR/app-64.7z'),'-o'+base,'-y','-bso0','-bsp0'],{windowsHide:true,stdio:'pipe'});
   const upstream=new Set(upstreamInputs.map(c=>path.join(base,c.file)));
+  upstream.add(path.join(base,'resources/workbench/node_modules'));
   const candidate=path.join(stage,'win-unpacked');fs.cpSync(base,candidate,{recursive:true,filter:source=>!upstream.has(source)});
   await refresh(stage);
 }
@@ -228,6 +217,7 @@ async function stageApplication(stage){
     if(!fs.existsSync(destination)||await digest(destination)!==component.sha256)fs.copyFileSync(file,destination);
     upstream.push({target:component.file,sha256:component.sha256});
   }
+  const harness=await require('./stage-harness.cjs').stageHarness(stage,cache,download);
   await verifyRuntimeManifest(runtime,{os:process.platform,arch:process.arch},candidate);
   // Each refresh starts with a clean ASAR tree. A prior cloud build may contain optional auth assets.
   const app=fs.mkdtempSync(path.join(stage,'app-input-'));
@@ -241,18 +231,6 @@ async function stageApplication(stage){
     overlay(path.join(__dirname,'payload-config'),path.join(payload,'config'),manifest,'resources/workbench/config');
     copyContractTemplates(root,payload,manifest);
     copyBackupConfiguration(root,payload,manifest);
-    // The conversation override is based on the branded bundle produced from the pinned bootstrap.
-    const brandHeadings=stageBrandHeadings(path.join(base,'resources/workbench'),payload,require('./app-template.json').productName);
-    const branded=new Set(brandHeadings.map(record=>record.target));
-    const patchedTargets=new Set();
-    for(const patch of runtime.patches){
-      const relative=patch.package+'/'+patch.path;
-      const target='resources/workbench/node_modules/'+relative;
-      const modules=branded.has(target)?path.join(payload,'node_modules'):path.join(base,'resources/workbench/node_modules');
-      verifyPatchInputs([patch],modules);
-      copySource(path.join(__dirname,'runtime-overrides',relative),path.join(payload,'node_modules',relative),target,manifest);
-      patchedTargets.add(target);
-    }
     const skillLabels=copySkillLabels(path.join(root,'config/skill-labels.zh-CN.json'),payload,manifest);
     const toolLabels=require('../scripts/tool-labels.cjs').stageToolLabels(root,payload,manifest);
     for(const name of ['component-install.py','python-tool.py'])copySource(path.join(__dirname,name),path.join(payload,name),'resources/workbench/'+name,manifest);
@@ -265,7 +243,7 @@ async function stageApplication(stage){
     // The initialization identifier is generated from source, never hashed into itself.
     const previousId=manifest.findIndex(item=>item.target==='resources/workbench/config/initialization.json');
     if(previousId>=0)manifest.splice(previousId,1);
-    const fingerprint=crypto.createHash('sha256').update(JSON.stringify(manifest)).update(fs.readFileSync(path.join(app,'package.json'))).digest('hex');
+    const fingerprint=crypto.createHash('sha256').update(JSON.stringify(harness)).update(JSON.stringify(manifest)).update(fs.readFileSync(path.join(app,'package.json'))).digest('hex');
     fs.writeFileSync(path.join(payload,'config/initialization.json'),JSON.stringify({schema:1,id:fingerprint})+'\n');
     await asar.createPackage(app,path.join(candidate,'resources/app.asar'));
     require('./stage-updater.cjs').verifyPackagedUpdater(path.join(candidate,'resources/app.asar'));
@@ -274,12 +252,11 @@ async function stageApplication(stage){
     const generated=[
       ...upstream,
       skillLabels,
-      ...brandHeadings.filter(record=>!patchedTargets.has(record.target)),
       toolLabels,
       {target:'resources/workbench/config/initialization.json',sha256:await digest(path.join(payload,'config/initialization.json'))},
       {target:'resources/app.asar',sha256:await digest(path.join(candidate,'resources/app.asar'))},
     ];
-    fs.writeFileSync(path.join(stage,'source-manifest.json'),JSON.stringify({version:require('./app-template.json').version,bootstrap:lock,runtime,updater:require('./updater-artifacts.json'),files:manifest,generated},null,2)+'\n');
+    fs.writeFileSync(path.join(stage,'source-manifest.json'),JSON.stringify({version:require('./app-template.json').version,bootstrap:lock,runtime,harness,updater:require('./updater-artifacts.json'),files:manifest,generated},null,2)+'\n');
     console.log(JSON.stringify({stage,base,candidate,sourceFiles:manifest.length}));
   } finally {
     fs.rmSync(app,{recursive:true,force:true});
@@ -287,4 +264,4 @@ async function stageApplication(stage){
 
 }
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1});
-module.exports={overlay,ownedSeedDirs,copyWorkspaceSeed,digest,download,stageApplication,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyContractTemplates,copyDesktopIntegration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets,stageBrandHeadings};
+module.exports={overlay,ownedSeedDirs,copyWorkspaceSeed,digest,download,stageApplication,copyMediaRegistry,copySkillLabels,copyBackupConfiguration,copyContractTemplates,copyDesktopIntegration,copyDesktopRunners,copyDesktopApp,copyContentWatchAssets};

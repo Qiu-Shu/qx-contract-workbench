@@ -36,7 +36,7 @@ function temporary(t){
 async function discover(workspace,t,skillDir=path.join(workspace,'.dsh/skills')){
   const {FileSystemSkillProvider}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-skill-filesystem')).href);
   const empty=path.join(temporary(t),'empty'),control=new AbortController(),warnings=[];
-  const provider=new FileSystemSkillProvider({get:()=>undefined,logger:{warn:value=>warnings.push(value)}},
+  const provider=new FileSystemSkillProvider({inject(){},get:()=>undefined,logger:{warn:value=>warnings.push(value)}},
     {signal:control.signal,invalidate(){}},{watch:false,dshHome:empty,agentsHome:empty,bundledSkillDir:empty,customSkillDirs:[skillDir]});
   t.after(async()=>{control.abort();await provider.dispose();});
   const found=await provider.list({cwd:workspace}),candidates=Array.isArray(found)?found:found.candidates;
@@ -50,7 +50,7 @@ test('the Harness provider discovers and invokes the research, dossier, practice
   assert.equal(definitions.filter(x=>x.invocation.modelInvocable).length,totals.automaticallyAvailableCount);
   const {apply}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-tool-skill')).href);let tool;
   const hooks=[];
-  apply({tools:{register:value=>{tool=value;},get:()=>tool},skills:{list:async()=>definitions,get:async name=>byName.get(name),snapshot:async()=>({skills:definitions,complete:true})},workingDirectory:{ensure:async()=>path.join(root,'workspace-seed')},on:(_,hook)=>hooks.push(hook)});
+  apply({get:()=>undefined,tools:{register:value=>{tool=value;},get:()=>tool},skills:{list:async()=>definitions,get:async name=>byName.get(name),snapshot:async()=>({skills:definitions,complete:true})},workingDirectory:{host:()=>undefined,ensure:async()=>path.join(root,'workspace-seed')},on:(_,hook)=>hooks.push(hook)});
   const internal='legal-zh-employment-internal-investigation';
   const updated=[internal,'legal-zh-ip-takedown','humanizer','impeccable','design-taste-frontend'];
   for(const name of [...names,dossier,...specialties,...updated]){assert.ok(byName.has(name),'missing '+name);assert.equal(byName.get(name).invocation.modelInvocable,true);

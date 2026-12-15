@@ -100,15 +100,20 @@ test('native law tool cards replace the default raw input and result viewer befo
   let allowed=false;w.fetch=async()=>({ok:allowed,json:async()=>({turn:1,allowed})});
   const source={id:'private-title',turn:1,lawReceipt:true,reference:'LAW:'+'a'.repeat(64),text:'private-quote',title:'合成法',article:'第十条',latestSeq:7,provenance:[{callId:'law-read'}]};
   const search={...source,id:'private-candidate',lawReceipt:false,lawSearch:true,latestSeq:5,provenance:[{callId:'law-search'}]};
-  const calls=['read','search'].map(action=>({turn:1,callId:'law-'+action,toolName:'mcp__qx_knowledge__'+action+'_law'}));
-  w.qxEvidenceModel={build:({entries})=>({sources:entries.length?[source,search]:[],messages:[],localReads:calls}),
+  const calls=['read','search'].map(action=>({turn:1,seq:action==='read'?7:5,callId:'law-'+action,toolName:'mcp__qx_knowledge__'+action+'_law'}));
+  const saved={id:'old-answer',seq:8,turn:1,text:'先核对两处付款节点，差额 18000 元。'};
+  w.qxEvidenceModel={build:({entries})=>({sources:entries.length?[source,search]:[],messages:[saved],localReads:calls}),
     lawSourcesForCall:(model,{turn,callId})=>model.sources.filter(s=>model.authorizedLawTurns.has(turn)&&s.provenance[0].callId===callId)};
   const eventSource=observable({entries:[{type:'event'}]});
   let opened;
   const ctx={sessions:{list:observable({}),binding:()=>({eventSource})},sidebarRight:{mounted:observable('s'),active:()=>null,openTab:(_kind,{params})=>{opened=params}},sidebarRightTabs:{register:()=>()=>{}},
     slots:{inject:(_name,register)=>register(),register:(slot,render)=>{slots.set(slot.key,{slot,render});return()=>{};}}};
-  const React={createElement:(tag,props,...children)=>({tag,props,children}),useMemo:f=>f(),useSyncExternalStore:(_subscribe,get)=>get()};
+  const React={createElement:(tag,props,...children)=>({tag,props,children}),useMemo:f=>f(),useSyncExternalStore:(_subscribe,get)=>get(),
+    useRef:current=>({current}),useLayoutEffect:()=>{}};
   const dispose=w.qxInstallEvidence(ctx,React);
+  const reply=()=>w.qxEvidenceReply({sessionId:'s',messageId:saved.id,messageSeq:saved.seq,turn:1,children:()=>saved.text});
+  assert.equal(reply().children[0],saved.text);
+  assert.equal(reply().children[1].props.lawHidden,true);
   for(const name of ['search_law','read_law']){
     const {slot,render}=slots.get('mcp__qx_knowledge__'+name);
     const tree=render({...slot.inject('s'),callId:'law-'+name.split('_')[0],phase:'result',block:{raw:source}});
@@ -116,6 +121,8 @@ test('native law tool cards replace the default raw input and result viewer befo
     for(const privateValue of [source.id,source.reference,source.text,'核对本轮资料'])assert(!text.includes(privateValue));
   }
   allowed=true;bus.dispatchEvent(new Event('qx-knowledge-binding-changed'));await new Promise(setImmediate);
+  assert.equal(reply().children[0],saved.text);
+  assert.equal(reply().children[1].props.lawHidden,false);
   for(const action of ['read','search']){
     const {slot,render}=slots.get('mcp__qx_knowledge__'+action+'_law');
     const tree=render({...slot.inject('s'),callId:'law-'+action,phase:'result'});

@@ -8,8 +8,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {paymentConflicts,reviewReadNarration} from './contract-payment.mjs';
 import {asksToCheckOriginal,wholeContract} from './read-mode.mjs';
 import {hasBlankAcceptance} from './contract-form-observation.mjs';
-import {correctLawCallCounts,knowledgeDeliveryTurn,omittedDateInventory,reportsSearchContradiction,resolveExcerptRequests,sourceHeading,
- pendingConductIssues,pendingProvisionNotes,stoppedKnowledgeAnswer,templateGap} from './knowledge-summary.mjs';
+import {correctLawCallCounts,knowledgeDeliveryTurn,lawRecordHeader,unrefreshedLawAnswer,omittedDateInventory,reportsSearchContradiction,resolveExcerptRequests,sourceHeading,
+ finalKnowledgeNotice,pendingConductIssues,pendingProvisionNotes,preparationChecklist,stoppedKnowledgeAnswer,templateGap} from './knowledge-summary.mjs';
 import {lawAuditNotes} from '../../desktop/integration/knowledge-budget.mjs';
 import {stageQuestion,paymentQuestion} from '../../desktop/integration/template-selection.mjs';
 import {guardCitedAnswer} from '../knowledge/history.mjs';
@@ -378,15 +378,16 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
  }
  const state=deliveriesInTurn(options.messages);
  const payment={prefix:''};
- const stream=businessStream(state,options,next,workspace,resolveBinding,payment);
- if(recheck&&resolveBinding&&options.sessionId){
-  const audit=await resolveAudit?.(options.sessionId);
-  const turn=knowledgeDeliveryTurn(options,audit);
-  if(turn){
+ const verify=recheck&&resolveBinding&&options.sessionId;
+ const audit=verify&&await resolveAudit?.(options.sessionId);
+ const turn=verify&&knowledgeDeliveryTurn(options,audit);
+  const stream=businessStream(state,options,turn?.directDraft?()=>next(turn):next,workspace,resolveBinding,payment);
+ if(verify){
+  if(turn&&(!turn.historyOnly||!state)){
    const session=options.sessionId;
    const scope=await resolveBinding(session);
    options.signal?.throwIfAborted();
-   const initial=audit?audit.binding:turn.final?.source.binding;
+   const initial=turn.historyOnly?scope:audit?audit.binding:turn.final?.source.binding;
    async function allowed(){
     try{const result=await checkAccess?.({sessionId:session,scope,messages:options.messages,signal:options.signal});
      options.signal?.throwIfAborted();return result===true;}
@@ -417,8 +418,15 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
     const pending=audit?.pendingConductReads??[];
     const gaps=pending.length&&(fallback||chunk.reason.kind==='stop')?await pendingConductIssues(pending,turn,options,scope,read):[];
     const provisionNotes=pendingProvisionNotes(audit);
-    if(fallback)text=[await stoppedKnowledgeAnswer(turn,options,scope,read,{rejectedClaims:gaps}),...provisionNotes].join('\n\n');
-    if(chunk.reason.kind==='stop'){
+    const checklist=(fallback||chunk.reason.kind==='stop')&&!state&&!pending.length&&!provisionNotes.length&&preparationChecklist(turn);
+    if(fallback)text=[await stoppedKnowledgeAnswer(turn,options,scope,read,{rejectedClaims:gaps,checklist}),...provisionNotes].join('\n\n');
+    if(chunk.reason.kind==='stop'&&turn.historyOnly){
+     const assembler=new BlockAssembler();
+     for(const item of held)assembler.push(item);
+     assembler.push(chunk);
+     const answer=assembler.blocks().filter(b=>b.type==='text').map(b=>b.text).join('\n');
+     text=unrefreshedLawAnswer(answer)??null;
+    }else if(chunk.reason.kind==='stop'){
      for(const [reference,entry] of turn.reads){
       if(!reference.startsWith('KB:'))continue;
       try{
@@ -441,7 +449,7 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
       const discrepancy=reportsSearchContradiction(answer,audit);
       const requests=await resolveExcerptRequests(answer,turn,options,scope,read);
       const cited=await guardCitedAnswer({text:requests.text,sessionId:session,scope,reads:turn.reads,signal:options.signal,
-        requestIssues:[...requests.issues,...gaps],independentQuotes:requests.independentQuotes,onlyVerifiedQuotes:discrepancy,describeSource:sourceHeading},read);
+        requestIssues:[...requests.issues,...gaps],independentQuotes:requests.independentQuotes,onlyVerifiedQuotes:discrepancy,describeSource:source=>sourceHeading(source,turn)},read);
       if(discrepancy){
        const inventory=await stoppedKnowledgeAnswer(turn,options,scope,read,{inventoryOnly:true});
        text=[cited.replacement,inventory].filter(Boolean).join('\n\n');
@@ -449,9 +457,10 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
           (turn.final||audit?.readBudgetBlocks||audit?.consultedLibrary&&!payment.prefix)&&
           turn.reads.size&&cited.missing.length&&!cited.matched.length){
        // The rejected claims select no source. Rebuild a separate inventory from this turn's reads.
-       text=await stoppedKnowledgeAnswer(turn,options,scope,read,{rejectedClaims:cited.missing});
+       text=await stoppedKnowledgeAnswer(turn,options,scope,read,{rejectedClaims:cited.missing,checklist});
       }else if(cited.replacement!==null){
-       text=[cited.replacement,templateGap(turn.question),...lawAuditNotes(turn.audit)].filter(Boolean).join('\n\n');
+       const list=!cited.factReview&&!cited.dateMismatch&&checklist;
+       text=[list,cited.replacement,templateGap(turn.question),...lawAuditNotes(turn.audit,!!list)].filter(Boolean).join('\n\n');
       }else if(requests.changed){
        text=requests.text;
       }else if([...deltas.values()].join('\n')!==blocks.map(b=>b.text).join('\n')){
@@ -460,8 +469,10 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
       }
       const otherDates=discrepancy?[]:await omittedDateInventory(cited,turn,options,scope,read,requests.text,requests.independentQuotes);
       const inventory=new Set([...requests.inventory,...otherDates]);
+      if(requests.articleGap&&!discrepancy&&cited.replacement===null)
+        text=(text??requests.text)+'\n\n'+requests.articleGap;
       if(inventory.size){
-       text=[text??requests.text,'**本轮独立核验的读取记录**','以下为本轮已读原文节选。对正文断言的支持范围及法律适用仍待核对。',
+       text=[text??requests.text,lawRecordHeader,
         ...inventory].filter(Boolean).join('\n\n');
       }
       if(provisionNotes.length)text=[text??requests.text,...provisionNotes].join('\n\n');
@@ -503,7 +514,7 @@ async function* businessStream(state,options,next,workspace,resolveBinding,payme
   yield* textChunks(withheld);yield {type:'finish',reason:{kind:'stop'}};return;
  }
  const conflicts=paymentConflicts(state.paymentReads,binding.project);
- const finalOnly=conflicts.length>0&&!options.tools?.length&&options.messages.some(m=>m.role==='user'&&m.source?.kind==='qx-knowledge-budget');
+ const finalOnly=conflicts.length>0&&finalKnowledgeNotice(options.messages);
  // Keep the verified finding first, and recheck case access before exposing this response.
  const held=[];let bytes=0;
  for await(const chunk of stream){

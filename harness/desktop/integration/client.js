@@ -612,7 +612,24 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     const labels={idle:'首次使用时下载',cached:'已下载，使用前校验',checking:'正在检查组件…',connecting:'正在连接下载服务…',downloading:'正在下载组件',verifying:'下载完成，正在校验…',installing:'正在安装组件…',cancelling:'正在取消，请稍候…',cancelled:'已取消准备',ready:'组件已就绪',error:'组件准备未完成',unavailable:'组件暂不可用',external:'自定义环境，调用时检查'};
     const css=`.qx-components{position:fixed;inset:0;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;margin:auto;padding:var(--qx-ui-space-5);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-md);background:var(--qx-ui-bg);color:var(--qx-ui-text);font:14px/1.65 var(--qx-ui-font);box-sizing:border-box}.qx-components::backdrop{background:var(--qx-ui-backdrop)}.qx-components h2{font-size:19px;margin:0}.qx-components p{margin:10px 0;overflow-wrap:anywhere}.qx-components header,.qx-component-actions{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.qx-components button,.qx-component-notice button{font:inherit;min-height:var(--qx-ui-control-height);border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);padding:6px var(--qx-ui-space-3);background:var(--qx-ui-bg);color:inherit;cursor:pointer}.qx-components button:disabled{opacity:.6;cursor:default}.qx-components button:focus-visible,.qx-component-notice button:focus-visible{outline:2px solid var(--qx-ui-accent);outline-offset:2px}.qx-components progress{width:100%;height:12px;accent-color:var(--qx-ui-accent)}.qx-component-muted{color:var(--qx-ui-muted)}.qx-component-error{color:var(--qx-ui-danger)}.qx-component-notice{position:fixed;right:16px;bottom:16px;z-index:1000;width:min(360px,calc(100vw - 32px));padding:14px var(--qx-ui-space-4);box-sizing:border-box;border:1px solid var(--qx-ui-border);border-radius:var(--qx-ui-radius-sm);background:var(--qx-ui-bg);color:var(--qx-ui-text);box-shadow:var(--qx-ui-shadow);font:14px/1.6 var(--qx-ui-font)}.qx-component-notice p{margin:0 0 10px;overflow-wrap:anywhere}.qx-component-notice button{min-height:32px}.qx-component-block{border-top:1px solid var(--qx-ui-border);margin:var(--qx-ui-space-4) 0;padding-top:var(--qx-ui-space-4)}`;
     const format=bytes=>(bytes/1024/1024).toFixed(1)+' MB';
-    return function ComponentEntry({open,onOpen,onClose}){
+    function NativeComputerUse({form}){
+      const {status,value,writable}=React.useSyncExternalStore(listener=>form.subscribe(listener),()=>form.getSnapshot());
+      const [saving,setSaving]=React.useState(false),[error,setError]=React.useState(false);
+      if(status==='unavailable')return null;
+      async function change(enabled){
+        setSaving(true);setError(false);
+        try{if(!await form.set('enabled',enabled))setError(true)}
+        catch{setError(true)}
+        finally{setSaving(false)}
+      }
+      return h('section',{className:'qx-component-block'},
+        h('label',null,h('input',{type:'checkbox',checked:value?.enabled===true,
+          disabled:status!=='ready'||!writable||saving,onChange:event=>void change(event.target.checked),
+          'aria-describedby':'qx-native-cua-note',style:{accentColor:'var(--qx-ui-accent)'}}),' ',h('strong',null,'原生电脑操作')),
+        h('p',{id:'qx-native-cua-note',className:'qx-component-muted'},'普通对话可请求操作应用，首次访问仍需授权。案件会话不开放此工具。关闭此项不影响其他桌面工具。'),
+        error&&h('p',{role:'alert',className:'qx-component-error'},'未能保存原生电脑操作设置，请重试。'));
+    }
+    return function ComponentEntry({open,onOpen,onClose,forms}){
       const [state,setState]=React.useState(null),[problem,setProblem]=React.useState('');
       const [offline,setOffline]=React.useState(!navigator.onLine),[restored,setRestored]=React.useState(false),[acting,setActing]=React.useState(false),[dismissed,setDismissed]=React.useState('');
       const panel=React.useRef(null),refresh=React.useRef(()=>{}),alive=React.useRef(false),serial=React.useRef(0),mutating=React.useRef(false);
@@ -660,8 +677,8 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
           h('div',{className:'qx-component-actions'},h('button',{type:'button',onClick:onOpen},busy?'查看进度':retry?'查看并重试':'查看详情'),h('button',{type:'button',onClick:()=>setDismissed(noticeKey)},'收起'))),
         open&&h('dialog',{ref:panel,className:'qx-components','aria-labelledby':'qx-components-title',onCancel:event=>{event.preventDefault();onClose()}},
           h('header',null,h('h2',{id:'qx-components-title'},'功能组件'),h('button',{type:'button',onClick:onClose,'aria-label':'关闭功能组件'},'关闭')),
-          h('p',{className:'qx-component-muted'},'新安装默认全选、启用全部功能。已主动关闭的功能会保留你的设置。'),
           h('p',null,'合同审查、客户接待、知识库、文档处理和基础桌面操作随程序提供。'),
+          forms&&h(NativeComputerUse,{form:forms.get('ui-cua')}),
           h('section',{className:'qx-component-block','aria-label':'Windows 高级自动化'},h('strong',null,'Windows 高级自动化'),
             h('p',{role:'status'},status),
             state?.mode==='bundled'&&h('p',{className:'qx-component-muted'},'完整安装已包含此组件，无需首次下载。'),
@@ -884,12 +901,17 @@ window.__ModuleLoader__.load({id:'@qunxing/desktop-session',factory:require=>{
     },[]);
     function close(){
       setActive('');
-      requestAnimationFrame(()=>{if(document.activeElement===document.body)trigger.current?.focus()});
+      requestAnimationFrame(()=>{
+        if(document.activeElement!==document.body)return;
+        // The narrow drawer keeps its trigger mounted but inert when closed.
+        trigger.current?.focus();
+        if(document.activeElement===document.body)document.querySelector('[data-sidebar-opener="true"]')?.focus();
+      });
     }
     return h('div',{className:'qx-sidebar-account'+(wide?'':' qx-sidebar-account-compact')},
       h(UpdateEntry,{wide}),
       h(OtherFunctions,{wide,trigger,contentReady:!!ContentPanel,onSelect:label=>label==='微信连接'?setWechatOpen(true):setActive(label)}),
-      h(ComponentEntry,{open:active==='功能组件',onOpen:()=>setActive('功能组件'),onClose:close}),
+      h(ComponentEntry,{forms:active==='功能组件'&&ctx.get('configForms'),open:active==='功能组件',onOpen:()=>setActive('功能组件'),onClose:close}),
       h(LawLibraryEntry,{open:active==='本地法库',onClose:close}),
       active==='拓客内容'&&ContentPanel&&h(ContentPanel,{onClose:close}),
       active==='知识库'&&h(KnowledgeBoundary,{onClose:close},h(KnowledgePanel,{initialProject:knowledgeScope,onScopeChange:setKnowledgeScope,onClose:()=>{close();setKnowledgeScope('');},onMemory:chosen=>{setMemoryCase(chosen);setActive('案件记忆');}})),

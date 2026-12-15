@@ -16,10 +16,9 @@ function protectedFiles(root){return Object.fromEntries(require('./backup-prepar
 function safeRemove(root){const resolved=path.resolve(root),base=path.resolve(evidence);assert.ok(resolved.startsWith(base+path.sep));assert.match(path.basename(resolved),/^flow-fixture-/);fs.rmSync(resolved,{recursive:true,force:true});}
 const {payloadFixture}=require('../tests/helpers/restore-payload.cjs');
 async function seedSession(data,payload){
- const req=createRequire(path.join(payload,'package.json')),load=name=>import(pathToFileURL(req.resolve('@deepseek-ai/'+name)).href);
- const [{Context},{Session,SESSION_FORMAT_VERSION},persistence]=await Promise.all([load('cordis'),load('dsh-session'),load('dsh-session-persistence-jsonl')]);
+ const {Context,detached,buildSessionHeader,persistence}=await require('./restore-pending.cjs').loadHarness(payload);
  const ctx=new Context(),fiber=ctx.plugin(persistence,{root:path.join(data,'.local/dsh-home/sessions'),compression:'zstd'});
- try{await fiber.await();const id='flow-session',session=new Session(id,undefined,{version:SESSION_FORMAT_VERSION,id,cwd:path.join(data,'workspace'),createdAt:Date.now(),isSeeded:false,delegationDepth:0});
+ try{await fiber.await();const id='flow-session',session=detached(buildSessionHeader(id,{cwd:path.join(data,'workspace'),delegationDepth:0}));
   session.append('agent/inbox/spliced',{target:'next-turn',start:0,inserted:[{id:'flow-old-message',role:'user',content:[{type:'text',text:'合成会话旧待办，正文保留 '+data}],source:{kind:'user'}}]});
   session.append('agent/inbox/spliced',{target:'next-step',start:0,inserted:[{id:'flow-old-step',role:'user',content:[{type:'text',text:'合成会话旧步骤'}],source:{kind:'user'}}]});
   const handle=await ctx.sessionPersistence.create(session.header);try{await handle.append(session.snapshotEvents());await handle.flush();}finally{await handle.close();}
@@ -60,7 +59,7 @@ async function assertFrozenConsumers(data,payload,source){
  const {createContentWatch}=await import(pathToFileURL(path.join(payload,'plugins/content-watch/core.mjs')).href);
  const watch=await createContentWatch({stateDir:path.join(data,'.local/content-watch'),client:{checkLogin:async()=>{calls++;}},deliver:async()=>{calls++;}});
  try{await watch.tick();assert.equal(calls,0);}finally{await watch.dispose();}
- assert.equal(read(data,sc).tables.tasks['flow-reminder'].status,'inactive');return calls;
+ assert.equal(read(data,sc).tables.tasks['flow-reminder'].status,'paused');return calls;
 }
 async function action(controller,name,input){const result=await controller.act(name,input);assert.equal(result.ok,true,name+': '+(await controller.state()).error);return controller.state();}
 async function choose(controller,kind){assert.equal((await controller.choose(kind)).ok,true,'choose '+kind);}
@@ -93,7 +92,7 @@ test('native Windows encrypted desktop restore: review, prepare, initialize, sel
  checkpoint('prepared',{prepared,pending:preparedState.prepared.pending.length,drafts:preparedState.prepared.drafts.length});
  assert.deepEqual(tree(reviewRoot),restoredBefore);credentialFree(prepared);assert.equal(read(prepared,'.local/restore-activation.json').phase,'prepared');
  assert.throws(()=>installed.initialize(payload,prepared),{code:'BACKUP_RESTORE_REVIEW_REQUIRED'});assert.throws(()=>locations.selectDataLocation(data,prepared),{code:'LOCATION_RESTORE_NOT_READY'});
- assert.equal(read(prepared,wx).pending.length,0);assert.equal(read(prepared,cw).enabled,false);assert.equal(read(prepared,cw).active,null);assert.equal(read(prepared,cw).lastReport.submitted,true);assert.equal(read(prepared,cw).lastReport.pending,false);assert.ok(read(prepared,cw).lastReport.path.startsWith(prepared+path.sep));assert.equal(read(prepared,sc).tables.tasks['flow-reminder'].status,'inactive');
+ assert.equal(read(prepared,wx).pending.length,0);assert.equal(read(prepared,cw).enabled,false);assert.equal(read(prepared,cw).active,null);assert.equal(read(prepared,cw).lastReport.submitted,true);assert.equal(read(prepared,cw).lastReport.pending,false);assert.ok(read(prepared,cw).lastReport.path.startsWith(prepared+path.sep));assert.equal(read(prepared,sc).tables.tasks['flow-reminder'].status,'paused');
  const ledger=read(prepared,'.local/restore-pending.json');assert.ok(ledger.pending.every(item=>item.restricted===true));assert.equal(ledger.pending.find(item=>item.kind==='schedule').decision,'cancel');assert.equal(preparedState.prepared.drafts.length,1);
  for(const draft of preparedState.prepared.drafts)assert.match(fs.readFileSync(path.join(prepared,draft),'utf8'),/合成附件/);
  await action(controller,'openDrafts');assert.equal(trace.at(-1)[0],'drafts');assert.equal(fs.statSync(trace.at(-1)[1]).isDirectory(),true);

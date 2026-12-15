@@ -82,6 +82,9 @@
               sampleOverCapGlobResults: false
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: false
+              customSkillDirs: ['.dsh/skills']
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: compaction
@@ -201,10 +204,11 @@
             __jsExpr: process.env.QX_HINDSIGHT_TOKEN || ''
         toolCallTimeoutMs: 120000
 
-# qunxing-model-recovery-v1
+# qunxing-model-recovery-v3
 # Retry only the failed model request. The official loop retains completed tool results.
 - id: llm-deepseek
   config:
+    streamIdleTimeoutMs: 120000
     retryPolicy:
       mode: normal
       maxRetries: 5
@@ -213,8 +217,10 @@
         - RATE_LIMIT
         - SERVER
         - TIMEOUT
+        - HTTP_408
         - TRANSPORT
         - MALFORMED_RESPONSE
+        - INVALID_TOOL_ARGUMENTS
         - STREAM_CLOSED
 
 # qx-content-watch-v1

@@ -5,7 +5,7 @@ const claimItem=/^第([1-9]\d?)项(.+?)([1-9]\d{0,6})([\p{Script=Han}]{1,3})(\d{
 const amountLine=/^([1-9]\d{0,6})\s+([\p{Script=Han}]{1,3})\s+(\d{1,12}(?:\.\d{1,2})?)$/u;
 const labelLine=/^\[(P\d+-L)(\d+)\]\s*(.*)$/u;
 const totalLine=/^合同总价[（(]元[）)]\s*(\d{1,12}(?:\.\d{1,2})?)$/u;
-function cents(amount){
+export function cents(amount){
  const [yuan,fraction='']=amount.split('.');
  return BigInt(yuan)*100n+BigInt(fraction.padEnd(2,'0'));
 }

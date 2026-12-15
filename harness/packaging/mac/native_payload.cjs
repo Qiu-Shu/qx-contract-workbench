@@ -74,12 +74,8 @@ async function assemble({scratch, cache, wheels, signed}) {
     'sherpa-onnx-darwin-arm64/libsherpa-onnx-c-api.dylib','sherpa-onnx-darwin-arm64/libsherpa-onnx-cxx-api.dylib',
   ]) fs.accessSync(path.join(modules,binary));
   const patches = require('../runtime-manifest.json').patches;
-  // The frozen pnpm lock can already apply the same first-party patch during installation.
-  require('../verify-runtime-manifest.cjs').verifyPatchInputs(patches, modules, path.join(packaging,'runtime-overrides'));
-  for (const patch of patches) {
-    const rel = path.join(patch.package,patch.path);
-    copy(path.join(packaging,'runtime-overrides',rel),path.join(modules,rel));
-  }
+  require('../verify-runtime-manifest.cjs').verifyPatchInputs(patches, modules);
+  require('../../scripts/harness-clients.cjs').prepare(modules);
   const nodeInput = require('./inputs.json').find(item=>item.id==='node');
   run('tar',['-xzf',path.join(cache,nodeInput.archive),'-C',scratch,nodeInput.binary,nodeInput.license],scratch);
   copy(path.join(scratch,nodeInput.binary),path.join(runtime,'node'));

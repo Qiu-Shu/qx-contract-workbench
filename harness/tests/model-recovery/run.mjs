@@ -11,7 +11,7 @@ import {randomUUID,createHash} from 'node:crypto';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const red=process.argv.includes('--expect-red');
 const python=process.env.QX_TEST_PYTHON||'D:/qx-contract-workbench-20261102/.venv/Scripts/python.exe';
-const yaml=await import(pathToFileURL(path.join(root,'node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/index.js')));
+const yaml=await import('yaml');
 const patch=yaml.parse(await fs.readFile(path.join(root,'config/cordis.patch.yml'),'utf8'));
 const provider=patch.find(entry=>entry.id==='llm-deepseek');
 const policy=provider?.config?.retryPolicy;
@@ -49,6 +49,19 @@ const server=http.createServer(async(req,res)=>{
    const body=JSON.parse(raw);const scenario=scenarios.get(req.headers['x-deepseek-harness-session-id']);
    if(!scenario)throw Error('Unexpected local model request');
    scenario.requests.push(body);const index=scenario.requests.length;
+   if(scenario.kind==='request-timeout'){
+     if(index===1){res.writeHead(408,{'Content-Type':'application/json'});res.end('{"error":{"message":"request timeout"}}');return;}
+     sse(res,[{type:'text',text:'RECONNECTED'}]);return;
+   }
+   if(scenario.kind==='reset'){
+     if(index===1){sse(res,[{type:'tool',id:'read-first',name:'mcp__recovery__present',args:'{}'}]);return;}
+     if(index===2){req.socket.destroy();return;}
+     sse(res,[{type:'text',text:'RECONNECTED'}]);return;
+   }
+   if(scenario.kind==='idle'){
+     if(index===1){res.writeHead(200,{'Content-Type':'text/event-stream'});res.flushHeaders();return;}
+     sse(res,[{type:'text',text:'RECONNECTED'}]);return;
+   }
    if(scenario.kind==='auth'||scenario.kind==='quota'){
      res.writeHead(scenario.kind==='auth'?401:402,{'Content-Type':'application/json'});
      res.end(JSON.stringify({error:{type:scenario.kind==='auth'?'authentication_error':'quota_exceeded',message:'synthetic '+scenario.kind}}));return;
@@ -74,7 +87,7 @@ const config=[
  {id:'session-title-llm',disabled:true},
  {id:'session-telemetry-otel',disabled:true},
  {id:'agent-default-model',config:{provider:'deepseek-official',model:'recovery-model',reasoningEffort:'off'}},
- {id:'llm-deepseek',config:{baseURL:`http://127.0.0.1:${port}`,apiKeyEnv:'QX_RECOVERY_FAKE_KEY',thinking:'disabled',reasoningEffort:'off',models:[{id:'recovery-model',contextWindow:100000,maxTokens:8000,inputModalities:['text']}],...(policy?{retryPolicy:policy}:{})}},
+ {id:'llm-deepseek',config:{baseURL:`http://127.0.0.1:${port}`,apiKeyEnv:'QX_RECOVERY_FAKE_KEY',thinking:'disabled',reasoningEffort:'off',streamIdleTimeoutMs:1000,models:[{id:'recovery-model',contextWindow:100000,maxTokens:8000,inputModalities:['text']}],...(policy?{retryPolicy:policy}:{})}},
  {insert:[{id:'recovery-mcp',name:'@deepseek-ai/dsh-mcp-client',config:{transport:'stdio',serverName:'recovery',command:python,args:[path.join(root,'tests/model-recovery/fixture_mcp.py'),workspace],cwd:workspace,env:{PYTHONIOENCODING:'utf-8'},toolCallTimeoutMs:10000}}]}
 ];
 await fs.writeFile(path.join(hostHome,'profiles/web/cordis.patch.yml'),yaml.stringify(config));
@@ -133,6 +146,7 @@ try{
    assert.equal(recovered.entry.requests,3);assert.equal(recovered.entry.retries,1);assert.equal(recovered.entry.end.kind,'completed');
    const attempt=recovered.all.find(e=>e.type==='assistant/attempt');const retry=recovered.all.find(e=>e.type==='llm/retry');
    assert.equal(attempt.data.step,retry.data.step);
+   assert.equal(retry.data.failure.code,'INVALID_TOOL_ARGUMENTS');
    assert.ok(recovered.all.some(e=>e.type==='assistant/message'&&e.data.step===retry.data.step&&JSON.stringify(e.data).includes('SYNTHETIC RECOVERY COMPLETE')));
    assert.ok(recovered.state.requests[2].messages.some(m=>m.content.some(b=>b.type==='tool_result'&&b.tool_use_id==='saved-0')),'prior saved result missing from retry');
    assert.ok(!JSON.stringify(recovered.state.requests[2].messages).includes('SYNTHETIC PARTIAL ANSWER'),'failed attempt entered model history');
@@ -141,6 +155,18 @@ try{
    assert.ok(closed.all.some(e=>e.type==='assistant/attempt'&&JSON.stringify(e.data).includes('SYNTHETIC STREAM PARTIAL')));
    assert.ok(closed.all.some(e=>e.type==='llm/retry'&&e.data.failure.code==='STREAM_CLOSED'));
    closed.entry.partialAttemptPreserved=true;
+   for(const [kind,code] of [['reset','TRANSPORT'],['idle','TIMEOUT'],['request-timeout','HTTP_408']]){
+     const r=await scenario(kind);
+     assert.equal(r.entry.end.kind,'completed',JSON.stringify(r.entry));
+     assert.equal(r.entry.requests,kind==='reset'?3:2);assert.equal(r.entry.retries,1);
+     assert.ok(r.all.some(e=>e.type==='llm/retry'&&e.data.failure.code===code));
+     assert.deepEqual(r.state.requests.at(-1).messages,r.state.requests.at(-2).messages);
+     if(kind==='reset'){
+       const writes=(await fs.readFile(path.join(workspace,'effects.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
+       assert.equal(writes.filter(e=>e.tool==='present').length,2); // one in recover, one here
+       assert.ok(JSON.stringify(r.state.requests.at(-1).messages).includes('read-first'));
+     }
+   }
    for(const kind of ['auth','quota']){const r=await scenario(kind);assert.equal(r.entry.requests,1);assert.equal(r.entry.retries,0);assert.equal(r.entry.end.kind,'error');}
    const cancelled=await scenario('cancel');assert.equal(cancelled.entry.requests,1);assert.equal(cancelled.entry.end.kind,'aborted');
    const permanent=await scenario('permanent');assert.equal(permanent.entry.requests,(policy.maxRetries??5)+1);assert.equal(permanent.entry.end.kind,'error');
@@ -150,7 +176,7 @@ try{
 finally{
  if(child&&child.exitCode===null){child.kill();await Promise.race([new Promise(resolve=>child.once('exit',resolve)),sleep(5000)]);}
  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
- report.finishedAt=new Date().toISOString();const out=path.join(root,'docs/checks/model-recovery');await fs.mkdir(out,{recursive:true});
+ report.finishedAt=new Date().toISOString();const out=process.env.QX_RECOVERY_REPORT_DIR||path.join(root,'docs/checks/model-recovery');await fs.mkdir(out,{recursive:true});
  await fs.writeFile(path.join(out,red?'red.json':'green.json'),JSON.stringify(report,null,2)+'\n');
  console.log(JSON.stringify(report));
  assert.equal(path.dirname(path.resolve(temp)),path.resolve(os.tmpdir()));

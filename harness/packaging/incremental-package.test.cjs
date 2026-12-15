@@ -21,6 +21,9 @@ test('an upgrade base can already carry the pinned destination Node',async t=>{
     sevenZip:path.join(root,'7za.exe'),sevenZipLicense:path.join(root,'LICENSE.txt')};
   const include=await fs.readFile(await customizeInstaller(options),'utf8');
   assert.ok(include.includes('StrCpy $qxPatchFrom "0.2.22"'));
+  const intermediate='d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5';
+  options.additionalIncrementals=[await fixture('0.2.22',intermediate)];
+  assert.ok((await fs.readFile(await customizeInstaller(options),'utf8')).includes(intermediate));
   options.additionalIncrementals=[await fixture('0.2.22','d'.repeat(64))];
   await assert.rejects(customizeInstaller(options),/Incompatible upgrade baseline/);
 });
@@ -51,13 +54,15 @@ test('builds a changes-only directory patch and leaves both release trees untouc
   await fs.writeFile(path.join(newDir,'resources/app.asar'),'new application');
   await fs.writeFile(path.join(oldDir,'删除.txt'),'deleted');
   await fs.writeFile(path.join(newDir,'新增.txt'),'added');
+  const files=Array.from({length:17},(_,i)=>'resources/entry-'+i+'.js');
+  for(const name of files)await fs.writeFile(path.join(newDir,name),name.repeat(50));
   for(const dir of [oldDir,newDir])await fs.writeFile(path.join(dir,'不变.txt'),'retained');
   const before=await fs.stat(path.join(oldDir,'不变.txt'));
   const toolsDir=await require('./hdiffpatch-tools.cjs').ensureHdiffTools();
   const output=path.join(root,'package');
   const result=await prepareIncrementalPackage({oldDir,newDir,fromVersion:'0.2.6',toVersion:'0.2.7',output,toolsDir});
   const plan=JSON.parse(await fs.readFile(result.planFile,'utf8'));
-  assert.deepEqual(plan.changes.map(v=>v.path).sort(),['resources/app.asar','删除.txt','新增.txt'].sort());
+  assert.deepEqual(plan.changes.map(v=>v.path).sort(),['resources/app.asar','删除.txt','新增.txt',...files].sort());
   assert.equal(plan.stats.unchangedFiles,1);
   assert.equal((await fs.stat(path.join(oldDir,'不变.txt'))).mtimeMs,before.mtimeMs);
   assert.equal(await fs.readFile(path.join(oldDir,'resources/app.asar'),'utf8'),'old application');
@@ -94,4 +99,37 @@ test('a known deployed program upgrades by hash and recovers its exact original 
   await applyUpdate(args);
   finalizeUpdate({installDir:app});
   assert.equal(await fs.readFile(path.join(app,'resources/app.asar'),'utf8'),'024');
+});
+test('two upgrade paths share identical changes, reject damaged common bytes and roll back both groups',async t=>{
+  const {inventory,prepareIncrementalPackage,prepareSharedPatch}=require('./incremental-package.cjs');
+  const {applyUpdate,recoverUpdate,finalizeUpdate}=require('./incremental-install.cjs');
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'qx-shared-')));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const [oldDir,other,newDir]=['old','other','target'].map(name=>path.join(root,name));
+  for(const dir of [oldDir,other,newDir]){
+    await fs.mkdir(path.join(dir,'resources'),{recursive:true});
+    await fs.writeFile(path.join(dir,'QunxingWorkbench.exe'),'test app');
+    await fs.writeFile(path.join(dir,'resources/app.asar'),path.basename(dir));
+    await fs.writeFile(path.join(dir,'resources/工具.txt'),dir===newDir?'new':'old');
+    await fs.writeFile(path.join(dir,'resources',dir===newDir?'新增.txt':'旧.txt'),'shared');
+    await fs.writeFile(path.join(dir,'specific.txt'),dir===other?'other':'unchanged');
+  }
+  const toolsDir=await require('./hdiffpatch-tools.cjs').ensureHdiffTools();
+  const bases=await Promise.all([oldDir,other].map(inventory)),verifiedNew=await inventory(newDir);
+  const shared=await prepareSharedPatch({oldDir,newDir,bases,verifiedNew,toolsDir,output:path.join(root,'common')});
+  assert.equal(shared.changes.size,3);
+  for(const [index,source] of [oldDir,other].entries()){
+    const delta=await prepareIncrementalPackage({oldDir:source,newDir,shared,toolsDir,output:path.join(root,'delta'+index),
+      fromVersion:'0.2.'+(22+index),toVersion:'0.2.29',verifiedOld:bases[index],verifiedNew});
+    const before=await inventory(source),args={...delta,installDir:source};
+    const common=path.join(path.dirname(delta.patchFile),'common.hdiff'),bytes=await fs.readFile(common);
+    await fs.writeFile(common,'corrupt');
+    await assert.rejects(applyUpdate(args),{code:'UPDATE_PATCH_HASH'});
+    await fs.writeFile(common,bytes);assert.deepEqual(await inventory(source),before);
+    await applyUpdate(args);
+    recoverUpdate({installDir:source});
+    assert.deepEqual(await inventory(source),before);
+    await applyUpdate(args);finalizeUpdate({installDir:source});
+    assert.deepEqual(await inventory(source),verifiedNew);
+  }
 });

@@ -1,7 +1,7 @@
 diff --git a/lib/index.js b/lib/index.js
 --- a/lib/index.js
 +++ b/lib/index.js
-@@ -3159,7 +3159,8 @@
+@@ -3119,7 +3119,8 @@
  	...BASE_HEADERS,
  	"Cache-Control": "private, max-age=31536000, immutable"
  };
@@ -11,7 +11,7 @@ diff --git a/lib/index.js b/lib/index.js
  	const fail = (status, text) => new Response(request.method === "HEAD" ? null : text, {
  		status,
  		headers: NO_STORE
-@@ -3170,6 +3171,12 @@
+@@ -3130,6 +3131,12 @@
  	if (path.includes("\0") || !isAbsolute(path)) return fail(400, "absolute path required");
  	try {
  		const target = await fs.resolve(path, { signal: request.signal });
@@ -24,7 +24,7 @@ diff --git a/lib/index.js b/lib/index.js
  		const info = await fs.stat(target, request.signal);
  		if (info === void 0) return fail(404, "not found");
  		if (info.type !== "file") return fail(403, "not a regular file");
-@@ -3226,7 +3233,7 @@
+@@ -3186,7 +3193,7 @@
  			path: "/api/file",
  			methods: ["GET", "HEAD"],
  			requestBody: "buffered",

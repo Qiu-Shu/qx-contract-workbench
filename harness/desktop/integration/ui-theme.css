@@ -1,4 +1,4 @@
-/* Harness 0.2.2-alpha.2 aliases live on body, including its dark-theme variant.
+/* Harness web aliases live on body, including its dark-theme variant.
    Resolve this bridge there so a theme change reaches every injected surface.
    The fallbacks also serve the standalone media page without a second theme. */
 body {

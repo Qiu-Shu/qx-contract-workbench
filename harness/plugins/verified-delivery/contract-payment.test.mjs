@@ -58,6 +58,76 @@ test('a balance deadline preserves only the exact pair confirmed by the same rea
   assert.deepEqual(paymentConflicts([order('验收后支付定金。')],'c'),[]);
 });
 
+test('a shared base and different milestones cannot settle whether two payments are independent',()=>{
+ const text='总价为人民币120000元。正文交付后七日内支付合同总价的30%。补充约定验收后十日内支付合同总价的45%。';
+ const current={...read(0,{quoted:text}),status:'ready',total_chunks:1};
+ const equations='120000×30%=36000元，120000×45%=54000元。';
+ const verdict='两条属于冲突约定，不是两笔独立款项。';
+ const appendix='\n\n【原文摘录】\n【摘录:0123456789ab】';
+ const audit=(v,r=current)=>reviewReadNarration(equations+'\n\n'+v+appendix,[r]);
+ for(const claim of [verdict,'两项是两笔独立款项。']){
+   const result=audit(claim);
+   assert.ok(result.startsWith(equations+'\n\n'+claim));
+   assert.match(result,/付款关系待核对.*交付.*验收.*完整协议.*履行记录/u);
+   assert.ok(result.endsWith(appendix));
+   assert.equal(reviewReadNarration(result,[current]),result);
+ }
+ for(const v of ['不能认定是两笔独立款项。','是否为两笔独立款项？','对方称：不是两笔独立款项。','“'+verdict+'”','> '+verdict,'如果是两笔独立款项，应先核实。'])
+   assert.equal(audit(v),equations+'\n\n'+v+appendix);
+ for(const r of [{...current,historical_snapshot:true},{...current,status:'partial'},
+   {...current,total_chunks:2},{...current,chunks:[{...current.chunks[0],text:text+'以上两笔为分期付款。'}]}])
+   assert.equal(audit(verdict,r),equations+'\n\n'+verdict+appendix);
+});
+
+test('cross-check explicit same-base equations and derived sums without deciding whether payments stack',()=>{
+ const body='总价为人民币120000元。交付后支付合同总价的30%。补充约定验收后支付合同总价的45%。';
+ const current={...read(0,{quoted:body}),status:'ready',total_chunks:1};
+ const equations='口径一：120000×30%＝36000元。口径二：120,000 × 45% = 54,000元。';
+ const bad=equations+'差额＝18000元。若两条分别付款，则合计75000元，占比62.5%。';
+ const audit=(answer,source=current)=>reviewReadNarration(answer,[source]);
+ const result=audit(bad);
+ assert.ok(result.startsWith(bad));
+ const bases='冲突：两条款的比例、基数与起算点均不同，因此仍需核对。按30%计算为36000元，按45%计算为54000元，差额为18000元。';
+ const aligned=audit(bases);
+ assert.ok(aligned.startsWith(bases));
+ assert.match(aligned,/材料对照.*30%.*45%.*同一基数.*120000元/u);
+ assert.equal(audit(aligned),aligned);
+ for(const other of [bases.replace('比例、基数与起算点','比例与起算点'),bases.replace('均不同','是否不同？'),
+    bases.replace('45%','40%'),bases.replace('冲突：','对方称：'),'“'+bases+'”','> '+bases,bases.replace('两条款','不能说两条款'),
+    bases.replace('冲突：','不能说：'),bases.replace('冲突：','错误示例：')])
+  assert.equal(audit(other),other);
+ for(const other of [body.replace('合同总价的45%','剩余价款的45%'),body.replace('合同总价的45%','税后合同总价的45%'),
+    body+'补充合同总价另行确定。'])
+  assert.equal(audit(bases,{...read(0,{quoted:other}),status:'ready',total_chunks:1}),bases);
+ assert.equal(audit(bases,{...current,status:'partial'}),bases);
+ assert.equal(reviewReadNarration(bases,[current,current]),bases);
+ assert.match(result,/算术复核.*90000元.*75%.*不代表/u);
+ assert.equal(audit(result),result);
+ for(const wrong of [equations+'差额为12000元。',equations+'合计90000元，占比70%。',
+    equations+'合计75000元，占比75%。',equations.replace('36000','33000')+'差额18000元。',
+    equations+'合计75%即75000元。','30% = 36000 元；45% = 54000 元；差额为 17000 元。',
+    '|甲|120000×30%|36000元|\n|乙|120000×45%|54000元|\n|差额|—|17000元|']){
+  assert.match(audit(wrong),/算术复核.*36000元.*54000元.*18000元/u);
+ }
+ const decimal='合同总价为200.80元。支付合同总价的12.5%，另付合同总价的25%。';
+ assert.match(audit('200.80×12.5%=25.10元，200.80×25%=50.20元。合计70元。',
+    {...read(0,{quoted:decimal}),status:'ready',total_chunks:1}),/75\.30元.*37\.5%/u);
+ for(const pass of [equations+'差额18000元。合计90,000元，占比75%。',equations+'分期时合计75%即90000元。',
+   bad.replace('120,000','240000'),bad.replace('45%','55%'),bad.replaceAll('元','美元'),
+   bad.replace('口径二','\n\n其他合同'),bad.replace('若两条分别付款','另计税费后'),equations+'含税合计100000元。',
+   '「'+bad+'」','> '+bad,'\x60\x60\x60\n'+bad+'\n\x60\x60\x60','“'+bad+'”','材料原文载明：'+bad,
+   equations+'「合计75000元，占比62.5%」',equations+'合计金额未确定。',
+   equations+'第一笔占比30%。',equations+'违约金合计2000元。',equations+'已付合计50000元。',
+   equations+'另加10000元，合计100000元。',equations+'据对方主张，两笔合计80000元。']){
+  assert.equal(audit(pass),pass,pass);
+ }
+ for(const source of [{...current,historical_snapshot:true},{...current,status:'partial'},{...current,total_chunks:2},
+  {...current,chunks:[{...current.chunks[0],text:body.replace('120000','130000')}]},
+  {...current,chunks:[{...current.chunks[0],text:body+'另有合同总价为90000元。'}]},
+  {...current,chunks:[{...current.chunks[0],text:body+bad}]}])assert.equal(audit(bad,source),bad);
+ assert.equal(reviewReadNarration(bad,[current,{...current,path:'其他合同.txt'}]),bad);
+});
+
 test('contract read statistics distinguish source pages, total and returned chunks, including an empty next read',()=>{
   const first={...read(0),status:'ready',total_chunks:1,page_count:null,readArgs:{limit:6}};
   const empty={...first,chunks:[],readArgs:{start:3,limit:6}};

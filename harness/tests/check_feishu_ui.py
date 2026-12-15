@@ -60,7 +60,8 @@ try:
    assert dialog.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
    page.screenshot(path=str(folder/f'feishu-{width}.png'))
   page.keyboard.press('Escape');expect(dialog).to_have_count(0)
-  expect(more).to_be_focused()
+  # At 390px the sidebar is inert. Its opener must take the focus.
+  expect(page.get_by_role('button',name='打开侧边栏',exact=True)).to_be_focused()
   assert not errors,errors
   report={'passed':True,'uiTransport':'synthetic Feishu API responses; real resident Harness and Chrome','actions':[a['action'] for a in actions],'pageErrors':errors,'realHostUnconfiguredApi':True,'realModels':0,'realFeishuAccounts':0,'viewports':[1440,768,390]}
   (folder/'feishu-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps({'evidence':str(folder),**report},ensure_ascii=False));browser.close()

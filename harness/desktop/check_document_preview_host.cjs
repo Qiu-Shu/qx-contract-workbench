@@ -6,9 +6,9 @@ const data=path.resolve(process.argv[2]);
 if(!data.startsWith(path.join(root,'.local/document-preview-20261104')+path.sep))throw Error('Isolated test data required');
 const mock=http.createServer((request,response)=>{
   request.resume();
-  if(request.method==='GET'){response.setHeader('content-type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'deepseek-v4-flash',object:'model',created:0,owned_by:'fixture'}]}));return;}
+  if(request.method==='GET'){response.setHeader('content-type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'deepseek-flash',object:'model',created:0,owned_by:'fixture'}]}));return;}
   response.writeHead(200,{'content-type':'text/event-stream'});
-  const events=[['message_start',{type:'message_start',message:{id:'msg_preview_test',type:'message',role:'assistant',content:[],model:'deepseek-v4-flash',stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:0}}}],
+  const events=[['message_start',{type:'message_start',message:{id:'msg_preview_test',type:'message',role:'assistant',content:[],model:'deepseek-flash',stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:0}}}],
     ['content_block_start',{type:'content_block_start',index:0,content_block:{type:'text',text:''}}],
     ['content_block_delta',{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'这是本机预览测试的模拟回复。\n\n[生成的文档.docx]('+path.join(data,'workspace/drafts/生成的文档.docx').replace(/\\/g,'/')+')'}}],
     ['content_block_stop',{type:'content_block_stop',index:0}],['message_delta',{type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:1}}],['message_stop',{type:'message_stop'}]];

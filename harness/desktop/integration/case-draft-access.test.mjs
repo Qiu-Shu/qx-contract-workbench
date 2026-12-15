@@ -5,7 +5,7 @@ import {mkdtemp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {WorkspaceFiles} from '@deepseek-ai/dsh-api-workspace-files';
-import {OfficeToPdf} from '@deepseek-ai/dsh-office-to-pdf';
+import {OfficeKit} from '@deepseek-ai/dsh-office-kit';
 import {apply as registerFileCards} from '@deepseek-ai/dsh-client-ui-deliverables';
 import {caseDraftReadGuard} from './attachment-preview.mjs';
 
@@ -48,9 +48,10 @@ for(const flat of [false,true])test(`reopening ${flat?'a legacy flat':'a case'} 
       topic==='qx/privacy/generation-binding'&&data.path===file&&data.sha256===word.sha256?{project:a,revision:1,stable:true}:null,
     get:key=>ctx[key],effect:fn=>fn(),connection:{fetch:{register:route=>routes.set(route.path,route.fetch)}},
     sessionQuery:{readSurface:async()=>({events}),readEvent:async()=>({session:{cwd:root},target:{type:'deliverables/presented',data:{turn:1,callId:'generated',files:[{path:file}]}}})},
-    sessionController:{workspaceDesktop:()=>({available:true}),openWorkspacePath:async()=>{opens++;}}};
+    sessionPersistence:{stat:async id=>id===scope.sessionId?{header:{cwd:root}}:undefined},
+    desktopFiles:{hostDesktop:()=>({available:true}),open:async()=>{opens++;}}};
   Object.assign(files,{ctx,config:{maxBytes:1024,maxFileBytes:1024}});
-  const office=Object.create(OfficeToPdf.prototype);
+  const office=Object.create(OfficeKit.prototype);
   Object.assign(office,{ctx,generation:'test',convert:async()=>{afterConversion?.();return {pdf:Buffer.from('%PDF-cached'),missingFonts:[]};}});
   registerFileCards(ctx);
   const card=()=>routes.get('/api/present.open')(new Request('http://localhost/api/present.open?sessionId=ordinary-chat&seq=2&index=0',{method:'POST'}));

@@ -12,7 +12,14 @@ const dsh=createRequire(realpathSync(local.resolve('@deepseek-ai/dsh/package.jso
 const base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'));
 const {Context}=await import(pathToFileURL(base.resolve('@deepseek-ai/cordis')).href);
 export const llm=await import(pathToFileURL(base.resolve('@deepseek-ai/dsh-llm')).href);
-export const {Session}=await import(pathToFileURL(base.resolve('@deepseek-ai/dsh-session')).href);
+const {Session}=await import('@deepseek-ai/dsh-session-store');
+const {ArraySessionData,SessionDataService}=await import('@deepseek-ai/dsh-session-data');
+const {buildSessionHeader,checkSessionLog}=await import('@deepseek-ai/dsh-session');
+const dataService=new SessionDataService(new Context());
+export function fixtureSession(id,events){
+ const log=checkSessionLog(id,buildSessionHeader(id),events,0,'snapshot');
+ return Session.fromData(new ArraySessionData(log,dataService),{mode:events?'restore':'create'});
+}
 export function providerMessages(messages){
  return messages.map(m=>{
   const content=m.content?[{type:'text',text:m.content}]:[];
@@ -39,7 +46,7 @@ export async function deliverProviderResponse(messages,result,workspace){
  const delivered=await runHarnessStream(history,chunks,workspace);
  const finish=delivered.visible.findLast(c=>c.type==='finish');
  if(['error','aborted','max-tokens'].includes(finish?.reason.kind))throw Error('Delivery stream ended without a complete response: '+JSON.stringify(finish.reason));
- const session=Session.create('delivery-evaluation');
+ const session=fixtureSession('delivery-evaluation');
  session.append('assistant/message',{turn:0,step:0,message:delivered.message,stream:delivered.stream},{surfaceOp:'append'});
  return {...delivered,protectedTurn,events:session.snapshotEvents(),text:delivered.message.content.filter(b=>b.type==='text').map(b=>b.text).join('\n')};
 }

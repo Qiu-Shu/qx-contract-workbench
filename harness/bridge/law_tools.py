@@ -15,7 +15,7 @@ def install_law_tools(mcp, errors, workspace):
     @errors
     def search_law(query: str, limit: int = 4, cursor: str = '', conduct_date: str = '',
                    query_date: str = '', region: str = '', procedure_stage: str = '') -> dict:
-        """检索公开法库的候选。可输入“刑法第165条”或关键词。行为日、查询日、地域和程序阶段分别按问题或已读材料填写，未知留空。不得把查询日用作未知行为日。多个行为日分别检索并按返回的定位读回，日期用 YYYY-MM-DD。候选没有读取收据，多版本须核对。"""
+        """检索公开法库的候选。输入本题相关的法律名称和单个条号，或使用关键词。行为日、查询日、地域和程序阶段分别按问题或已读材料填写，未知留空。不得把查询日用作未知行为日。多个行为日分别检索并按返回的定位读回，日期用 YYYY-MM-DD。候选没有读取收据，多版本须核对。"""
         return search_laws(configured_root(workspace()), query, limit=limit, cursor=cursor or None,
                            conduct_date=conduct_date, query_date=query_date, region=region,
                            procedure_stage=procedure_stage)

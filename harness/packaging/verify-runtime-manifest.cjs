@@ -14,7 +14,7 @@ async function verifyRuntimeManifest(manifest, target, directory) {
     throw Error('Unsupported runtime target: '+target.os+'-'+target.arch);
   if (!manifest.components?.length) throw Error('Empty runtime manifest');
   for (const component of manifest.components) {
-    if (!component.version || !component.name || !['legacy-installer','upstream-artifact'].includes(component.source) ||
+    if (!component.version || !component.name || !['legacy-installer','upstream-artifact','upstream-archive','pnpm-lock'].includes(component.source) ||
         !/^[a-f0-9]{64}$/.test(component.sha256) || !component.license)
       throw Error('Invalid runtime component: '+component.name);
     if (!directory) continue;

@@ -18,9 +18,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
       - run: npm ci --prefix packaging
       - run: npm exec --yes --package=pnpm@11.25.0 -- pnpm install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+      - run: node scripts/harness-clients.cjs
       - name: Locate the native Python for Windows job receipts
         run: |
           $nativePython = python -c "import sys; print(sys._base_executable)"

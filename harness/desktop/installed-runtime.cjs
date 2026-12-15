@@ -1,4 +1,4 @@
-const {runtimePaths}=require('./platform-runtime.cjs');
+const {runtimePaths,nativeCuaSupported}=require('./platform-runtime.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const net=require('node:net');
@@ -245,6 +245,7 @@ async function runOwnedHost({payload,data,store,app,platform=null},launcherGener
       const child=spawn(windows?runtime.python:runtime.node,args,{
         cwd:path.join(data,'workspace'),detached:process.platform!=='win32',windowsHide:true,stdio:[windows?'pipe':'ignore','pipe','pipe'],env:{...process.env,...memoryRuntime?.env,
           DSH_HOME:path.join(local,'dsh-home'),QX_WORKBENCH_ROOT:data,DSH_TELEMETRY_MODE:'OFF',
+          QX_NATIVE_CUA_SUPPORTED:nativeCuaSupported()?'1':'0',
           ...(platform?{QX_PLATFORM_RELAY_URL:platform.url,QX_PLATFORM_RELAY_TOKEN:platform.token,QX_PLATFORM_MODEL:platform.model}:{DEEPSEEK_API_KEY:secret}),
           PATH:path.join(payload,'runtime')+path.delimiter+(process.env.PATH||''),
           PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:path.join(payload,'legacy/src'),QX_LEGACY_ROOT:path.join(payload,'legacy'),

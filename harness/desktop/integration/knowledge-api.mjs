@@ -12,9 +12,9 @@ async function body(request){
   try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>2*1024*1024){await reader.cancel();fail('内容超过 2 MiB，请分批处理',413);}parts.push(value);}}finally{reader.releaseLock();}
   let data;try{data=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{fail('请求格式无效');}if(!data||typeof data!=='object'||Array.isArray(data))fail('请求格式无效');return data;
 }
-export function installKnowledge(ctx,{libraryWorkspace,store=new KnowledgeStore(join(resolve(process.env.QX_INSTALL_DATA||process.env.DSH_HOME||process.cwd()),'.local','layered-knowledge.sqlite'),libraryWorkspace),source=createSessionSource(ctx),caseMemory=(action,args)=>ctx.serial?.('qx/case-memory/read',action,args),caseMemoryManage=(action,args)=>ctx.serial?.('qx/case-memory/manage',action,args),model,inheritFrom,schedule=true}={}){
+export function installKnowledge(ctx,{libraryWorkspace,store=new KnowledgeStore(join(resolve(process.env.QX_INSTALL_DATA||process.env.DSH_HOME||process.cwd()),'.local','layered-knowledge.sqlite'),libraryWorkspace),source=createSessionSource(ctx),caseMemory=(action,args)=>ctx.serial?.('qx/case-memory/read',action,args),caseMemoryManage=(action,args)=>ctx.serial?.('qx/case-memory/manage',action,args),model,inheritFrom,inWorkflow,schedule=true}={}){
   const runner=new KnowledgeRunner({store,source,model,inheritFrom:session=>session===CONTENT_SESSION?undefined:inheritFrom?.(session)}),budgets=new Map(),grants=new Map();let disposed=false;
-  installKnowledgeProgress(ctx);
+  const inConsultation=installKnowledgeProgress(ctx,inWorkflow);
   const isContentSession=session=>session===CONTENT_SESSION;
   const contentScope=session=>{if(isContentSession(session)&&store.binding(session)!==CONTENT_PROJECT)fail('内容运营专用会话项目绑定异常，请从拓客内容入口重新打开会话',409);};
   const knowledge={ensureContentProject(session){
@@ -140,7 +140,7 @@ export function installKnowledge(ctx,{libraryWorkspace,store=new KnowledgeStore(
         validate(unpackKnowledgeResult(value??{content}));
         const rendered=unpackKnowledgeResult({content});if(rendered)validate(rendered);
       }
-      return admitKnowledgeResult(b.budget,exec.name,result,decision);
+      return admitKnowledgeResult(b.budget,exec.name,result,decision,inConsultation(exec.agent?.session));
     }catch(e){return {kind:'block',feedback:[{type:'text',text:e.status?e.message:'知识读取暂不可用，请稍后重试。'}]};}
   },{prepend:true});
   function route(name,methods,handler){ctx.connection.fetch.register({path:'/api/qx-layered/'+name,methods,requestBody:methods.includes('POST')?'streaming':'buffered',fetch:async request=>{
@@ -152,7 +152,12 @@ export function installKnowledge(ctx,{libraryWorkspace,store=new KnowledgeStore(
   route('case-scope',['POST'],args=>memoryAccess.ensureCase(args.caseId,args.title));
   route('project',['POST'],args=>store.project(args));
   route('resource',['POST'],args=>store.resource(args.project,args));
-  route('bind',['POST'],async args=>{if(isContentSession(args.session)&&args.project!==CONTENT_PROJECT)fail('内容运营专用会话只能绑定律师内容运营项目',403);if(!(await source.list()).some(s=>s.id===args.session))fail('对话不存在',404);return store.bind(args.session,args.project,{check:true,expectedProject:args.expectedProject,revision:args.revision});});
+  for(const name of ['bind-preview','bind'])route(name,['POST'],async args=>{
+    if(isContentSession(args.session)&&args.project!==CONTENT_PROJECT)fail('内容运营专用会话只能绑定律师内容运营项目',403);
+    if(!(await source.list()).some(s=>s.id===args.session))fail('对话不存在',404);
+    if(name==='bind-preview')return store.bindingPreview(args.session,args.project);
+    return store.bind(args.session,args.project,{check:true,manual:true,expectedProject:args.expectedProject,revision:args.revision,confirmation:args.confirmation});
+  });
   route('undo-bind',['POST'],async args=>{if(isContentSession(args.session))fail('内容运营专用会话的固定项目不可撤销',403);if(!(await source.list()).some(s=>s.id===args.session))fail('对话不存在',404);return store.undoBinding(args.session,args.revision);});
   route('list',['GET'],async args=>{await freshProject(args.project);return {scope:store.getProject(args.project),items:store.list(args.project,args),resources:store.resources(args.project,args.offset),materials:store.materials(args.project,args.query,args.offset),graph:store.graph(args.project,args),memories:await memories(args.project,{query:args.query,offset:args.memoryOffset||0})};});
   route('memories',['GET'],args=>memories(args.project,{query:args.query,offset:args.offset}));

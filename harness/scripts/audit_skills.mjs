@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {access, mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {openSkillAudit} from './skill-audit-provider.mjs';
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
@@ -40,13 +41,14 @@ export function extractReferences(content) {
     if (!refs.has(key)) refs.set(key, {path: token, kind, line, context, fenced});
   };
   for (const match of content.matchAll(/\[[^\]\n]*\]\(([^)\n]+)\)/g)) add(match[1], 'markdown-link', match.index);
-  for (const match of content.matchAll(/(?:^|[\s`"'(])((?:legal-library\/|(?:\.\.\/|\.\/)*(?:references?|scripts|assets|templates)\/)[^\s`"'()，。；]+?)(?=[\s`"'()，。；]|$)/gm)) {
+  for (const match of content.matchAll(/(?:^|[\s`"'(])((?:legal-library\/|(?:\.\.\/|\.\/)*(?:references?|scripts|assets|templates)\/)[^\s`"'()，。；、]+?)(?=[\s`"'()，。；、]|$)/gm)) {
     add(match[1].replace(/[.,;:]+$/, ''), 'resource-path', match.index);
   }
   return [...refs.values()];
 }
 
 export function referenceClassification(reference, source) {
+  if (source==='README.md' && /摘自/.test(reference.context) && reference.path==='assets/effects/fx.js') return 'upstream-provenance';
   if (reference.path === 'URL' || reference.path === 'path/to/file') return 'example';
   if (/^legal-library\/en\//.test(reference.path) && /如存在|if (?:it )?exists/i.test(reference.context)) return 'optional-translation';
   if (/(?:缓存到|追踪已驳回|writes.*|records.*|写入|生成|下载到)/i.test(reference.context) && /(?:references\/(?:registry-cache|surfaced)\.json|assets\/credits\.json)$/.test(reference.path)) return 'generated-output';
@@ -72,11 +74,7 @@ export function nestedCalls(content, aliases, names) {
 
 async function providerLocation(providerEntry) {
   if (providerEntry) return resolve(providerEntry);
-  const store = join(root, 'node_modules/.pnpm');
-  const packages = (await readdir(store)).filter(name => name.startsWith('@deepseek-ai+dsh-skill-file'));
-  if (packages.length !== 1) throw new Error(`Expected one filesystem provider; found ${packages.length}. Pass --provider explicitly.`);
-  const packageDir = join(store, packages[0], 'node_modules/@deepseek-ai/dsh-skill-filesystem');
-  return createRequire(join(packageDir, 'package.json')).resolve('@deepseek-ai/dsh-skill-filesystem');
+  return createRequire(import.meta.url).resolve('@deepseek-ai/dsh-skill-filesystem');
 }
 
 async function auditWorkspace(label, workspace, Provider, out, labels) {
@@ -92,10 +90,7 @@ async function auditWorkspace(label, workspace, Provider, out, labels) {
   const entries = catalog?.entries ?? [];
   const catalogByName = new Map([...workflows, ...entries].map(item => [item.name, item]));
   const aliases = new Map(workflows.map(item => [`/${item.domain}:${item.original_name}`, item.name]));
-  const warnings = [], controller = new AbortController();
-  const provider = new Provider({get: () => undefined, logger: {warn: message => warnings.push(String(message))}},
-    {signal: controller.signal, invalidate() {}},
-    {watch: false, dshHome: join(out, 'isolated/dsh'), agentsHome: join(out, 'isolated/agents'), bundledSkillDir: join(out, 'isolated/bundled')});
+  const warnings = [], {provider,close} = openSkillAudit(Provider,workspace);
   const rows = [], errors = [];
   try {
     const observation = await provider.list({cwd: workspace});
@@ -150,7 +145,7 @@ async function auditWorkspace(label, workspace, Provider, out, labels) {
             const ref = {...reference, source, classification: referenceClassification(reference, source)};
             // references/... in secondary documents denotes the bundle root;
             // ordinary Markdown relative links denote that document's folder.
-            const explicitWorkspace = ref.path.startsWith('legal-library/');
+            const explicitWorkspace = ref.path.startsWith('legal-library/') || ref.path.startsWith('.dsh/skills/');
             const direct = resolve(explicitWorkspace ? workspace : dirname(file), ref.path);
             const rootRelative = resolve(bundleRoot, ref.path);
             const candidates = explicitWorkspace ? [direct] : [direct, rootRelative];
@@ -202,8 +197,7 @@ async function auditWorkspace(label, workspace, Provider, out, labels) {
       discovered: candidates.length, diskSkillFiles: skillFiles.length, loaded: rows.filter(row => row.loaded).length,
       modelInvocable: rows.filter(row => row.modelInvocable).length, warnings, errors, rows: rows.sort((a, b) => a.name.localeCompare(b.name))};
   } finally {
-    controller.abort();
-    await provider.dispose();
+    await close();
   }
 }
 
@@ -242,7 +236,7 @@ function selfTest() {
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.length === 1 && argv[0] === '--self-test') return selfTest();
-  let workspace = join(root, 'workspace'), out = join(root, '.local/skill-audit'), providerEntry;
+  let workspace = join(root, 'workspace-seed'), out = join(root, '.local/skill-audit'), providerEntry;
   const comparisons = [];
   while (argv.length) {
     const option = argv.shift(), value = argv.shift();
@@ -263,6 +257,10 @@ async function main() {
   const labels = await exists(labelsPath) ? JSON.parse(await readFile(labelsPath, 'utf8')).labels ?? {} : {};
   const workspaces = [];
   for (const [label, path] of [['source', workspace], ...comparisons]) workspaces.push(await auditWorkspace(label, path, FileSystemSkillProvider, out, labels));
+  const expected = JSON.parse(await readFile(join(root,'config/practice-skill-additions.json'),'utf8'));
+  if (workspace === join(root,'workspace-seed') && workspaces[0].discovered!==expected.discoveredCount)
+    workspaces[0].errors.push({type:'unexpected-skill-count',expected:expected.discoveredCount});
+  if (workspaces.some(w=>!w.complete||!w.discovered||w.loaded!==w.discovered||w.errors.length||w.rows.some(r=>r.issues.length))) process.exitCode=1;
   const comparison = workspaces.slice(1).map(target => compareWorkspaces(workspaces[0], target));
   const report = {generatedAt: new Date().toISOString(), providerEntry,
     scope: 'Every Skill is listed and loaded through the official filesystem provider. Static bundled references, catalog resources and qualified nested Skill names are checked. Bundled scripts and external services are not executed; model reasoning and legal output quality are not tested. Bare input/output filenames and dynamic paths are not classified as broken resources.',

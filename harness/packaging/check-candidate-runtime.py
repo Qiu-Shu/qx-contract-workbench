@@ -87,6 +87,10 @@ async def main():
             case = await call(client, 'create_case', {'title': '合成包验收甲案'})
             other = await call(client, 'create_case', {'title': '合成包验收乙案'})
             await call(client, 'link_case_materials', {'case_id': case['id'], 'paths': [material.name]})
+            # The native registry can pass valid JSON of the wrong type to a tool.
+            # Exercise the shipped MCP boundary before the successful read.
+            await call(client, 'read_case_material', {'case_id': case['id'], 'path': material.name,
+                                                      'limit': 'invalid'}, error=True)
             view = await call(client, 'read_case_material', {'case_id': case['id'], 'path': material.name})
             arguments = {'case_id': case['id'], 'path': material.name, 'source_sha256': view['sha256'],
                          'chunk': view['chunks'][0]['ordinal'], 'extractions': [

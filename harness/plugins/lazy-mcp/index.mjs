@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
-import {bridge,scopeOf} from './dependencies.mjs';
+import {bridge,scopeOf,Context} from './dependencies.mjs';
 import {createLazyConnection} from './runtime.mjs';
 import {registerLawRoutes} from './law-routes.mjs';
 import {CONTENT_SESSION,CONTENT_PROJECT,publicLawTools} from '../../desktop/integration/content-knowledge-scope.mjs';
@@ -71,7 +71,8 @@ export async function apply(ctx,config){
   const server=config.serverName;
   if(server==='qx_knowledge')ctx.inject(['connection'],inner=>registerLawRoutes(inner,connection,config));
   ctx.effect(()=>{
-    const owner=scopeOf(ctx)??ctx.root;let names=owners.get(owner);if(!names){names=new Set();owners.set(owner,names)}
+    const owner=scopeOf(ctx)??ctx[Context.root];
+    let names=owners.get(owner);if(!names){names=new Set();owners.set(owner,names)}
     if(names.has(server))throw Error('本机工具名称重复。');names.add(server);
     return()=>names.delete(server);
   },'qx-lazy-mcp.namespace');

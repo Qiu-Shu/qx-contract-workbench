@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const overrides = path.join(__dirname, '../packaging/runtime-overrides/@deepseek-ai');
+const overrides = path.join(__dirname, '../node_modules/@deepseek-ai');
 const conversation = fs.readFileSync(path.join(overrides, 'dsh-client-ui-conversation/lib/client.js'), 'utf8');
 const configured = require('../packaging/payload-config/portable.json').find(row => row.id === 'attachment-local').config;
-const region = conversation.slice(conversation.indexOf('function imageSizeText('), conversation.indexOf('//#endregion', conversation.indexOf('function imageSizeText(')));
-const dictionary = Object.fromEntries([...conversation.matchAll(/^\s*"((?:image|attachment)\.[^"]+)": "([^"\n]*)"/gm)].reverse().map(match => [match[1],match[2]]));
+const region = conversation.slice(conversation.indexOf('function imageSizeText('), conversation.indexOf('function attachmentErrorText(', conversation.indexOf('function imageSizeText(')));
+const dictionary = Object.fromEntries([...conversation.matchAll(/"((?:image|attachment)\.[^"]+)":\s*["`]([^"`\n]*)["`]/g)].reverse().map(match => [match[1],match[2]]));
 const translate = (key, values) => {
   assert.ok(dictionary[key], key);
   return dictionary[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
@@ -26,14 +26,14 @@ test('the configured image quotas and individually finite limits get accurate dr
   assert.equal(text({...configured, maxMessageImageBytes: 65536}),'图片张数和单张大小不设固定上限 · 每条消息的图片合计不超过 64KB');
   assert.equal(text({...configured, maxImagesPerMessage: configured.maxImagesPerMessage - 1, maxImageBytes: configured.maxImageBytes - 1}),
     `图片限制：最多 ${configured.maxImagesPerMessage - 1} 张，每张 ${configured.maxImageBytes - 1}B`);
-  assert.match(conversation, /dropLimits: imageDropLimits\(t, imageLimits\)/);
+  assert.match(conversation, /dropLimits:imageDropLimits\(t,imageLimits\)/);
 });
 
 test('the attachment overlay displays projected text, honors blocked state and accepts old count/size values', () => {
   const bundle = fs.readFileSync(path.join(overrides, 'dsh-client-ui-attachment/lib/client.js'), 'utf8');
   const start = bundle.indexOf('function dropOverlayLabels(');
-  const end = bundle.indexOf('\n\t\t}', start);
-  const labels = vm.runInNewContext(bundle.slice(start, end + 4) + ';dropOverlayLabels');
+  const end = bundle.indexOf('function fileCardLabels(', start);
+  const labels = vm.runInNewContext(bundle.slice(start, end) + ';dropOverlayLabels');
   const projected = {description: '图片张数和单张大小不设固定上限'};
   assert.equal(labels(translate, true, projected).desc, projected.description);
   assert.equal(labels(translate, false, projected).desc, undefined);

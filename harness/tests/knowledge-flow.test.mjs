@@ -16,7 +16,9 @@ test('scope correction has stale-write protection and can be undone without appr
   const f=fixture();try{
     f.add('a');await f.call('knowledge_start',{query:'合同'},'a');const before=await (await f.request('state?sessionId=a')).json();
     f.store.project({id:'case-2',title:'另一个明确案件'});
-    const moved=await f.request('bind',{session:'a',project:'case-2',expectedProject:before.project,revision:before.binding?.revision});assert.equal(moved.status,200);
+    const change={session:'a',project:'case-2',expectedProject:before.project,revision:before.binding?.revision};
+    const preview=await (await f.request('bind-preview',change)).json();
+    const moved=await f.request('bind',{...change,confirmation:preview.confirmation});assert.equal(moved.status,200);
     const stale=await f.request('bind',{session:'a',project:before.project,expectedProject:before.project,revision:before.binding?.revision});assert.equal(stale.status,409);
     const after=await(await f.request('state?sessionId=a')).json();
     assert.equal((await f.request('undo-bind',{session:'a',revision:after.binding.revision})).status,200);assert.equal(f.store.binding('a'),before.project);
@@ -75,5 +77,29 @@ test('editing or deleting source revokes old excerpts and cannot turn assistant 
     f.sessions.get('edit').messages[0].text='已修改为：材料不足。';
     const matches=await f.call('knowledge_recall',{query:'违约'},'edit');assert.equal(matches.length,0);assert.equal(f.store.entry(old.id,old.project).state,'invalid');
     f.sessions.delete('edit');await f.service.runner.reconcile();assert.equal(f.store.entry(old.id,old.project).content,'');
+  }finally{f.service.dispose();}
+});
+test('moving a conversation needs a current preview and cannot activate another case’s knowledge',async()=>{
+  const f=fixture();try{
+    f.add('a');const s=f.store;
+    for(const id of ['case-a','case-b'])s.project({id,title:id});
+    s.bind('a','case-a');s.source('a','v1');
+    const item={kind:'summary',title:'合成记录',content:'甲案付款条款',sources:[{seq:1,quote:'甲案'}]};
+    s.upsertBatch('a','v1','test',[item,{...item,kind:'rule'}]);
+    const move={session:'a',project:'case-b',expectedProject:'case-a',revision:s.bindingInfo('a').revision};
+    assert.equal((await f.request('bind',move)).status,409);
+    const preview=async()=> (await f.request('bind-preview',move)).json(),stale=await preview();
+    const rule=s.list('case-a').find(e=>e.kind==='rule');
+    s.review(rule.id,{action:'confirm',revision:rule.revision});
+    assert.equal((await f.request('bind',{...move,confirmation:stale.confirmation})).status,409);
+    assert.equal(s.principles('case-a').length,1);
+    const info=await preview();assert.equal(info.entries,2);assert.equal(info.rules,1);
+    const result=await f.request('bind',{...move,confirmation:info.confirmation});
+    assert.equal(result.status,200);assert.equal(s.list('case-b').length,2);
+    assert.ok(s.list('case-b').every(row=>row.state==='pending'&&!row.shared));
+    assert.equal(s.principles('case-b').length,0);assert.equal(s.search('case-b','付款').length,0);
+    assert.ok(!s.context('case-b').includes('甲案付款'));
+    assert.equal((await f.request('undo-bind',{session:'a',revision:s.bindingInfo('a').revision})).status,200);
+    assert.equal(s.principles('case-a').length,1);assert.equal(s.list('case-b').length,0);
   }finally{f.service.dispose();}
 });

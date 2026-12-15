@@ -31,6 +31,9 @@ async function verifySources(stage,verifiedBase,sourceRoot=path.resolve(__dirnam
   const packed=path.join(candidate,'resources/app.asar');
   // A refreshed overlay can replace the file after a previous check read its header.
   if(manifest.files.some(item=>item.target.startsWith('app.asar/')))asar.uncache(packed);
+  for(const item of manifest.harness?.inputs||[]){
+    if(await hash(child(sourceRoot,item.source))!==item.sha256)throw Error('Source changed after staging: '+item.source);
+  }
   for(const item of manifest.files){
     if(await hash(child(sourceRoot,item.source))!==item.sha256)throw Error('Source changed after staging: '+item.source);
     const actual=item.target.startsWith('app.asar/')?createHash('sha256').update(asar.extractFile(packed,item.target.slice(9))).digest('hex'):await hash(child(candidate,item.target));
@@ -42,6 +45,14 @@ async function verifySources(stage,verifiedBase,sourceRoot=path.resolve(__dirnam
   const base=verifiedBase||await inventory(path.join(stage,'base'));
   const expected=new Map([...base].map(([name,info])=>[name,info.sha256]));
   const workbench='resources/workbench/',owned=ownedSeedDirs.map(dir=>workbench+dir+'/');
+  if(manifest.harness){
+    const prefix=workbench+'node_modules/';
+    for(const name of expected.keys())if(name.startsWith(prefix))expected.delete(name);
+    for(const {target,sha256} of manifest.harness.files){
+      if(!target.startsWith(prefix))throw Error('Invalid Harness dependency path');
+      expected.set(target,sha256);
+    }
+  }
   for(const name of expected.keys()){
     if(owned.some(prefix=>name.startsWith(prefix))&&!fs.existsSync(path.join(sourceRoot,name.slice(workbench.length))))expected.delete(name);
   }

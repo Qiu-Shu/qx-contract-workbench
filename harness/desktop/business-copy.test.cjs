@@ -5,7 +5,7 @@ const {createRequire}=require('node:module');
 const dsh=createRequire(require.resolve('@deepseek-ai/dsh/package.json'));
 const web=createRequire(dsh.resolve('@deepseek-ai/dsh-web-app/package.json'));
 const source=fs.readFileSync(web.resolve('@deepseek-ai/dsh-client-ui-chat/client'),'utf8');
-const start=source.indexOf('function assistantText('),end=source.indexOf('//#endregion',start);
+const start=source.indexOf('function assistantText('),end=source.indexOf('var TurnTailNodeView_module_css_default',start);
 assert.ok(start>=0&&end>start);
 const copied=vm.runInNewContext(source.slice(start,end)+';assistantText');
 test('native copy excludes internal notes even when model adds a preamble',()=>{

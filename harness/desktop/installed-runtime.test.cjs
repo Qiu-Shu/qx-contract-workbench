@@ -4,6 +4,16 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {initialize,readRuntime,stopInstalledHost}=require('./installed-runtime.cjs');
+test('native computer use defaults on only for supported desktop builds',()=>{
+  const {nativeCuaSupported}=require('./platform-runtime.cjs');
+  assert.equal(nativeCuaSupported('win32','x64','10.0.22000'),true);
+  assert.equal(nativeCuaSupported('win32','x64','10.0.19045'),false);
+  assert.equal(nativeCuaSupported('win32','arm64','10.0.26100'),false);
+  assert.equal(nativeCuaSupported('win32','x64','unknown'),false);
+  assert.equal(nativeCuaSupported('darwin','arm64','23.0.0'),true);
+  assert.equal(nativeCuaSupported('darwin','arm64','22.6.0'),false);
+  assert.equal(nativeCuaSupported('linux','x64','6.8.0'),false);
+});
 test('initialize Chinese/spaced path without overwriting user configuration or materials',()=>{
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'qx 安装 '));
   const payload=path.join(temp,'程序'),data=path.join(temp,'资料');

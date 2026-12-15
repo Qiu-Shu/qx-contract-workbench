@@ -11,19 +11,19 @@ import {randomUUID,createHash} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../..');
-const [nodeMajor,nodeMinor]=process.versions.node.split('.').map(Number);
-assert.ok(nodeMajor>24||nodeMajor===24&&nodeMinor>=9,'Harness requires an ordinary Node >=24.9 capable of loading its native binding');
+const [nodeMajor,nodeMinor,nodePatch]=process.versions.node.split('.').map(Number);
+assert.ok(nodeMajor>26||nodeMajor===26&&(nodeMinor>13||nodeMinor===13&&nodePatch>=1)||nodeMajor===24&&(nodeMinor>22||nodeMinor===22&&nodePatch>=3),'Harness requires Node ^24.22.3 or >=26.13.1');
 const localModules=path.join(root,'node_modules');
 const modules=process.env.QX_TEST_HARNESS_MODULES||(existsSync(path.join(localModules,'@deepseek-ai/dsh/package.json'))?localModules:path.resolve(root,'../.local/content-watch-harness-runtime/node_modules'));
 const binary=path.join(modules,'@deepseek-ai/dsh/lib/bin.js');
-assert.equal(JSON.parse(await fs.readFile(path.join(modules,'@deepseek-ai/dsh/package.json'),'utf8')).version,'0.2.2-alpha.2');
-// Match the checked-in pnpm lock: Cordis alpha.2 changes the preset registry's service shape.
-assert.equal(JSON.parse(await fs.readFile(path.join(modules,'@deepseek-ai/cordis/package.json'),'utf8')).version,'4.0.6-alpha.1','Use the repository-locked Cordis version');
+assert.equal(JSON.parse(await fs.readFile(path.join(modules,'@deepseek-ai/dsh/package.json'),'utf8')).version,'0.3.0-rc.2');
+// Match the checked-in pnpm lock: the adapter relies on Cordis Context.root.
+assert.equal(JSON.parse(await fs.readFile(path.join(modules,'@deepseek-ai/cordis/package.json'),'utf8')).version,'4.2.0','Use the repository-locked Cordis version');
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'qx-content-harness-'));
 const workspace=path.join(temp,'workspace'),home=path.join(temp,'home'),profile=path.join(home,'profiles/web'),stateDir=path.join(temp,'content-watch');
 const reportPath=process.env.QX_CONTENT_HARNESS_REPORT||path.join(root,'.local/checks/content-watch-harness',new Date().toISOString().replaceAll(/[:.]/g,'-')+'.json');
 const sessionId='qx-content-watch',fakeToken='synthetic-content-harness-token';
-const report={startedAt:new Date().toISOString(),runtime:'@deepseek-ai/dsh 0.2.2-alpha.2',node:process.version,
+const report={startedAt:new Date().toISOString(),runtime:'@deepseek-ai/dsh 0.3.0-rc.2',node:process.version,
   data:'synthetic content and synthetic model; real local Harness and application modules',realProviderRequests:0,checks:[]};
 const requests=[],modelRequests=[];let generation=1,child,base,hostTail='',cookies=new Map();
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));

@@ -94,7 +94,8 @@ await test("a delivery tool marks every waiter of that turn", async () => {
   const second = collector.wait(SESSION, "m2");
   scope.fire("agent/inbox/claimed", claimed("m1", 3));
   scope.fire("agent/inbox/claimed", claimed("m2", 3));
-  scope.fire("session/event", session, { type: "tool/call", data: { turn: 3, name: "wechat_send_file" } });
+  scope.fire("session/event", session, { type: "tool/call", data: { turn: 3, name: "wechat_send_file", callId:"sent" } });
+  scope.fire("session/event",session,{type:"tool/result",data:{turn:3,message:{toolCallId:"sent",isError:false}}});
   scope.fire("session/event", session, turnEnd(3));
   assert.equal((await first).deliveredByTool, true);
   assert.equal((await second).deliveredByTool, true, "both waiters of the turn learn the tool answered");
@@ -121,6 +122,16 @@ await test("a throwing usage callback cannot take the reply down with it", async
   assert.equal((await answer).text, "still here");
 });
 
+
+await test("a failed or missing delivery receipt is not a success",async()=>{
+  for(const result of [null,{toolCallId:'other',isError:false},{toolCallId:'f',isError:true}]){
+    const scope=fakeScope(),collector=new ReplyCollector(scope),pending=collector.wait(SESSION,'m');
+    scope.fire('agent/inbox/claimed',claimed('m',1));
+    scope.fire('session/event',session,{type:'tool/call',data:{turn:1,name:'wechat_send_file',callId:'f'}});
+    if(result)scope.fire('session/event',session,{type:'tool/result',data:{turn:1,message:result}});
+    scope.fire('session/event',session,turnEnd(1));
+    const outcome=await pending;assert.equal(outcome.deliveredByTool,false);assert.equal(outcome.deliveryUnconfirmed,true);
+  }
+});
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
-

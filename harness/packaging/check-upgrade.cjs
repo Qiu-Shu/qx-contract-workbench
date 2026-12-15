@@ -23,8 +23,9 @@ const hash=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex'
   const provider=envelope.result.value.namespaces.find(row=>row.ns==='llm-deepseek');assert.ok(provider);
   const policy=provider.value.retryPolicy;
   assert.equal(policy.mode,'normal');assert.equal(policy.maxRetries,5);
-  for(const code of ['EMPTY_RESPONSE','RATE_LIMIT','SERVER','TIMEOUT','TRANSPORT','MALFORMED_RESPONSE','STREAM_CLOSED'])assert.ok(policy.retryableCodes.includes(code),code);
-  const markers=['contract-delivery-v1','model-recovery-v1'].map(version=>JSON.parse(fs.readFileSync(path.join(data,'.local/migrations',version+'.json'),'utf8')));
+  assert.equal(provider.value.streamIdleTimeoutMs,120000);
+  for(const code of ['EMPTY_RESPONSE','RATE_LIMIT','SERVER','TIMEOUT','HTTP_408','TRANSPORT','MALFORMED_RESPONSE','INVALID_TOOL_ARGUMENTS','STREAM_CLOSED'])assert.ok(policy.retryableCodes.includes(code),code);
+  const markers=['contract-delivery-v1','model-recovery-v3'].map(version=>JSON.parse(fs.readFileSync(path.join(data,'.local/migrations',version+'.json'),'utf8')));
   for(const marker of markers)assert.ok(marker.backupDirectory&&fs.existsSync(marker.backupDirectory));
   const report={fromVersion:'0.2.0',toVersion:'0.2.1',materialsRetained:true,privateMappingRetained:true,encryptedCredentialRetained:true,customInstructionsRetained:true,contractDefaultsUpdated:true,exactInstalledAsar:true,effectiveProviderId:'llm-deepseek',effectiveRetryPolicy:policy,migrationBackups:true,noModelRequest:true};
   fs.writeFileSync(path.join(root,'docs/checks/installer/upgrade.json'),JSON.stringify(report,null,2));

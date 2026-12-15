@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -28,6 +29,7 @@ def check(page, url, evidence):
     expect(trigger).to_be_visible(timeout=15000)
     popup = page.get_by_role('group', name='其他功能', exact=True)
     item = lambda name: popup.get_by_role('button', name=name, exact=True)
+    native = page.get_by_role('checkbox', name='原生电脑操作', exact=True)
 
     def closed():
         expect(trigger).to_have_attribute('aria-expanded', 'false')
@@ -102,17 +104,26 @@ def check(page, url, evidence):
     for name in FUNCTIONS[1:]:
         trigger.click()
         item(name).click()
+        if name == '功能组件':
+            if sys.getwindowsversion().build >= 22000:
+                expect(native).to_be_checked()
+                native.click()
+            expect(native).not_to_be_checked()
+            expect(native).to_be_enabled()
         close_dialog(name)
 
     trigger.click()
     opened()
-    page.locator('.hHd-Xa_toggle').click()
+    page.get_by_role('button', name='收起侧边栏', exact=True).click()
     expect(page.locator('.qx-sidebar-account-compact')).to_be_visible()
     closed()
     page.set_viewport_size({'width': 680, 'height': 470})
     page.emulate_media(color_scheme='dark')
     expect(page.locator('body')).to_have_attribute('data-ds-dark-theme', '')
-    expect(page.locator('.qx-sidebar-account-compact')).to_be_visible()
+    # RC2 uses a drawer at this width. Open it via the same control as the user.
+    expect(page.get_by_role('button', name='打开侧边栏', exact=True)).to_be_visible()
+    page.keyboard.press('Control+Alt+b')
+    expect(trigger).to_be_visible()
     trigger.click()
     opened()
     for name in FUNCTIONS:
@@ -136,6 +147,8 @@ def check(page, url, evidence):
         trigger.click()
         expect(item('拓客内容')).to_be_disabled()
         item(name).click()
+        if name == '功能组件':
+            expect(native).not_to_be_checked()
         close_dialog(name)
     assert not errors, errors
 

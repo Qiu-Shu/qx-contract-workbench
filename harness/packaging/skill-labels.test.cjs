@@ -32,10 +32,10 @@ test('an unexpected upstream UI mapping fails before any payload modification',t
   assert.throws(()=>copySkillLabels(source,payload,[]),/Skill label/);
   assert.equal(fs.readFileSync(file,'utf8'),before);assert.equal(fs.existsSync(path.join(payload,'config/skill-labels.zh-CN.json')),false);
 });
-test('source-install pnpm patch contains the same research labels as the package overlay',()=>{
-  const patch=fs.readFileSync(path.join(root,'patches/@deepseek-ai__dsh-client-ui-skill@0.2.2-alpha.2.patch'),'utf8');
-  const additions=patch.split('\n').filter(line=>line.startsWith('+')&&!line.startsWith('+++')).map(line=>line.slice(1)).join('\n');
-  assertLabels(additions);
+test('development and packaged Skill UI use the same verified client and label catalog',()=>{
+  const shipped=fs.readFileSync(path.join(root,target),'utf8');
+  assert.equal(createHash('sha256').update(shipped).digest('hex'),require('./runtime-manifest.json').clients.skill[1]);
+  assertLabels(shipped);
 });
 test('the real installed Harness Skill UI accepts the label overlay without changing surrounding code',t=>{
   const payload=fixture(t),file=path.join(payload,target);

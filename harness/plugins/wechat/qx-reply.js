@@ -131,9 +131,18 @@ export class ReplyCollector {
       // The text of a turn belongs to the record that turn was claimed for.
       const forTurn = queue.filter((record) => record.turn !== undefined && record.turn === event?.data?.turn);
       if (event.type === "tool/call") {
-        // A delivery tool already answered this turn: remember it so the relay
-        // does not send the same answer a second time.
-        if (DELIVERY_TOOLS.has(String(event.data?.name ?? ""))) for (const record of forTurn) record.deliveredByTool = true;
+        if (DELIVERY_TOOLS.has(event.data?.name)) for (const record of forTurn) {
+          (record.deliveries ??= new Set()).add(event.data.callId);
+        }
+        return;
+      }
+      if (event.type === "tool/result") {
+        const result = event.data?.message;
+        for (const record of forTurn) {
+          if (!result?.toolCallId || !record.deliveries?.delete(result.toolCallId)) continue;
+          if (result.isError === false && !event.data.error) record.deliveredByTool = true;
+          else record.deliveryFailed = true;
+        }
         return;
       }
       if (event.type === "assistant/message") {
@@ -178,7 +187,8 @@ export class ReplyCollector {
     } catch {
       /* an observer must never cost the reply */
     }
-    record.resolve({ ...outcome, deliveredByTool: Boolean(record.deliveredByTool) });
+    record.resolve({ ...outcome, deliveredByTool: Boolean(record.deliveredByTool),
+      ...(record.deliveryFailed || record.deliveries?.size ? { deliveryUnconfirmed: true } : {}) });
   }
 
   /**

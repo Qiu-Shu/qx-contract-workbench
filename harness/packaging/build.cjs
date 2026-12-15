@@ -12,7 +12,7 @@ const packageInfo=JSON.parse(fs.readFileSync(path.join(stage,'app/package.json')
 const existingArchive=path.join(output,`${packageInfo.name}-${packageInfo.version}-x64.nsis.7z`);
 if(fs.existsSync(existingArchive))throw Error('A previous archive cache exists. Use a new output directory to avoid packaging stale or interrupted files.');
 const {build}=load('electron-builder');
-const {prepareIncrementalPackage,inventory}=require('./incremental-package.cjs');
+const {prepareIncrementalPackage,prepareSharedPatch,inventory}=require('./incremental-package.cjs');
 const {customizeInstaller}=require('./installer-customize.cjs');
 const {ensureHdiffTools}=require('./hdiffpatch-tools.cjs');
 const baseDir=path.join(stage,'base');
@@ -44,11 +44,11 @@ fs.writeFileSync(path.join(stage,'app/package-lock.json'),JSON.stringify({name:p
     for(const relative of ['bridge/case_memory.py','bridge/case_memory_server.py','plugins/case-memory/index.mjs','desktop-runner/case-memory-runtime.cjs','config/case-memory-requirements.lock','plugins/content-watch/index.mjs','scripts/prepare-content-watch.mjs','sources/xiaohongshu-mcp-Apache-2.0.txt']){
       if(!fs.existsSync(path.join(bundled,relative)))throw Error('Required case memory file missing from package: '+relative);
     }
-    for(const relative of ['node_modules/@deepseek-ai/dsh/lib/bin.js','node_modules/@deepseek-ai/libreoffice-kit-win32-x64/bin/libreoffice-kit.exe','node_modules/@deepseek-ai/libreoffice-kit-win32-x64/prebuilds.json','node_modules/@qunxing/desktop-session/attachment-preview.mjs','node_modules/@qunxing/desktop-session/client.js','browser/node_modules/bb-browser/dist/cli.js','runtime/python/python.exe','desktop-runner/installed-host.cjs','workspace-seed/AGENTS.md','config/templates/catalog.json','config/templates/contracts/catalog.json','config/templates/practice/catalog.json','config/contract-0.2.0-defaults.json','plugins/privacy/client.js']){
+    for(const relative of ['node_modules/@deepseek-ai/dsh/lib/bin.js','node_modules/@deepseek-ai/libreoffice-kit-win32-x64/bin/dsoffice.exe','node_modules/@deepseek-ai/libreoffice-kit-win32-x64/prebuilds.json','node_modules/@qunxing/desktop-session/attachment-preview.mjs','node_modules/@qunxing/desktop-session/client.js','browser/node_modules/bb-browser/dist/cli.js','runtime/python/python.exe','desktop-runner/installed-host.cjs','workspace-seed/AGENTS.md','config/templates/catalog.json','config/templates/contracts/catalog.json','config/templates/practice/catalog.json','config/contract-0.2.0-defaults.json','plugins/privacy/client.js']){
       if(!fs.existsSync(path.join(bundled,relative)))throw Error('Required runtime file missing from package: '+relative);
     }
     const version=execFileSync(path.join(bundled,'runtime/node.exe'),[path.join(bundled,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'--version'],{cwd:bundled,windowsHide:true,timeout:30000,encoding:'utf8'}).trim();
-    if(version!=='0.2.2-alpha.2')throw Error('Bundled Harness failed its startup check');
+    if(version!==require('../package.json').dependencies['@deepseek-ai/dsh'])throw Error('Bundled Harness failed its startup check');
     execFileSync(path.join(bundled,'runtime/node.exe'),[path.resolve(__dirname,'../scripts/check_office_preview.mjs'),bundled],{windowsHide:true,timeout:30000,stdio:'pipe'});
     console.log('Packaged Node and Harness startup verified.');
     const verifiedCandidate=await require('./verify-stage.cjs').verifySources(stage,verifiedBase);
@@ -68,11 +68,16 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
     if(!appOutDir)throw Error('Final application tree missing');
     if(JSON.stringify([...await inventory(appOutDir)])!==finalInputs)throw Error('Candidate changed while archiving; use a fresh stage/output and do not run tests inside the candidate during packaging');
     const toolsDir=await ensureHdiffTools(SEVEN_ZIP);
-    const incremental=await prepareIncrementalPackage({oldDir:baseDir,newDir:appOutDir,fromVersion:baseVersion,toVersion:packageInfo.version,output:path.join(output,'incremental'),toolsDir,verifiedOld:verifiedBase,verifiedNew:verifiedCandidate});
+    const upgrades=require('./bootstrap.lock.json').upgradeBases||[];
+    const exclude=new Set(upgrades.flatMap(base=>base.deployedBaseline?Object.keys(require('./'+base.deployedBaseline.file)):[]));
+    const shared=await prepareSharedPatch({oldDir:baseDir,newDir:appOutDir,bases:[verifiedBase,...verifiedUpgrades.values()],
+      verifiedNew:verifiedCandidate,exclude,toolsDir,output:path.join(output,'common')});
+    if(shared)console.log('Shared upgrade changes: '+shared.changes.size+' files, '+shared.bytes+' bytes.');
+    const incremental=await prepareIncrementalPackage({shared,oldDir:baseDir,newDir:appOutDir,fromVersion:baseVersion,toVersion:packageInfo.version,output:path.join(output,'incremental'),toolsDir,verifiedOld:verifiedBase,verifiedNew:verifiedCandidate});
     const additionalIncrementals=[];
-    for(const base of require('./bootstrap.lock.json').upgradeBases||[]){
+    for(const base of upgrades){
       const original=verifiedUpgrades.get(base.version);
-      const options={oldDir:path.join(stage,'upgrade-bases',base.version),newDir:appOutDir,
+      const options={shared,oldDir:path.join(stage,'upgrade-bases',base.version),newDir:appOutDir,
         fromVersion:base.version,toVersion:packageInfo.version,toolsDir,verifiedNew:verifiedCandidate};
       additionalIncrementals.push(await prepareIncrementalPackage({...options,verifiedOld:original,
         output:path.join(output,'from-'+base.version,'incremental')}));

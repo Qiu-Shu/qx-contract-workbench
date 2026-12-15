@@ -316,9 +316,12 @@ function migrateInstalled({data,portableConfig,seedInstructions,payload,yaml},{v
   if(providerOverride){
     additions=[];
     for(const id of ids){
-      const prior=providerConfig(current,id),policy=prior.retryPolicy||{},wanted=desired.get(id).config.retryPolicy;
-      const retryPolicy={...wanted,...policy,retryableCodes:[...new Set([...wanted.retryableCodes,...(Array.isArray(policy.retryableCodes)?policy.retryableCodes:[])])]};
-      if(!isDeepStrictEqual(policy,retryPolicy))additions.push({id,config:{...prior,retryPolicy}});
+      const prior=providerConfig(current,id),policy=prior.retryPolicy||{},defaults=desired.get(id).config;
+      const wanted=defaults.retryPolicy;
+      const retryPolicy=policy.mode==='always'?policy:{...wanted,...policy,retryableCodes:[...new Set([...wanted.retryableCodes,...(Array.isArray(policy.retryableCodes)?policy.retryableCodes:[])])]};
+      const config={...prior,retryPolicy};
+      if(defaults.streamIdleTimeoutMs!==undefined)config.streamIdleTimeoutMs??=defaults.streamIdleTimeoutMs;
+      if(!isDeepStrictEqual(config,prior))additions.push({id,config});
     }
   }
   const changes=[];
@@ -434,8 +437,10 @@ function migrateInstalledSkillRoots({data,payload,portableConfig}){
   const root=path.join(data,'workspace/.dsh/skills').replaceAll('\\','/'),existing=effective.customSkillDirs;
   if(existing!==undefined&&(!Array.isArray(existing)||existing.some(value=>typeof value!=='string')))return {status:'deferred'};
   const normalized=value=>path.resolve(value).toLowerCase();
-  if(existing?.some(value=>normalized(value)===normalized(root)))return {status:'unchanged'};
-  entry.config={...entry.config,customSkillDirs:[...existing||[],root]};
+  const registered=existing?.some(value=>normalized(value)===normalized(root));
+  const restrict=desired.config.includeDefaultRoots===false&&effective.includeDefaultRoots!==false;
+  if(registered&&!restrict)return {status:'unchanged'};
+  entry.config={...entry.config,...restrict&&{includeDefaultRoots:false},...!registered&&{customSkillDirs:[...existing||[],root]}};
   const contents=json?JSON.stringify(config,null,2)+'\n':yaml.dump(config,{noRefs:true,lineWidth:-1});
   if(fs.readFileSync(file,'utf8')!==original)throw Error('Configuration changed during skill root upgrade; retry after closing other editors.');
   atomicWrite(file,contents);return {status:'applied'};
@@ -480,7 +485,7 @@ function migrateInstalledLegalSearch(options){
   return migrateInstalled(options,{version:'legal-search-v1',ids:['qx-legal-search']});
 }
 function migrateInstalledModelRecovery(options){
-  return migrateInstalled(options,{version:'model-recovery-v1',ids:['llm-deepseek'],providerOverride:true});
+  return migrateInstalled(options,{version:'model-recovery-v3',ids:['llm-deepseek'],providerOverride:true});
 }
 
 function migrateInstalledTemplateDrafting(options){

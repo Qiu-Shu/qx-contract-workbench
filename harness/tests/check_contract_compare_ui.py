@@ -55,7 +55,7 @@ def check_financial_filters(page,folder,select_file):
     expect(button).to_have_attribute('aria-pressed','true')
     source=panel.get_by_role('region',name='已核验原文位置')
     for side,quote,name in [('原','收到发票后付款。','数值原稿.txt'),('新','开具发票后付款。','数值修改稿.txt')]:
-        rows.nth(3).get_by_role('button',name='回看'+side+'版本 第8行',exact=True).press('Enter')
+        rows.nth(3).get_by_role('button',name='回看'+side+'版本 第 8 行',exact=True).press('Enter')
         expect(source).to_be_focused()
         expect(source).to_contain_text(name)
         expect(source.locator('mark')).to_have_text(quote)
@@ -223,7 +223,7 @@ try:
         report['automaticComparisonInlineAndExplicitReturn']=True
         page.evaluate("""() => {const original=window.fetch;window.fetch=(url,...args)=>String(url).endsWith('/qx-compare/compare')?new Promise(resolve=>{window.releaseCompare=()=>resolve(original(url,...args));}):original(url,...args);window.restoreCompare=()=>window.fetch=original;}""")
         page.get_by_role('button',name='重新对比',exact=True).click()
-        expect(page.get_by_role('button',name='回看原版本 第2行',exact=True)).to_have_count(0)
+        expect(page.get_by_role('button',name='回看原版本 第 2 行',exact=True)).to_have_count(0)
         page.evaluate('() => {window.releaseCompare();window.restoreCompare();}')
         expect(page.get_by_role('button',name='重新对比',exact=True)).to_be_enabled()
         report['pendingComparisonCannotUseOldLocation']=True
@@ -231,7 +231,7 @@ try:
             page.set_viewport_size({'width':width,'height':1000});expect(page.locator('.qx-compare-body')).to_be_visible();page.screenshot(path=str(folder/f'comparison-{width}.png'))
             assert page.locator('.qx-compare').evaluate('(el)=>el.scrollWidth <= el.clientWidth+2')
         page.set_viewport_size({'width':1440,'height':1000})
-        page.get_by_role('button',name='回看原版本 第2行',exact=True).click()
+        page.get_by_role('button',name='回看原版本 第 2 行',exact=True).click()
         expect(page.get_by_role('region',name='已核验原文位置')).to_contain_text('100元')
         expect(page.locator('[data-textpreview-path]:visible')).to_contain_text('原合同.txt',timeout=15000)
         page.screenshot(path=str(folder/'desktop.png'));report['textComparisonAndOriginalNavigation']=True
@@ -317,7 +317,7 @@ try:
             select_file('原版本','原合同'+suffix);select_file('新版本','新合同'+suffix)
             expect(page.locator('.qx-compare-results article')).to_have_count(1)
             if suffix=='.pdf':
-                page.get_by_role('button',name='回看原版本 第2页 · 提取段2',exact=True).click()
+                page.get_by_role('button',name='回看原版本 第 2 页',exact=True).click()
                 expect(page.locator('[data-document-preview]:visible [data-pdf-page="2"] canvas')).to_be_visible(timeout=30000)
                 page.wait_for_timeout(600)
                 assert page.locator('[data-document-preview]:visible [data-pdf-page="2"]').evaluate('(el)=>{const r=el.getBoundingClientRect();return r.top>=0&&r.top<innerHeight}')
@@ -360,7 +360,7 @@ try:
         report['financialFilters']=check_financial_filters(page,folder,select_file)
         select_file('原版本','原合同.txt');select_file('新版本','新合同.txt');expect(page.locator('.qx-compare-results article')).to_have_count(1)
         (workspace/'原合同.txt').write_text('第一条 外部修改。',encoding='utf-8')
-        page.get_by_role('button',name='回看原版本 第2行',exact=True).click()
+        page.get_by_role('button',name='回看原版本 第 2 行',exact=True).click()
         expect(page.get_by_role('alert').filter(has_text='原文件已变化')).to_be_visible()
         report['staleCitationRejected']=True
         page.get_by_role('button',name='AI分析修改影响',exact=True).click()
@@ -385,8 +385,9 @@ try:
             return response.json()
         for case in [case_a,case_b]:layered('project',{'id':case['id'],'title':case['title']})
         def bind(case):
-            old=layered('state?sessionId='+session_id)['binding']
-            layered('bind',{'session':session_id,'project':case['id'],'expectedProject':old['project'],'revision':old['revision']})
+            change={'session':session_id,'project':case['id']}
+            preview=layered('bind-preview',change)
+            layered('bind',{**change,**{k:preview[k] for k in ('expectedProject','revision','confirmation')}})
         bind(case_a)
         page.evaluate("window.dispatchEvent(new Event('qx-knowledge-binding-changed'))")
         expect(page.get_by_role('button',name='合同对比',exact=True)).to_have_attribute('aria-expanded','false')

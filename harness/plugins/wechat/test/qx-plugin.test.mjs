@@ -68,7 +68,7 @@ test('selected synthetic desktop file reaches only bound owner with exact bytes 
   const state=new WechatState({root:stateDir});
   await state.saveAccount('bot',{token:'synthetic-token',baseUrl:'https://example.invalid',userId:'owner',botId:'bot'});
   await state.saveContextToken('bot','owner','synthetic-context');
-  const sent=[];let uploadKey;const original=globalThis.fetch;
+  const sent=[];let uploadKey,onUpload;const original=globalThis.fetch;
   globalThis.fetch=async(url,options)=>{
     if(String(url).includes('getupdates'))return new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true}));
     if(String(url).includes('getuploadurl')){
@@ -76,7 +76,7 @@ test('selected synthetic desktop file reaches only bound owner with exact bytes 
       return new Response(JSON.stringify({upload_full_url:'https://example.invalid/test-upload'}));
     }
     if(String(url)==='https://example.invalid/test-upload'){
-      assert.deepEqual(decryptAesEcb(Buffer.from(options.body),uploadKey),bytes);
+      assert.deepEqual(decryptAesEcb(Buffer.from(options.body),uploadKey),bytes);onUpload?.();
       return new Response('',{headers:{'x-encrypted-param':'synthetic-download'}});
     }
     if(String(url).includes('sendmessage')){sent.push(JSON.parse(options.body));return new Response(JSON.stringify({ret:0}));}
@@ -85,7 +85,24 @@ test('selected synthetic desktop file reaches only bound owner with exact bytes 
   const env=context();try{
     await apply(env.ctx,{workspace,stateDir,sessionId:'fixed-session'});
     const tool=env.tools.find(x=>x.name==='wechat_send_file');assert.deepEqual(Object.keys(tool.parameters),['path']);
-    assert.match(await tool.execute({path:staged}),/已发回本人微信/);
+    const agent={session:{id:'fixed-session'}},exec={agent,signal:new AbortController().signal};
+    const registry={archivedSessionIds:[]};let cwd=workspace;
+    env.ctx.agents.get=id=>id==='fixed-session'?agent:null;
+    env.ctx.get=name=>({workspaceRegistry:registry,workingDirectory:{ensure:async()=>cwd},
+      sessionController:{list:async()=>({items:[{sessionId:'fixed-session',cwd:workspace}]})}})[name];
+    for(const t of env.tools){
+      const args=t===tool?{path:staged}:{name:''};
+      await assert.rejects(t.execute(args,{agent:{session:{id:'second'}}}),/会话/);
+      await assert.rejects(t.execute(args,{...exec,agent:{session:agent.session}}),/会话/);
+      await assert.rejects(t.execute(args,{...exec,signal:AbortSignal.abort()}),/abort/i);
+      registry.archivedSessionIds=['fixed-session'];await assert.rejects(t.execute(args,exec),/会话/);
+      registry.archivedSessionIds=[];cwd=desktop;await assert.rejects(t.execute(args,exec),/工作区/);cwd=workspace;
+    }
+    assert.equal(uploadKey,undefined);
+    onUpload=()=>{registry.archivedSessionIds=['fixed-session'];};
+    await assert.rejects(tool.execute({path:staged},exec),/会话/);assert.equal(sent.length,0);
+    onUpload=null;registry.archivedSessionIds=[];
+    assert.match(await tool.execute({path:staged},exec),/已发回本人微信/);
     assert.equal(sent.length,1);assert.equal(sent[0].msg.to_user_id,'owner');
     assert.equal(sent[0].msg.item_list[0].file_item.file_name,'合同.docx');
     assert.deepEqual(await readFile(join(desktop,'合同.docx')),bytes);

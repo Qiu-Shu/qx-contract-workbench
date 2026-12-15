@@ -33,6 +33,31 @@ function fixture(t,config,instructions='Custom lawyer instructions.\n'){
   return {data,patch,agents,run:()=>migrateInstalledKnowledge({data,portableConfig,seedInstructions,yaml})};
 }
 
+test('an existing recovery v2 profile handles incomplete tool JSON without resetting user limits',t=>{
+  const portableConfig=require('../packaging/payload-config/portable.json');
+  for(const timeout of [undefined,210000]){
+    const old=[{id:'llm-deepseek',config:{streamIdleTimeoutMs:timeout,retryPolicy:{mode:'normal',maxRetries:2,retryableCodes:['CUSTOM','TRANSPORT']}}}];
+    const f=fixture(t,JSON.stringify(old)),markers=path.join(f.data,'.local/migrations');
+    fs.mkdirSync(markers,{recursive:true});fs.writeFileSync(path.join(markers,'model-recovery-v2.json'),'{"version":"model-recovery-v2"}');
+    const options={data:f.data,portableConfig};
+    migrateInstalledModelRecovery(options);
+    const result=JSON.parse(fs.readFileSync(f.patch)).at(-1).config;
+    assert.ok(result.retryPolicy.retryableCodes.includes('HTTP_408'));
+    assert.ok(result.retryPolicy.retryableCodes.includes('INVALID_TOOL_ARGUMENTS'));
+    assert.ok(result.retryPolicy.retryableCodes.includes('CUSTOM'));
+    assert.equal(result.retryPolicy.maxRetries,2);
+    assert.equal(result.streamIdleTimeoutMs,timeout??120000);
+    assert.equal(migrateInstalledModelRecovery(options).status,'already-applied');
+  }
+});
+test('a custom always policy keeps its backoff without inheriting a retry cap',t=>{
+  const retryPolicy={mode:'always',backoff:{initialDelayMs:1500}};
+  const f=fixture(t,JSON.stringify([{id:'llm-deepseek',config:{retryPolicy}}]));
+  migrateInstalledModelRecovery({data:f.data,portableConfig:require('../packaging/payload-config/portable.json')});
+  const config=JSON.parse(fs.readFileSync(f.patch)).at(-1).config;
+  assert.deepEqual(config.retryPolicy,retryPolicy);
+  assert.equal(config.streamIdleTimeoutMs,120000);
+});
 test('model recovery adds the actual provider override without changing existing unrelated settings',t=>{
   const f=fixture(t,'[{"id":"custom","disabled":true}]');
   const result=migrateInstalledModelRecovery({data:f.data,portableConfig:recoveryConfig});

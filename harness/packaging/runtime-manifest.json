@@ -19,18 +19,18 @@
     },
     {
       "name": "Node.js",
-      "version": "24.22.1",
+      "version": "24.24.0",
       "source": "upstream-artifact",
       "file": "resources/workbench/runtime/node.exe",
-      "sha256": "d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5",
+      "sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
       "license": "resources/workbench/runtime/LICENSE.node.txt",
       "licenseArtifact": {
-        "url": "https://raw.githubusercontent.com/nodejs/node/v24.22.1/LICENSE",
-        "cache": "node-v24.22.1-LICENSE",
-        "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace"
+        "url": "https://raw.githubusercontent.com/nodejs/node/v24.24.0/LICENSE",
+        "cache": "node-v24.24.0-LICENSE",
+        "sha256": "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b"
       },
-      "url": "https://nodejs.org/dist/v24.22.1/win-x64/node.exe",
-      "cache": "node-v24.22.1-win-x64.exe",
+      "url": "https://nodejs.org/dist/v24.24.0/win-x64/node.exe",
+      "cache": "node-v24.24.0-win-x64.exe",
       "required": []
     },
     {
@@ -68,19 +68,26 @@
     },
     {
       "name": "@deepseek-ai/dsh",
-      "version": "0.2.2-alpha.2",
-      "source": "legacy-installer",
+      "version": "0.3.0-rc.2",
+      "source": "pnpm-lock",
       "file": "resources/workbench/node_modules/@deepseek-ai/dsh/lib/bin.js",
-      "sha256": "b6640801a5a65aae9f53ca21bcce3b2ea28bd9e9554c939c1ff7c4448d91fa18",
+      "sha256": "d35e3bd512c438ff509e4b0d0a39fc63d07076d340ea9d6a2a848c3a7c7e74ce",
       "license": "resources/workbench/node_modules/@deepseek-ai/dsh/LICENSE",
-      "required": []
+      "required": [
+        "resources/workbench/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/dsh-cua-windows.exe"
+      ]
     },
     {
       "name": "@deepseek-ai/libreoffice-kit-win32-x64",
-      "version": "0.1.5",
-      "source": "legacy-installer",
-      "file": "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/bin/libreoffice-kit.exe",
-      "sha256": "4b60b337f493421cd3b8690c9706494df620d6ba265b99c0cc6ab22b88cb6fd7",
+      "version": "0.2.4",
+      "archive": {
+        "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-win32-x64/-/libreoffice-kit-win32-x64-0.2.4.tgz",
+        "cache": "libreoffice-kit-win32-x64-0.2.4.tgz",
+        "sha256": "c22b27fa1da58ae3b7027e6cb527a48b5c194fd665640bc89b37188753351801"
+      },
+      "source": "upstream-archive",
+      "file": "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/bin/dsoffice.exe",
+      "sha256": "4b6532654685229c61f54d843ed80f6c1736bce053aed4761a8bd10b2e2c6ef3",
       "license": "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/licenses/LibreOffice-MPL-2.0.txt",
       "required": [
         "resources/workbench/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/licenses/LibreOffice-third-party.html",
@@ -90,7 +97,7 @@
     {
       "name": "bb-browser",
       "version": "0.14.2",
-      "source": "legacy-installer",
+      "source": "pnpm-lock",
       "file": "resources/workbench/node_modules/bb-browser/dist/cli.js",
       "sha256": "72e9ec031a5fdf272d091d561b85a4a9a39aec8c7e0d458429cdc7ed8b506f59",
       "license": "resources/workbench/node_modules/bb-browser/LICENSE",
@@ -101,52 +108,58 @@
   ],
   "patches": [
     {
-      "package": "@deepseek-ai/dsh-mcp-client",
-      "version": "0.2.2-alpha.2",
-      "path": "lib/index.js",
-      "inputSha256": "64dfc9127a47d9d453d72022b47d3b8d8a5c82cad756ac1114b09faf1a956120"
-    },
-    {
-      "package": "@deepseek-ai/dsh-otel",
-      "version": "0.2.2-alpha.2",
-      "path": "lib/index.js",
-      "inputSha256": "0728ddddf76c16193fc92a76d67863d4c0879e1d369e4b6ec4ded78efde53c70"
-    },
-    {
-      "package": "@deepseek-ai/dsh-otel",
-      "version": "0.2.2-alpha.2",
-      "path": "lib/reporters.js",
-      "inputSha256": null
-    },
-    {
       "package": "@deepseek-ai/dsh-api-workspace-files",
-      "version": "0.2.2-alpha.2",
+      "version": "0.3.0-rc.2",
       "path": "lib/index.js",
-      "inputSha256": "1d633aaf12df42e477438738f5939273ffc139ad96299ba471f97b46b2dd256c"
-    },
-    {
-      "package": "@deepseek-ai/dsh-office-to-pdf",
-      "version": "0.2.2-alpha.2",
-      "path": "lib/index.js",
-      "inputSha256": "74cf9df9ab605a7675797ee1304d7af7059e97e90c3728ce4e40fbd2333fd7b8"
+      "inputSha256": "b4db84f3aa3a2061a058f06dccc952b5a8fe68a0e177943d09d59a33dd0318cb"
     },
     {
       "package": "@deepseek-ai/dsh-api-session-controller",
-      "version": "0.2.2-alpha.2",
+      "version": "0.3.0-rc.2",
       "path": "lib/index.js",
-      "inputSha256": "986704f240f4d65231d9f8ab9a8ca57eb1b1b2ffcad332e1c85d9edded61d7f5"
+      "inputSha256": "b5eb77c71d783921fa3ad1f67e3614ee3c608b76be5f25e1337ed6c9afc465b8"
     },
     {
-      "package": "@deepseek-ai/dsh-client-ui-attachment",
-      "version": "0.2.2-alpha.2",
-      "path": "lib/client.js",
-      "inputSha256": "85e785d1807774d14c9a28a3e5eb2c90e5e8f7b2fcd90f8d56577764e432984d"
+      "package": "@deepseek-ai/dsh-office-kit",
+      "version": "0.3.0-rc.2",
+      "path": "lib/index.js",
+      "inputSha256": "d3aaabc07344c881b70dc97652d8546ef4176dac9d51f75f9756776b3aadab1a"
     },
     {
-      "package": "@deepseek-ai/dsh-client-ui-conversation",
-      "version": "0.2.2-alpha.2",
-      "path": "lib/client.js",
-      "inputSha256": "be1d94acea8140f2e2f680357cd9a097426a7f568f16b7ff3325a027ddd893a2"
+      "package": "@deepseek-ai/dsh-tools",
+      "version": "0.3.0-rc.2",
+      "path": "lib/index.js",
+      "inputSha256": "ff84a943b50fbf1032c08baa86a9f03fc0f72e79e16ae9dc650d4f49d4a6b482"
     }
-  ]
+  ],
+  "clients": {
+    "attachment": [
+      "f072696c683aada819d2864a0be2b3dd7c24cbeb2ae1566e0650271c522f81e4",
+      "5bddbe480719f3580d4ed5db8323797b74e1550165c0f80bd04c8cf39667831d"
+    ],
+    "chat": [
+      "e5d7810390247698b94119560f46708b095d2c3901925c7118b583634f322e7a",
+      "14debfd8336ba82b5ab653d75650ed28a2a522e8eaa0a560a052acf370daf7f9"
+    ],
+    "conversation": [
+      "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53",
+      "01179886dcbac1e1b0140d6fbee8e4fcd845c9e51ce14214d9138f39ef961c74"
+    ],
+    "settings-models": [
+      "2ce084454c66530ad564bade4c693019b9d42c0e9d54fe8f0941a22189518644",
+      "22ca9e350ca86c4b00313cd770f1ed7170ae79390fbbde25c880b17ce1d8636f"
+    ],
+    "skill": [
+      "786c059c8dfbb46537a20f16baf7bb08325a32bf5a5712382acddf81bae3047f",
+      "a788ae9087a5d0d082d2058f329de698451da30e1891b54cbd7aad95d7f271ee"
+    ],
+    "tool": [
+      "cd9a07e63f8fd2d73f7ae8727f3bded981967cb19ff0cee62806f478a311e3ba",
+      "7a9e0fdc51d0ddcbce4e0c755bdf6002ac0ac26557d9e5d010004feaec3b4e08"
+    ],
+    "workspace": [
+      "72586b2d0f3f15abe8565846eea854ba69efc78662b6bbc2f05e1b385b3340ce",
+      "b95e830febf71c4420aeeb738c595803348e6fffaf11982f573100683f75cfaa"
+    ]
+  }
 }

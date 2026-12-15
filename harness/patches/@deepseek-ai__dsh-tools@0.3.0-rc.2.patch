@@ -1,0 +1,24 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -456,8 +456,10 @@
+ 		super(ctx, "tools");
+ 		ctx.systemPrompt.tools(({ scope, toolStep }) => {
+ 			const declared = toolStep !== void 0 && toolStep.agent === scope ? toolStep.declarations : this.getAll(scope);
++			const schemas = declared.map((definition) => projectToolSchema(definition, false));
++			ctx.bail("qx/knowledge/law-refs", scope)?.describe(schemas);
+ 			return {
+-				schemas: declared.map((definition) => projectToolSchema(definition, false)),
++				schemas,
+ 				knownNames: [...new Set([...declared.map((definition) => definition.name), ...this.names(scope).known])]
+ 			};
+ 		});
+@@ -825,6 +827,8 @@
+ 	*/
+ 	async execute(input) {
+ 		const root = this.selectRoot(input.agent);
++		const refs = input.log && this.ctx.bail("qx/knowledge/law-refs", input.agent);
++		if (refs) input = { ...input, calls: refs.expand(input.calls) };
+ 		return executeToolBatch(input, new ToolExecutionPipeline(this.ctx, {
+ 			get: (name, scope, toolStep) => {
+ 				const entry = this.callRoot(() => root.get(name, scope));

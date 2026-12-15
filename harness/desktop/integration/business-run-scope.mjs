@@ -8,8 +8,15 @@ import {assertTemplateSelection,isBlockedTemplateFallback,fieldChecklistRequeste
 import {assertDraftSourceFields,assertCaseRecordDraft,completeDraftCredit,draftOriginDate} from './draft-source-fields.mjs';
 
 const caseModes=new Set(['contract','case','hearing','reception']);
-const scopedTool=name=>/^mcp__qx_(legal|materials|case_memory)__/.test(name);
-const generalFileTools=new Set(['glob','grep','read','read_image','exec','bash','shell','mcp__windows__FileSystem','mcp__windows__PowerShell','wechat_find_desktop_files']);
+const fileRead=name=>name==='read'||name==='read_image';
+// These tools have no case-bound target or verifiable delivery receipt. A model-supplied
+// confirmation, window name or path cannot grant access to the shared desktop.
+const unboundTools=new Set(['glob','grep','write','edit','apply_patch','exec','bash','pwsh','shell','run_code','read_mcp_resource','spawn_teammate',
+  'working_directory','subagent','subagent_fork','workflow','send_message','interrupt_agent','wait_agent','list_agents',
+  'team_task_create','team_task_list','team_task_get','team_task_update',
+  'wechat_find_desktop_files','wechat_send_file','feishu_send_file']);
+const unboundTool=name=>unboundTools.has(name)||/^(?:cua(?:_|$)|mcp__(?:windows|agent_desktop|bb_browser|scrapling)__)/.test(name);
+const scopedTool=name=>fileRead(name)||unboundTool(name)||/^mcp__qx_(legal|materials|case_memory)__/.test(name);
 const alternativeWriters=new Set(['write_word_draft','render_custom_word_template','generate_litigation_document']);
 const templateWriter='mcp__qx_materials__generate_document_from_template';
 const resumeTools=['mcp__qx_legal__get_case','mcp__qx_legal__read_case_material','mcp__qx_materials__list_document_templates',templateWriter,'ask_user_question'];
@@ -69,24 +76,21 @@ function caseVersions(workspace,caseId){
     WHERE case_id=? AND version=(SELECT MAX(version) FROM legal_material_links v WHERE v.case_id=l.case_id AND v.path=l.path)
     ORDER BY path`).all(caseId).map(row=>({...row})));
 }
-function admittedUploads(ctx,workspace,messages,previous){
+function admittedUploads(ctx,workspace,user,previous){
   const uploads=new Map((previous||[]).map(item=>[item.path,item]));
-  for(const message of messages||[]){
-    if(message.role!=='user')continue;
-    for(const block of message.content||[]){
-      const ref=attachmentReference(block.attachment);
-      if(!ref)continue;
-      const path=ref.mediaType?ctx.attachments?.imageHostPath?.(ref):ctx.attachments?.fileHostPath?.(ref);
-      if(!path)continue;
-      const relativePath=key(workspace,path);
-      if(relativePath&&!relativePath.startsWith('../'))
-        uploads.set(relativePath,{path:relativePath,sha256:ref.attachmentId.slice(7)});
-    }
+  for(const block of user?.content||[]){
+    const ref=attachmentReference(block.attachment);
+    if(!ref)continue;
+    const path=ref.mediaType?ctx.attachments?.imageHostPath?.(ref):ctx.attachments?.fileHostPath?.(ref);
+    if(!path)continue;
+    const relativePath=key(workspace,path);
+    if(relativePath&&!relativePath.startsWith('../'))
+      uploads.set(relativePath,{path:relativePath,sha256:ref.attachmentId.slice(7)});
   }
   return [...uploads.values()];
 }
 export function installBusinessRunScope(ctx,store,workspace){
-  const live=new Map(),claimedMasks=new Map();
+  const live=new Map(),claimedMasks=new Map(),caseMasks=new Map();
   const profileId=process.env.QX_PROFILE_ID||createHash('sha256').update(resolve(store.directory)).digest('hex').slice(0,32);
   const contextGeneration=Number(process.env.QX_CONTEXT_GENERATION||0);
   const binding=(id,mode)=>ctx.serial(caseModes.has(mode)?'qx/knowledge/resolve-session':'qx/knowledge/current-binding',id);
@@ -98,14 +102,44 @@ export function installBusinessRunScope(ctx,store,workspace){
       original.contextGeneration===contextGeneration&&isCaseId(b?.project)&&same(original,b)&&answeredDraftClarification(original.draftFollowup.question,text);
   }
   function releaseClaim(id){const remove=claimedMasks.get(id);if(remove){remove();claimedMasks.delete(id);}}
+  function releaseCase(id){caseMasks.get(id)?.release?.();caseMasks.delete(id);}
+  // CUA and Team register standalone sections, independent of the visible declarations.
+  ctx.on?.('system-prompt/assemble',async(_assembly,{agent},next)=>{
+    const result=await next();
+    if(!agent)return result;
+    // get(name) alone reads the unscoped root, even on agent.ctx.
+    const visible=name=>agent.ctx.tools.get(name,agent);
+    result.sections=result.sections.filter(({name})=>{
+      if(name==='computer-use:dsh-cua')return visible('cua')||visible('cua_run_code')||
+        !caseMasks.has(agent.session.id)&&visible('run_code');
+      if(name==='team:policy')return visible('team_task_list');
+      return true;
+    });
+    return result;
+  });
   // The SDK advertises its tool set before pre-step. Claiming the real user message is the preceding synchronous boundary.
   ctx.on?.('agent/inbox/claimed',({agent,turn,message})=>{
     const id=agent?.session?.id;
     if(!validId(id)||message?.role!=='user'||message.source?.kind!=='user')return;
-    releaseClaim(id);
+    const continuing=caseMasks.get(id);
+    releaseClaim(id);releaseCase(id);
     const state=store.get(id),text=messageText(message),checklist=requestsFieldChecklist(text);
-    if(state?.mode&&!caseModes.has(state.mode)||!checklist&&!state?.runScope?.draftFollowup)return;
     const bound=ctx.bail?.('qx/knowledge/current-binding',id);
+    const filed=caseModes.has(state?.mode)||isCaseId(bound?.project);
+    // An inline image is already model input. Reviewing it in the inbox does
+    // not require a second screenshot, a local path or a desktop session.
+    const imageOnly=!filed&&!state?.mode&&((continuing?.turn===turn&&continuing?.imageOnly)||
+      (message.content?.some(b=>b.type==='image')&&!message.content.some(b=>b.type==='file')&&
+       /本案|案件|合同|协议|证据|起诉状|判决书/u.test(text)&&/核对|核实|审查|识别|辨认|提取|看一下|看看/u.test(text)));
+    if(filed||imageOnly){
+      // restrict only inherited tools. Agent-local tools are checked again at dispatch.
+      // run_code is the reserved PTC entry. DSH refuses to put it in a restriction.
+      // Deny its execution below even if a user switches to a program-based preset.
+      const inherited=ctx.tools?.getAll?.(agent);
+      const deny=inherited?.map(tool=>tool.name).filter(name=>name!=='run_code'&&(unboundTool(name)||imageOnly&&fileRead(name)));
+      caseMasks.set(id,{turn,imageOnly,release:deny?.length?agent.ctx.tools.restrict({deny}):null});
+    }
+    if(state?.mode&&!caseModes.has(state.mode)||!checklist&&!state?.runScope?.draftFollowup)return;
     if(!isCaseId(bound?.project)||!checklist&&!isResumedDraft(state?.runScope,id,bound,turn,text))return;
     const remove=draftToolMask(agent,resumeTools);
     if(remove)claimedMasks.set(id,remove);
@@ -138,12 +172,15 @@ export function installBusinessRunScope(ctx,store,workspace){
     if(signal.aborted||!same({bindingProject:b.project,bindingRevision:b.revision},await binding(id,mode))||
         (store.get(id)?.runScope?.turn||0)>=turn)return {kind:'reject'};
     const reuse=original&&!original.turn&&original.profileId===profileId&&original.contextGeneration===contextGeneration;
-    const uploads=admittedUploads(ctx,workspace,messages,original?.bindingProject===b.project?original.uploads:[]);
+    // History can include another case's uploads after rebinding. Only this user's
+    // new attachments and admissions from the same binding can authorize file reads.
+    const user=messages?.findLast(m=>m.role==='user'&&m.source?.kind==='user');
+    const continued=original?.profileId===profileId&&original.contextGeneration===contextGeneration&&same(original,b);
+    const uploads=admittedUploads(ctx,workspace,user,continued?original.uploads:[]);
     const scope={runId:reuse?original.runId:randomUUID(),profileId,contextGeneration,sessionId:id,turn,
       bindingProject:b.project,bindingRevision:b.revision,...(isCaseId(b.project)&&{caseId:b.project}),materialVersions,uploads};
     if(original?.pendingReviews&&original.profileId===profileId&&original.contextGeneration===contextGeneration)
       scope.pendingReviews=original.pendingReviews;
-    const user=messages?.findLast(m=>m.role==='user'&&m.source?.kind==='user');
     const userText=messageText(user);
     const autoDraft=/(?:word|docx|出稿|起草|拟写|拟稿|草拟|成稿|文书.{0,8}(?:准备|生成)|(?:写|拟|生成|准备|备好).{0,18}(?:申请|诉状|合同|协议|函|清单|文书|一份))/i.test(userText);
     const previous=original?.draftFollowup;
@@ -164,7 +201,7 @@ export function installBusinessRunScope(ctx,store,workspace){
   });
   ctx.on?.('session/event',(session,event)=>{
     const id=session.id||session.header?.id;
-    if(event.type==='turn/end')releaseClaim(id);
+    if(event.type==='turn/end'){releaseClaim(id);releaseCase(id);}
     const run=live.get(id);
     if(!run||event.data?.turn!==run.scope.turn)return;
     if(event.type==='turn/end'){
@@ -203,9 +240,9 @@ export function installBusinessRunScope(ctx,store,workspace){
   ctx.on?.('tools/execute',async(exec,next)=>{
     const id=exec.agent?.session?.id;if(!validId(id))return next();
     const run=live.get(id);
-    if(run?.scope.caseId&&run.autoDraft&&generalFileTools.has(exec.name))
-      throw Error('本轮出稿请用 get_case 查看当前案件，随后用 read_case_material 读取已关联材料。');
     if(!scopedTool(exec.name))return next();
+    if(caseMasks.get(id)?.imageOnly&&(fileRead(exec.name)||unboundTool(exec.name)))
+      throw Error('本轮请直接核对已上传的图片。需要其他原件时，请律师补充材料或关联案件。');
     if(!run){
       const state=store.get(id);
       if(caseModes.has(state?.mode)||state?.runScope?.turn||
@@ -215,6 +252,8 @@ export function installBusinessRunScope(ctx,store,workspace){
     if(run.agent!==exec.agent||run.calls.get(exec.callId)!==exec.name||!current(run))scopeError();
     run.calls.delete(exec.callId);
     if(!await matchesBinding(run)||exec.signal?.aborted)scopeError();
+    if(unboundTool(exec.name)||run.scope.caseId&&run.autoDraft&&fileRead(exec.name))
+      throw Error('本案请用 get_case 和 read_case_material 核对已关联的材料。需要对外操作时，请律师核对目标并亲自办理。');
     const {scope}=run,args=exec.arguments||{},tool=exec.name.split('__').at(-1),create=tool==='create_case',materials=exec.name.startsWith('mcp__qx_materials__');
     if(scope.caseId&&materials&&tool==='list_document_templates'&&args.task)run.autoDraft=true;
     if(scope.caseId&&materials&&tool==='generate_document_from_template'&&(args.defer_formalities===true||run.autoDraft)){
@@ -270,9 +309,23 @@ export function installBusinessRunScope(ctx,store,workspace){
     };
     const currentFile=async path=>{
       const pin=findInput(path)||(tool==='inspect_word_document'&&run.drafts.get(key(workspace,path)));if(!pin)materialError();
-      try{if(await fileHash((await confinedPath(workspace,path)).path)!==pin.sha256)materialError();}
+      try{
+        const image=pin.path==='inbox/.harness/attachments/v1/objects/'+pin.sha256.slice(0,2)+'/'+pin.sha256;
+        const file=await confinedPath(workspace,path,{internal:image});
+        if(await fileHash(file.path)!==pin.sha256)materialError();
+        return file.path;
+      }
       catch{materialError();}
     };
+    if(fileRead(exec.name)){
+      const path=args.file_path;
+      exec.arguments={...args,file_path:await currentFile(path)};
+      if(!await matchesBinding(run)||exec.signal?.aborted)scopeError();
+      const result=await next();
+      await currentFile(path);
+      if(!await matchesBinding(run)||exec.signal?.aborted)scopeError();
+      return result;
+    }
     if(scope.caseId){
       if(tool==='read_case_material'){
         if(!source?.version||args.version!=null&&args.version!==source.version)materialError();

@@ -67,6 +67,7 @@ RENDER = """async ({cases, locale}) => {
     React.createElement('h1', null, '包内工具卡片 · 独立合成验收'),
     ...records.map(block => React.createElement(Tree, {
       key: block.callId, node: {data: {root: block}}, cwd: 'SYNTHETIC_WORKSPACE',
+      useContextMenu: () => ({getTriggerProps: () => ({})}), usePresentation: select => select({programCallsOpen:false}),
       useHostInfo: selector => selector({home: 'SYNTHETIC_HOME'}), useDisclosure, t,
       inspectCall: id => window.__toolQa.inspected.push(id),
       renderSlot(name, owner, options) {
@@ -82,10 +83,11 @@ def main():
     assert CLIENT.is_file(), CLIENT
     assert Path(os.environ["QX_TEST_OUTPUT_ROOT"]).is_absolute(), "Use an explicit isolated output directory"
     original_hash = hashlib.sha256(CLIENT.read_bytes()).hexdigest()
-    locale_match = re.search(r"\bconst zh = (\{[\s\S]*?\n\t\t\});", LOCALE.read_text(encoding="utf-8"))
+    locale_match = re.search(r"\bconst zh\s*=\s*(\{[\s\S]*?\});", LOCALE.read_text(encoding="utf-8"))
     assert locale_match, "Pinned packaged conversation locale is missing"
-    locale = {json.loads(key): json.loads(value) for key, value in re.findall(
-        r'("(?:[^"\\]|\\.)+"):\s*("(?:[^"\\]|\\.)*")', locale_match.group(1))}
+    # RC2 emits compact template literals. Read only static labels without evaluating JS.
+    locale = {key: value for key, _, value in re.findall(
+        r'"([\w.-]+)"\s*:\s*(["`])([^"`\\$]*)\2', locale_match.group(1))}
     assert all(key in locale for key in ["row.input", "row.output", "row.inspect", "tool.title.generic"])
     env = {**os.environ, "QX_TEST_PACKAGED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
     host = subprocess.Popen(
@@ -115,7 +117,8 @@ def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             try:
                 page.goto(runtime["url"], wait_until="domcontentloaded")
-                page.wait_for_function("window.__toolQaModules", timeout=30000)
+                # The RC2 loader exists before the React provider has registered.
+                page.get_by_role("button", name="其他功能", exact=True).wait_for(timeout=30000)
                 report["render"] = page.evaluate(RENDER, {"cases": CASES, "locale": locale})
                 for index, (name, label) in enumerate(CASES):
                     card = page.locator(f'#tool-labels-qa [data-tool="{name}"]')

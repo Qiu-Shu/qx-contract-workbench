@@ -10,12 +10,12 @@
   },
   {
     "id": "node",
-    "version": "24.22.1",
+    "version": "24.24.0",
     "archive": "node.tar.gz",
-    "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz",
-    "sha256": "89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc0a7",
-    "binary": "node-v24.22.1-darwin-arm64/bin/node",
-    "license": "node-v24.22.1-darwin-arm64/LICENSE"
+    "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+    "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+    "binary": "node-v24.24.0-darwin-arm64/bin/node",
+    "license": "node-v24.24.0-darwin-arm64/LICENSE"
   },
   {
     "id": "python",
@@ -28,11 +28,11 @@
   },
   {
     "id": "office",
-    "version": "0.1.5",
+    "version": "0.2.4",
     "archive": "office.tgz",
-    "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.1.5.tgz",
-    "sha256": "450ddd31ebd6968539d79feb5942643ace75e16e855007c145048a453ce10056",
-    "binary": "package/bin/libreoffice-kit",
+    "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.2.4.tgz",
+    "sha256": "6a56ca010fd72ad84cfbb2c34da7d47d82bf504b5272d9a4424738126d653918",
+    "binary": "package/bin/dsoffice",
     "license": "package/licenses/LibreOffice-MPL-2.0.txt"
   }
 ]

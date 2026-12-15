@@ -9,6 +9,7 @@ Var qxNodeReady
     ${IfNot} ${Errors}
       ${StdUtils.HashFile} $R8 "SHA2-256" "$PLUGINSDIR\qx-node.exe"
       ${If} $R8 == "${QX_OLD_NODE_SHA}"
+      ${OrIf} $R8 == "${QX_INTERMEDIATE_NODE_SHA}"
       ${OrIf} $R8 == "${QX_NEW_NODE_SHA}"
         StrCpy $qxNodeReady "1"
       ${EndIf}

@@ -13,6 +13,23 @@ def load_deployer():
     return module
 
 
+def test_upgrade_old_recovery_keeps_explicit_limits_and_unrelated_settings(tmp_path):
+    module = load_deployer()
+    template = tmp_path / 'config/cordis.patch.yml'
+    template.parent.mkdir()
+    template.write_bytes((Path(__file__).resolve().parents[1] / 'config/cordis.patch.yml').read_bytes())
+    profile = tmp_path / '.local/dsh-home/profiles/web/cordis.patch.yml'
+    profile.parent.mkdir(parents=True)
+    old = '# qunxing-model-recovery-v2\n- id: llm-deepseek\n  config:\n    streamIdleTimeoutMs: 220000\n    retryPolicy: {mode: normal, maxRetries: 1, retryableCodes: [CUSTOM]}\n'
+    profile.write_text(old, encoding='utf8')
+    assert module.deploy(tmp_path)
+    config = yaml.safe_load(profile.read_text(encoding='utf8'))[-1]['config']
+    assert {'CUSTOM', 'HTTP_408', 'INVALID_TOOL_ARGUMENTS'} <= set(config['retryPolicy']['retryableCodes'])
+    assert config['retryPolicy']['maxRetries'] == 1
+    assert config['streamIdleTimeoutMs'] == 220000
+    assert not module.deploy(tmp_path)
+
+
 def test_deploy_appends_only_policy_and_is_idempotent(tmp_path):
     module = load_deployer()
     template = tmp_path / 'config/cordis.patch.yml'

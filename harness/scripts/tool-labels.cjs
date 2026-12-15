@@ -1,7 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const mapping=/\t\tconst qxToolLabels = (\{[\s\S]*?\});/g;
-const summary='const summary = [titleKey === "tool.title.generic" ? toolName : "", base].filter(Boolean).join(" · ");';
-const localizedSummary='const summary = [titleKey === "tool.title.generic" && !qxToolLabel(toolName) ? toolName : "", base].filter(Boolean).join(" · ");';
+const summary='const summary=[titleKey===`tool.title.generic`?toolName:``,base].filter(Boolean).join(` · `);';
+const localizedSummary=summary.replace('?toolName','&&!qxToolLabel(toolName)?toolName');
 function transform(source,labels){
   if(!labels||Array.isArray(labels)||typeof labels!=='object'||!Object.keys(labels).length||
     !Object.entries(labels).every(([id,label])=>/^[A-Za-z0-9_-]+$/.test(id)&&typeof label==='string'&&label.trim()&&/[\u3400-\u9fff]/u.test(label)))throw Error('Invalid Tool label catalog');
@@ -15,13 +15,13 @@ function transform(source,labels){
     if(matches.length!==1||!source.includes(localizedSummary)||!source.includes('title: qxToolLabel(toolName) ?? t(model.titleKey),'))throw Error('Source differs from the pinned Tool UI');
     return source.replace(mapping,()=>declaration);
   }
-  const anchor='\t\tconst VARIANT_TITLE_KEYS = {';
+  const anchor='const VARIANT_TITLE_KEYS={';
   once(anchor,'\t\t// Display labels only; dispatch, persisted names and inspection keep the original IDs.\n'+declaration+'\n\t\tconst qxToolLabel = name => Object.hasOwn(qxToolLabels, name) ? qxToolLabels[name] : undefined;\n'+anchor);
   once(summary,localizedSummary);
   // Restrict the title change to the generic card; preserve native specialized tool views.
-  const start=source.indexOf('function GenericToolCard('),end=source.indexOf('\n\t\t//#endregion',start);
+  const start=source.indexOf('function GenericToolCard('),end=source.indexOf('var ToolCallTree_module_css_default=',start);
   if(start<0||end<0)throw Error('Source differs from the pinned Tool UI');
-  const card=source.slice(start,end),title='title: t(model.titleKey),';
+  const card=source.slice(start,end),title='title:t(model.titleKey),';
   if(card.split(title).length!==2)throw Error('Source differs from the pinned Tool UI');
   source=source.slice(0,start)+card.replace(title,'title: qxToolLabel(toolName) ?? t(model.titleKey),')+source.slice(end);
   return source;

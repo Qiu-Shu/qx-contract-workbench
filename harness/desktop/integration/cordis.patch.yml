@@ -2,3 +2,36 @@
 # right dock before user profile overrides are applied.
 - id: ui-sidebar-browser
   disabled: false
+# The user profile loads after this bundle. Enabling CUA grants no app access.
+- id: ui-cua
+  config:
+    enabled: !!js "process.env.QX_NATIVE_CUA_SUPPORTED === '1'"
+    blockSystemInput: true
+# Inherit one native tool so case and consultation scopes can mask it.
+- id: cua-windows
+  config:
+    agentPreset: false
+- id: cua-macos
+  config:
+    agentPreset: false
+# RC2 moved the Team controls out of the web host. Use the built-in
+# continuable provider with the existing workbench name and preset.
+- id: agent-team
+  config:
+    defaultEnabled: true
+- id: tool-subagent-control
+  disabled: false
+  config:
+    interrupt: true
+- id: tool-subagent
+  disabled: false
+  config:
+    provider: spawn
+    toolName: spawn_teammate
+    agentPreset: qunxing
+    maxDepth: 1
+# Default for new chats. User profiles and the per-start platform route apply last.
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-flash

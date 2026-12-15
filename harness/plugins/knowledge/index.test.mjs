@@ -124,11 +124,14 @@ test('private KB history revalidates the saved answer, original, current project
     const moduleOf=n=>import(pathToFileURL(base.resolve('@deepseek-ai/'+n)));
     const {Context}=await moduleOf('cordis'),native=new Context(),oldQuery=host.sessionQuery;
     try{
-      for(const name of ['dsh-session-projection','dsh-session','dsh-session-query']){
+      for(const name of ['dsh-session-projection','dsh-session-store','dsh-session-data-persisted','dsh-session-query']){
         const plugin=await moduleOf(name);await native.plugin(plugin.default||plugin);
       }
       host.sessionQuery=native.sessionQuery;
-      const active=native.sessions.create('demo-live',{meta:{cwd:workspace}});
+      const active=native.sessions.prepare(await native.sessionData.create('demo-live',{cwd:workspace}),{mode:'create'});
+      const detach=native.sessions.enter(active);
+      native.sessions.announce(active);
+      native.effect(()=>detach);
       active.append('turn/start',{turn:1});
       active.append('user/message',{id:'user-1',role:'user',source:{kind:'user'},content:[{type:'text',text:'合成查询'}]},{surfaceOp:'append'});
       const call=active.append('tool/call',{turn:1,step:1,name:'mcp__qx_knowledge__read_knowledge',arguments:JSON.stringify({document_id:uploaded.id}),callId:'r'});

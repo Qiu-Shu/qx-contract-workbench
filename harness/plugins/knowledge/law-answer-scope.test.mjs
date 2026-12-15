@@ -101,7 +101,8 @@ test('registered history, check, and export resolve the saved LAW answer owner b
 
   const {apply:registerMcp}=await import('../lazy-mcp/index.mjs');
   const tools=new Map(),cleanups=[];
-  const host={root:{},on(){},inject(){},effect:f=>cleanups.push(f()),
+  const {Context}=await import('../lazy-mcp/dependencies.mjs');
+  const host={[Context.root]:{},on(){},inject(){},effect:f=>cleanups.push(f()),
     tools:{register:t=>{tools.set(t.name,t);return ()=>tools.delete(t.name);}},
     serial:async()=>({project:i===0?'lawyer-content':cases[1],revision})};
   const exec={agent:{session:{id:session}}},invoke=(name,args)=>tools.get('mcp__qx_knowledge__'+name).execute(args,exec);

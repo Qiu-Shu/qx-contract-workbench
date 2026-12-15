@@ -1,6 +1,10 @@
 {
   "version": 1,
   "labels": {
+    "agent-desktop": "本机桌面操作",
+    "qx-employment-checklist": "劳动用工核查清单",
+    "qx-source-drafting": "依据原文起草文书",
+    "qx-source-registers": "原始资料台账",
     "qx-litigation-drafting": "诉讼文书与律师函草拟",
     "qx-employment-review": "劳动用工审查与情景计算",
     "qx-corporate-records": "公司会议记录与决定草稿",

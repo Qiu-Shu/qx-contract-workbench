@@ -8,13 +8,13 @@ fs.mkdirSync(data,{recursive:true});
 let calls=0;
 const mock=http.createServer((request,response)=>{
   let body='';request.on('data',chunk=>body+=chunk);request.on('end',()=>{
-    if(request.method==='GET'){response.setHeader('content-type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'deepseek-v4-flash',object:'model',created:0,owned_by:'fixture'}]}));return;}
+    if(request.method==='GET'){response.setHeader('content-type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'deepseek-flash',object:'model',created:0,owned_by:'fixture'}]}));return;}
     const input=JSON.parse(body),system=typeof input.system==='string'?input.system:JSON.stringify(input.system);
     const combined=system+'\n'+JSON.stringify(input.messages),start=combined.lastIndexOf('当前对话已由律师'),workflow=start<0?'':combined.slice(start);
     calls++;fs.writeFileSync(path.join(data,`mock-${calls}.json`),JSON.stringify({system,messages:input.messages,workflow}));
     const text=workflow.includes('业务 reception')?'【可发送回复】\n您好，您可以先把合同和相关记录发来。方便的话，我们再约个时间沟通具体诉求。\n【律师参考】\n待核实：合同主体及关键期限。建议下一步：确认咨询时间。':workflow.includes('不得开始正式审查')?'已收到合同。甲方为测试甲公司，乙方为测试乙公司。请在下方选择我们代表哪一方，再确认审查程度。':'已按您确认的选项开始处理。这是本机测试回复。';
     response.writeHead(200,{'content-type':'text/event-stream'});
-    const events=[['message_start',{type:'message_start',message:{id:'msg_business_'+calls,type:'message',role:'assistant',content:[],model:'deepseek-v4-flash',stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:0}}}],['content_block_start',{type:'content_block_start',index:0,content_block:{type:'text',text:''}}],['content_block_delta',{type:'content_block_delta',index:0,delta:{type:'text_delta',text}}],['content_block_stop',{type:'content_block_stop',index:0}],['message_delta',{type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:1}}],['message_stop',{type:'message_stop'}]];
+    const events=[['message_start',{type:'message_start',message:{id:'msg_business_'+calls,type:'message',role:'assistant',content:[],model:'deepseek-flash',stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:0}}}],['content_block_start',{type:'content_block_start',index:0,content_block:{type:'text',text:''}}],['content_block_delta',{type:'content_block_delta',index:0,delta:{type:'text_delta',text}}],['content_block_stop',{type:'content_block_stop',index:0}],['message_delta',{type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:1}}],['message_stop',{type:'message_stop'}]];
     for(const [event,value] of events)response.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`);response.end();
   });
 });

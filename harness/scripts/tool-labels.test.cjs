@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
-const sourcePath=path.join(process.env.QX_TEST_APP||root,'node_modules/@deepseek-ai/dsh-client-ui-tool/lib/client.js');
+const sourcePath=path.join(root,'node_modules/@deepseek-ai/dsh-client-ui-tool/lib/client.js');
 const upstream=fs.readFileSync(sourcePath,'utf8');
 const transformFile=path.join(__dirname,'tool-labels.cjs');
 const {transform,stageToolLabels}=require(transformFile);
@@ -9,7 +9,7 @@ const sample={'mcp__qx_materials__read_material':'读取材料正文','mcp__qx_l
 function load(source){
   let ui;
   const jsx=(type,props)=>({type,props});
-  vm.runInNewContext(source.replace('exports.apply = apply;','exports.probe = {toolRowModel, GenericToolCard, label: typeof qxToolLabel === "undefined" ? () => undefined : qxToolLabel};\n\t\texports.apply = apply;'),{
+  vm.runInNewContext(source.replace('exports.apply=apply;','exports.probe = {toolRowModel, GenericToolCard, label: typeof qxToolLabel === "undefined" ? () => undefined : qxToolLabel};\n\t\texports.apply=apply;'),{
     TextEncoder,TextDecoder,
     window:{__ModuleLoader__:{load({factory}){ui=factory(name=>name==='react'?{memo:f=>f,forwardRef:f=>f}:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:{});}}},
   });
@@ -78,14 +78,9 @@ test('packaging writes the same translated client and records both catalog and o
   assert.throws(()=>transform(upstream,{tool:' ' }),/Invalid Tool label catalog/);
 });
 test('development patch, lockfile and installer use the same label catalog',()=>{
-  const crypto=require('node:crypto'),relative='patches/@deepseek-ai__dsh-client-ui-tool@0.2.2-alpha.2.patch';
-  const patch=fs.readFileSync(path.join(root,relative),'utf8'),hash=crypto.createHash('sha256').update(patch).digest('hex');
-  const additions=patch.split('\n').filter(line=>line.startsWith('+')&&!line.startsWith('+++')).map(line=>line.slice(1)).join('\n');
-  const embedded=additions.match(/const qxToolLabels = (\{[\s\S]*?\});/);
-  assert.ok(embedded);assert.deepEqual(JSON.parse(embedded[1]),require('../config/tool-labels.zh-CN.json').labels);
-  assert.ok(fs.readFileSync(path.join(root,'pnpm-workspace.yaml'),'utf8').includes(relative));
-  const lock=fs.readFileSync(path.join(root,'pnpm-lock.yaml'),'utf8');
-  assert.ok(lock.includes("'@deepseek-ai/dsh-client-ui-tool@0.2.2-alpha.2': "+hash));
-  assert.ok(lock.includes("'@deepseek-ai/dsh-client-ui-tool@0.2.2-alpha.2(patch_hash="+hash+")"));
-  assert.ok(lock.includes("'@deepseek-ai/dsh-client-ui-tool': 0.2.2-alpha.2(patch_hash="+hash+")"));
+  const manifest=require('../packaging/runtime-manifest.json');
+  assert.equal(require('node:crypto').createHash('sha256').update(upstream).digest('hex'),manifest.clients.tool[1]);
+  assert.deepEqual(JSON.parse(upstream.match(/const qxToolLabels = (\{[\s\S]*?\});/)[1]),require('../config/tool-labels.zh-CN.json').labels);
+  const version=require('../package.json').dependencies['@deepseek-ai/dsh'];
+  assert.ok(fs.readFileSync(path.join(root,'pnpm-lock.yaml'),'utf8').includes("'@deepseek-ai/dsh-client-ui-tool@"+version+"':"));
 });

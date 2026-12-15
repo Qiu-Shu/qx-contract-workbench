@@ -16,7 +16,7 @@ Python 锁按 CPython 3.12、macOS 14 arm64 生成。文档环境 98 项，Scrap
 
 ## 在 Apple Silicon 上装配
 
-构建机使用 macOS 14+、Xcode Command Line Tools、Node 24、pnpm 11.25.0 和 CPython 3.12。Python 构建环境与包内运行时独立。最终用户的 Node、Python、OCR、Office 引擎与 Chromium 由应用提供。先获取上面的两个输入目录并安装仓库锁定的 electron-builder 工具。
+构建机使用 macOS 14+、Xcode Command Line Tools、Node 24.24.0、pnpm 11.25.0 和 CPython 3.12。Python 构建环境与包内运行时独立。最终用户的 Node、Python、OCR、Office 引擎与 Chromium 由应用提供。先获取上面的两个输入目录并安装仓库锁定的 electron-builder 工具。
 
 ```sh
 npm ci --prefix harness/packaging
@@ -26,7 +26,7 @@ python3.12 -m venv /path/build-venv
 node harness/packaging/mac/build.cjs /path/cache /path/new-wheelhouse /path/new-stage
 ```
 
-构建开始前核对输入，复用仓库现有 pnpm 锁、七个 UI 补丁和三个运行时修补，再将业务桥接、种子、标签、配置及主进程放入临时目录。应用内的数据路径始终从用户数据根解析。Playwright 在构建期间下载该版本要求的 Chromium，随包提供给 Scrapling。Python 环境使用离线 wheelhouse 并执行 `pip check`。装配会实际运行合成 Word 业务 MCP、调用 Office 引擎把合成 Word 转为 PDF，并检查所有本机二进制的架构与符号链接。默认生成未签名本地候选，关闭更新；失败时保留 staging 以便定位。
+构建开始前核对输入，复用仓库现有 pnpm 锁、四个包补丁和七个经摘要校验的界面调整，再将业务桥接、种子、标签、配置及主进程放入临时目录。应用内的数据路径始终从用户数据根解析。Playwright 在构建期间下载该版本要求的 Chromium，随包提供给 Scrapling。Python 环境使用离线 wheelhouse 并执行 `pip check`。装配会实际运行合成 Word 业务 MCP、调用 Office 引擎把合成 Word 转为 PDF，并检查所有本机二进制的架构与符号链接。默认生成未签名本地候选，关闭更新；失败时保留 staging 以便定位。
 
 仅在获授权提交 Apple 公证的发布作业中设置 `CSC_NAME`（本机 Developer ID Application 身份）和 `APPLE_KEYCHAIN_PROFILE`（notarytool 钥匙串配置），并在上一条命令末尾加 `--signed`。设置了专用钥匙串时可同时设置 `APPLE_KEYCHAIN`。构建器在签名后、生成 ZIP 前完成 app 公证，经校验后另行公证并 staple DMG。脚本核对签名身份、团队、时间戳和 Hardened Runtime，验证 DMG、ZIP 内 app 的 staple、生成文件摘要，并将完整 ZIP 写入 `latest-mac.yml`。构建本身使用 `publish: never`，正式分发为独立操作。对应工具说明见 [electron-builder macOS](https://www.electron.build/v26/docs/mac/)、[签名与更新](https://www.electron.build/v26/docs/features/auto-update/) 和 [Apple 公证指南](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 

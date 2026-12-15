@@ -5,7 +5,7 @@ const {spawn,execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
 const {load,packageDir,sevenZip:resolveSevenZip}=require('./toolchain.cjs');
 const {build}=load('electron-builder');
-const {prepareIncrementalPackage}=require('./incremental-package.cjs');
+const {prepareIncrementalPackage,prepareSharedPatch,inventory}=require('./incremental-package.cjs');
 const {customizeInstaller}=require('./installer-customize.cjs');
 const ROOT=path.resolve(__dirname,'..');
 const nodeExe=process.execPath;
@@ -32,8 +32,11 @@ async function main(){
   const middleDir=path.join(out,'middle');await fs.cp(oldDir,middleDir,{recursive:true});
   await fs.writeFile(path.join(middleDir,'resources/app.asar'),'middle synthetic application');
   const toolsDir=await require('./hdiffpatch-tools.cjs').ensureHdiffTools(sevenZip);
-  const delta=await prepareIncrementalPackage({oldDir,newDir,fromVersion:'0.2.6',toVersion:'0.2.8',output:path.join(out,'delta'),toolsDir});
-  const alternate=await prepareIncrementalPackage({oldDir:middleDir,newDir,fromVersion:'0.2.7',toVersion:'0.2.8',output:path.join(out,'alternate'),toolsDir});
+  const shared=await prepareSharedPatch({oldDir,newDir,bases:await Promise.all([oldDir,middleDir].map(inventory)),
+    verifiedNew:await inventory(newDir),output:path.join(out,'common'),toolsDir});
+  assert.ok(shared?.changes.has('新增 空格.txt'));
+  const delta=await prepareIncrementalPackage({shared,oldDir,newDir,fromVersion:'0.2.6',toVersion:'0.2.8',output:path.join(out,'delta'),toolsDir});
+  const alternate=await prepareIncrementalPackage({shared,oldDir:middleDir,newDir,fromVersion:'0.2.7',toVersion:'0.2.8',output:path.join(out,'alternate'),toolsDir});
   const include=await customizeInstaller({output:path.join(out,'nsis-includes'),templates,incremental:delta,additionalIncrementals:[alternate],sevenZip,sevenZipLicense:path.resolve(sevenZip,'../../LICENSE.txt')});
   const files=[];
   for(const [version,payload] of [['0.2.6',oldDir],['0.2.7',middleDir],['0.2.8',newDir]]){

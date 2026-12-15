@@ -139,6 +139,7 @@
               "id": "skill-filesystem",
               "name": "@deepseek-ai/dsh-skill-filesystem",
               "config": {
+                "includeDefaultRoots": false,
                 "customSkillDirs": ["@DATA@/workspace/.dsh/skills"]
               }
             },
@@ -436,6 +437,7 @@
   {
     "id": "llm-deepseek",
     "config": {
+      "streamIdleTimeoutMs": 120000,
       "retryPolicy": {
         "mode": "normal",
         "maxRetries": 5,
@@ -444,8 +446,10 @@
           "RATE_LIMIT",
           "SERVER",
           "TIMEOUT",
+          "HTTP_408",
           "TRANSPORT",
           "MALFORMED_RESPONSE",
+          "INVALID_TOOL_ARGUMENTS",
           "STREAM_CLOSED"
         ]
       }

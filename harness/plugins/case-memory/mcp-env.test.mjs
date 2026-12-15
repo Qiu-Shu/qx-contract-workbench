@@ -18,6 +18,7 @@ const mcpRequire=await installed('@deepseek-ai/dsh-mcp-client');
 const loaderRequire=await installed('@deepseek-ai/cordis-plugin-loader');
 const editorRequire=await installed('@deepseek-ai/dsh-config-editor');
 const settingsRequire=await installed('@deepseek-ai/dsh-settings');
+const {Context}=await import(pathToFileURL(mcpRequire.resolve('@deepseek-ai/cordis')));
 const {Config,apply}=await import(pathToFileURL(mcpRequire.resolve('@deepseek-ai/dsh-mcp-client')));
 const {interpolate}=await import(pathToFileURL(loaderRequire.resolve('@deepseek-ai/cordis-plugin-loader')));
 const {ConfigEditor}=await import(pathToFileURL(editorRequire.resolve('@deepseek-ai/dsh-config-editor')));
@@ -47,8 +48,8 @@ test('configured MCP receives only its explicitly referenced token; raw config a
   await writeFile(join(directory,'package.json'),JSON.stringify({name:'synthetic-profile',private:true,dsh:{profile:{bundles:[]}}}));
   await writeFile(join(directory,'cordis.patch.yml'),yaml.dump([{insert:[{...entry,config:raw}]}]));
   const profileEntry={id:'synthetic-memory-entry',options:{...entry,config:raw},fiber:{uid:1,state:2,runtime:{Config},effectiveConfig:resolved,ctx:{}}};
-  const editor={ownerContext:{profileContext:{dir:directory,installAnchor:join(directory,'package.json')}},entries:()=>[profileEntry]};
-  const layers=ConfigEditor.prototype.configuration.call(editor);
+  const editor={__proto__:ConfigEditor.prototype,ownerContext:{profileContext:{home:join(directory,'home'),dir:directory,installAnchor:join(directory,'package.json')}},entries:()=>[profileEntry]};
+  const layers=editor.configuration();
   assert.deepEqual(layers[0].inherited.env.QX_HINDSIGHT_TOKEN,expression);
   assert.ok(!JSON.stringify(layers.map(({inherited,override})=>({inherited,override}))).includes(token));
   const forms={ownerContext:{configEditor:{configuration:()=>layers},emit(){}},schema:()=>Config,revisions:new Map(),presentations:new WeakMap()};
@@ -63,7 +64,7 @@ writeFileSync(process.argv[2],JSON.stringify({digest:createHash('sha256').update
 createInterface({input:process.stdin}).on('line',line=>{const request=JSON.parse(line);if(request.id===undefined)return;const result=request.method==='initialize'?{protocolVersion:request.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'synthetic-env-fixture',version:'1.0.0'}}:request.method==='tools/list'?{tools:[]}:{};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:request.id,result})+'\\n');});`);
   async function spawnMcp(serverName,env){
     const output=join(directory,serverName+'.json'),disposers=[],logs=[];
-    const ctx={root:{},fiber:{uid:1},get(){},inject(){},on(){},tools:{register(){throw Error('fixture exposes no tools');}},
+    const ctx={[Context.root]:{},fiber:{uid:1},get(){},inject(){},on(){},tools:{register(){throw Error('fixture exposes no tools');}},
       logger:{info(){},warn(message){logs.push(message);},error(message){logs.push(message);}},effect(callback){const disposer=callback();if(disposer)disposers.push(disposer);}};
     try{
       await apply(ctx,Config({transport:'stdio',serverName,command:process.execPath,args:[fixture,output],cwd:directory,env,reconnect:{enabled:false},failOnStartupError:true}));

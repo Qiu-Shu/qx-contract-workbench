@@ -1,31 +1,20 @@
 // Offline check through the installed official provider; no model or network.
 import assert from 'node:assert/strict';
+import {openSkillAudit} from './skill-audit-provider.mjs';
 import {createHash} from 'node:crypto';
-import {readFile, readdir, mkdir, writeFile} from 'node:fs/promises';
+import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import {dirname, join, resolve} from 'node:path';
+import {dirname, join, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const workspace=join(root,'workspace');
-const reportDir=join(root,'docs','checks','legal-skills');
-let providerEntry=process.argv[2];
-if(!providerEntry){
-  const pnpm=join(root,'node_modules','.pnpm');
-  // pnpm shortens long virtual-store names on Windows.
-  const packages=(await readdir(pnpm)).filter(name=>name.startsWith('@deepseek-ai+dsh-skill-file')).sort();
-  assert.equal(packages.length,1,'Expected one installed official skill-filesystem version');
-  const packageDir=join(pnpm,packages[0],'node_modules','@deepseek-ai','dsh-skill-filesystem');
-  providerEntry=createRequire(join(packageDir,'package.json')).resolve('@deepseek-ai/dsh-skill-filesystem');
-}
+const workspace=join(root,'workspace-seed');
+const reportDir=process.env.QX_SKILL_AUDIT_DIR?join(process.env.QX_SKILL_AUDIT_DIR,'legal-skills'):join(root,'docs','checks','legal-skills');
+const providerEntry=process.argv[2]||createRequire(import.meta.url).resolve('@deepseek-ai/dsh-skill-filesystem');
 const {FileSystemSkillProvider}=await import(pathToFileURL(resolve(providerEntry)).href);
 assert.equal(typeof FileSystemSkillProvider,'function');
 const warnings=[];
-const lifetime=new AbortController();
-const provider=new FileSystemSkillProvider({get:()=>undefined,logger:{warn:message=>warnings.push(message)}},
-  {signal:lifetime.signal,invalidate(){}},
-  {watch:false,dshHome:join(reportDir,'empty-user-home'),agentsHome:join(reportDir,'empty-agents-home'),
-   bundledSkillDir:join(reportDir,'empty-bundled-home')});
+const {provider,close}=openSkillAudit(FileSystemSkillProvider,workspace);
 try {
   const observation=await provider.list({cwd:workspace});
   const candidates=Array.isArray(observation)?observation:observation.candidates;
@@ -33,7 +22,7 @@ try {
   const legal=candidates.filter(skill=>skill.name.startsWith('legal-zh-')||skill.name.startsWith('chinese-legal-'));
   assert.equal(legal.length,175);
   assert.equal(new Set(candidates.map(skill=>skill.name)).size,candidates.length);
-  assert.ok(candidates.every(skill=>skill.source==='project-dsh'&&skill.rank===100));
+  assert.ok(candidates.every(skill=>skill.source==='custom'&&resolve(skill.path).startsWith(join(workspace,'.dsh','skills')+sep)));
   const name='legal-zh-commercial-review';
   const candidate=candidates.find(skill=>skill.name===name);
   assert.ok(candidate,'Contract review must be discoverable by its unique name');
@@ -78,6 +67,5 @@ try {
   await writeFile(join(reportDir,'report.json'),JSON.stringify(report,null,2)+'\n','utf8');
   console.log(JSON.stringify(report,null,2));
 } finally {
-  lifetime.abort();
-  await provider.dispose();
+  await close();
 }
