@@ -10,6 +10,21 @@ const root=path.resolve(__dirname,'..');
 const sha=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const office=runtime.components.find(c=>c.name==='@deepseek-ai/libreoffice-kit-win32-x64');
 
+const omittedExtras=new Set([
+  ...['python','windows','scrapling'].map(name=>'runtime/'+name+'/Lib/site-packages/PyWin32.chm'),
+  ...['dsh-wechat-media-vscode-0.4.0.vsix','dsh-wechat-media-vscode-0.5.0.vsix','dsh-wechat-media-vscode-0.6.0.vsix',
+    '.gitattributes','.gitignore','.github/workflows/tests.yml','CHANGELOG.md','docs/build-a-knowledge-base.md',
+    'docs/deploy.md','docs/deploy.pdf','docs/keil-arm-install.md','docs/proxy-and-domains.md','docs/TODO.md'
+  ].map(name=>'plugins/wechat/'+name),
+].map(name=>'resources/workbench/'+name));
+function omitWindowsFile(target){
+  if(!target.startsWith(prefix))return omittedExtras.has(target);
+  const name=target.slice(prefix.length);
+  return /\.(?:css|[cm]?[jt]s|jsx)\.map$/i.test(name)||
+    /\/(?:CHANGELOG|CONTRIBUTING|HISTORY)\.(?:txt|md|markdown|rst)$/i.test(name)||
+    /^(?:node-pty|@deepseek-ai\/libreoffice-kit\/frame-forwarding)\/(?:prebuilds|third_party\/conpty\/[^/]+)\/(?:darwin-(?:arm64|x64)|linux-(?:arm64|x64)|win(?:32|10)-arm64)\/.*\.(?:node|dll|exe)$/i.test(name);
+}
+
 function checkWindowsModules(modules){
   for(const c of [office,...runtime.components.filter(c=>c.source==='pnpm-lock')]){
     const dir=path.join(modules,c.name),file=path.join(dir,'package.json');
@@ -54,7 +69,7 @@ async function stageHarness(stage,cache,download){
   try{
     const inputs=[];
     const files=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml',...runtime.patches.map(p=>'patches/'+p.package.replace('/','__')+'@'+p.version+'.patch')];
-    for(const source of [...files,'scripts/harness-clients.cjs','scripts/tool-labels.cjs','packaging/stage-harness.cjs','packaging/runtime-manifest.json']){
+    for(const source of [...files,'scripts/harness-clients.cjs','desktop/integration/citation-layout.cjs','scripts/tool-labels.cjs','packaging/stage-harness.cjs','packaging/runtime-manifest.json']){
       const file=path.join(root,source);
       inputs.push({source,sha256:sha(file)});
       if(files.includes(source)){
@@ -71,10 +86,14 @@ async function stageHarness(stage,cache,download){
     verifyPatchInputs(runtime.patches,modules);
     require('../scripts/harness-clients.cjs').prepare(modules);
     removeInstallMetadata(modules);
-    const dependencies=Array.from(await inventory(modules),([name,{sha256}])=>({target:prefix+name,sha256}));
+    const dependencies=[];
+    for(const [name,{sha256}] of await inventory(modules)){
+      if(omitWindowsFile(prefix+name))fs.unlinkSync(path.join(modules,name));
+      else dependencies.push({target:prefix+name,sha256});
+    }
     fs.rmSync(target,{recursive:true,force:true});
     fs.renameSync(modules,target);
     return {inputs,files:dependencies};
   }finally{fs.rmSync(scratch,{recursive:true,force:true})}
 }
-module.exports={stageHarness,ensureWindowsOffice,checkWindowsModules,removeInstallMetadata};
+module.exports={stageHarness,ensureWindowsOffice,checkWindowsModules,removeInstallMetadata,omitWindowsFile,omittedExtras};

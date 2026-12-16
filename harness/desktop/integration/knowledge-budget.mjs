@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {unpackKnowledgeResult} from './knowledge-memory.mjs';
 import layout from './citation-layout.cjs';
+import {complexFamily,consultationNeeds,marriageTopic,provisionKey} from './consultation.mjs';
 export function normalizeArticle(label){
   return typeof label==='string'?label.normalize('NFKC').replace(/〇/g,'零').replace(/\d+/g,layout.chineseNumber):'';
 }
@@ -445,7 +446,7 @@ export function createKnowledgeProgress(){
     return pending;
   }
   const materialChunks=new Set();
-  const civilArticles=new Set();
+  const provisions=new Set();
   let completeLaw=false,needsDetail=false,briefReadStep=null;
   let completedStep=0,lastNewReadStep=0;
   let consultedLibrary=false,budgetBlocks=0,readBudgetBlocks=0,returnedLawSearches=0,returnedLawReads=0,lawCallCount=0;
@@ -454,9 +455,11 @@ export function createKnowledgeProgress(){
     get mode(){return finalStep!==null?'final':readStep!==null||briefReadStep!==null?'read':'open';},
     expand(){briefReadStep=null;},
     get receiptCount(){return receipts.size;},
-    get hasFailures(){return active&&failures>0;},
-    get canAnswer(){return completeLaw&&!needsDetail&&!failures;},
-    hasCivilArticle(article){return civilArticles.has(article);},
+    get hasFailures(){return active&&failedRequests.size>0;},
+    get failureCount(){return failures;},
+    get canAnswer(){return completeLaw&&!needsDetail&&!failedRequests.size;},
+    hasProvision(key){return provisions.has(key);},
+    get provisions(){return [...provisions];},
     outcomeSummary(){return describeOutcomes(outcomes);},
     comparisonGuide(){
       const groups=[];
@@ -483,7 +486,7 @@ export function createKnowledgeProgress(){
           rangeRetries.get(lawReadContext(args))?.step===completedStep)return fragmentRetryNotice;
       const key=callKey(name,args);
       if(seen.has(key))return repeatedResultNotice;
-      if(failedRequests.get(key)>=2)return '相同工具及参数已连续失败两次。请改正来源、版本或位置；仍不可读的内容列为待核。';
+      if(failedRequests.get(key)?.count>=2)return '相同工具及参数已连续失败两次。请改正来源、版本或位置；仍不可读的内容列为待核。';
     },
     observe(event,project,brief=false,shortReads){
       const a=event.data||{};
@@ -507,6 +510,9 @@ export function createKnowledgeProgress(){
         if(!message)return;
         if(call)calls.delete(message.toolCallId);
         if(!call)return;
+        const linked=Number.isSafeInteger(call.seq)&&Number.isSafeInteger(call.turn)&&call.turn===a.turn&&call.step===a.step&&
+          call.session===event.sessionId&&event.seq>call.seq&&event.sourceEventSeqs?.includes(call.seq)&&
+          message.role==='tool'&&message.source?.kind==='tool'&&message.source.callId===message.toolCallId;
         const outcome=knowledgeToolOutcome(call.name,call.args,message,a.isError);
         if(outcome){
           const {source,operation,kind,count,reason}=outcome;
@@ -544,7 +550,10 @@ export function createKnowledgeProgress(){
             if(source==='law'&&operation==='search'&&reason==='budget')budgetBlocks++;
             if(call.name==='mcp__qx_knowledge__read_law'&&kind==='error'&&reason==='budget')readBudgetBlocks++;
             const key=callKey(call.name,call.args);
-            failedRequests.set(key,(failedRequests.get(key)||0)+1);
+            const previous=failedRequests.get(key);
+            const missing=linked&&project&&call.name===lawReader&&reason==='read_parameters'&&
+              datedLawKey(call.args)&&(!previous||previous.missingIn===project);
+            failedRequests.set(key,{count:(previous?.count??0)+1,missingIn:missing?project:null});
             failures++;
             return;
           }
@@ -554,9 +563,14 @@ export function createKnowledgeProgress(){
         let data=unpackKnowledgeResult(message);
         if(Array.isArray(data))data=unpackKnowledgeResult({content:data});
         if(!data||typeof data!=='object')return;
-        const linked=Number.isSafeInteger(call.seq)&&Number.isSafeInteger(call.turn)&&call.turn===a.turn&&call.step===a.step&&
-          call.session===event.sessionId&&event.seq>call.seq&&event.sourceEventSeqs?.includes(call.seq)&&
-          message.role==='tool'&&message.source?.kind==='tool'&&message.source.callId===message.toolCallId;
+        // Resolve just the corrected request. The audit and no-progress budget keep all attempts.
+        if(linked&&project&&failedRequests.size&&call.name===lawReader&&outcome?.fixed&&call.args?.generation_id){
+          const {generation_id,...original}=call.args,ref=data.receipt?.native_ref;
+          const key=callKey(call.name,original);
+          if(failedRequests.get(key)?.missingIn===project&&ref?.generation_id===generation_id&&
+             ref.record_id===original.record_id&&ref.fragment_id===original.fragment_id&&
+             data.receipt.quality?.context?.query_date===original.query_date)failedRequests.delete(key);
+        }
         if(brief&&call.name==='mcp__qx_knowledge__read_law'){
           const {coverage:c,native_ref:ref,quality}=data.receipt||{};
           if(linked&&project&&outcome?.fixed&&ref?.article&&!ref.ambiguous&&ref.fragment_role==='article_candidate'&&
@@ -566,7 +580,8 @@ export function createKnowledgeProgress(){
              Array.isArray(quality.relations)&&!quality.relations.some(r=>r?.relation==='amends')&&!data.related_reads?.length&&
              Array.isArray(quality.flags)&&!quality.flags.some(f=>/draft|older_wording|ambiguous/u.test(f))){
             completeLaw=true;
-            if(ref.title==='中华人民共和国民法典'||ref.title==='民法典')civilArticles.add(normalizeArticle(ref.article));
+            const key=provisionKey(ref.title,ref.article);
+            if(key)provisions.add(key);
             emptyRun=0; // Only subsequent searches can demonstrate that discovery has stalled.
           }else needsDetail=true;
         }
@@ -631,14 +646,16 @@ export function createKnowledgeProgress(){
           if(!Array.isArray(matches))return;
           for(const hit of matches){
             if(!hit||typeof hit!=='object')continue;
-            if(shortReads&&linked&&call.name==='mcp__qx_knowledge__search_law'&&outcome?.kind==='candidates'&&hit.read_ref&&
-               hit.read_ref===lawReadRef(shortReads,data,hit)){
-              const {refs}=shortReads,key=hit.read_ref;
-              if(!refs.has(key)){
-                const article=normalizeArticle(hit.article);
-                const exact=matches.length===1&&article&&normalizeArticle(call.args?.query).includes(article);
-                refs.set(key,{locator:hit.locator,requestedAt:exact?call.step:null});
-              }else if(!equal(refs.get(key)?.locator,hit.locator))refs.set(key,null);
+            if(shortReads&&linked&&call.name==='mcp__qx_knowledge__search_law'&&outcome?.kind==='candidates'){
+              shortReads.rememberDated(data,hit);
+              if(hit.read_ref&&hit.read_ref===lawReadRef(shortReads,data,hit)){
+                const {refs}=shortReads,key=hit.read_ref;
+                if(!refs.has(key)){
+                  const article=normalizeArticle(hit.article);
+                  const exact=matches.length===1&&article&&normalizeArticle(call.args?.query).includes(article);
+                  refs.set(key,{locator:hit.locator,requestedAt:exact?call.step:null});
+                }else if(!equal(refs.get(key)?.locator,hit.locator))refs.set(key,null);
+              }
             }
             const locator=hit.locator||hit;
             const id=hit.citation||locator.fragment_id||hit.document_id||hit.id||locator.record_id;
@@ -673,7 +690,7 @@ export function createKnowledgeProgress(){
 function generalConsultation(message){
   if(message?.source?.kind!=='user'||message.role!=='user'||message.content?.length!==1||message.content[0].type!=='text')return false;
   const q=message.content[0].text.trim();
-  if(q.length>96||!/(?:法律|民法典|合同|保证人|公证|婚前|结婚|继承|遗嘱|劳动关系|试用期|违约金|定金|著作权|商标权)/u.test(q))return false;
+  if(q.length>96||complexFamily(q)||!/(?:法律|民法典|合同|保证人|公证|婚前|结婚|领证|夫妻|继承|遗嘱|劳动关系|试用期|违约金|定金|著作权|商标权|民间借贷)/u.test(q))return false;
   if(/[\d\n《》]|[十百千万亿]元|[一二三四五六七八九十]+[年月日]|本案|案件|涉案|附件|材料中|上文|前面|继续|此前|截图|扫描|文件|原件|这份|这段/u.test(q))return false;
   if(/我方|我司|对方|当事人|我已|已经|甲方|乙方|签了|签过|已签|起诉|诉讼|庭审|仲裁|证据|判例|案例|争议|冲突|审查|比对|修订|新旧|施行|失效|生效日|时效|涉外|境外|香港|澳门|台湾/u.test(q))return false;
   if(/(?:我|他|她|我们|双方)(?:的)?(?:父母|房子|房产|名下|出资|借了|逾期)|债权转让|债务转移|(?:债务人|借款人)(?:破产|失联|下落不明)|放弃抗辩/u.test(q))return false;
@@ -686,13 +703,26 @@ const guaranteeTopics={681:'保证合同定义',685:'成立方式',687:'一般�
 const civilHint=n=>'第'+n+'条（'+guaranteeTopics[n]+'）';
 
 const lawReader='mcp__qx_knowledge__read_law';
-function lawReadRef({sessionId},row,hit){
+function ordinaryLocator(row,hit){
   const loc=hit?.locator;
   if(hit?.role!=='article_candidate'||hit.ambiguous!==false||hit.check_amendment||!loc||
-     Object.keys(loc).length!==4||loc.offset!==0||!row.context||Object.values(row.context).some(Boolean)||
-     loc.generation_id!==row.generation_id||!/^[a-f0-9]{32}$/.test(loc.generation_id)||
+     loc.offset!==0||!row.context||
+     typeof loc.generation_id!=='string'||loc.generation_id!==row.generation_id||!/^[a-f0-9]{32}$/.test(loc.generation_id)||
      ![loc.record_id,loc.fragment_id].every(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)))return;
+  return loc;
+}
+function lawReadRef({sessionId},row,hit){
+  const loc=ordinaryLocator(row,hit);
+  if(!loc||Object.keys(loc).length!==4||Object.values(row.context).some(Boolean))return;
   return createHash('sha256').update(JSON.stringify([sessionId,loc])).digest('hex').slice(0,12);
+}
+
+function datedLawKey(args){
+  if(typeof args?.query_date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(args.query_date)||
+     ![args.record_id,args.fragment_id].every(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id))||
+     Object.keys(args).some(k=>!['record_id','fragment_id','query_date','offset','limit'].includes(k))||
+     Object.hasOwn(args,'offset')&&args.offset!==0)return;
+  return JSON.stringify([args.record_id,args.fragment_id,args.query_date]);
 }
 
 // The model keeps its own short call. The native executor sees the original locator
@@ -702,21 +732,33 @@ function offerLawRefs(agent){
   // 0.3 captures exact definitions before pre-step. Project a schema only for this turn,
   // and translate a separate call list before Harness records or authorizes it.
   if(tools.selectRoot?.(agent)?.constructor.name!=='NativeToolRegistry')return;
-  const refs=new Map(),calls=new Set();
+  const refs=new Map(),calls=new Set(),generations=new Map();
   return {sessionId:session.id,refs,calls,
+    rememberDated(row,hit){
+      const loc=ordinaryLocator(row,hit);
+      if(!loc?.query_date||loc.query_date!==row.context.query_date||Object.keys(loc).length!==5||
+         Object.entries(row.context).some(([k,v])=>v&&k!=='query_date'))return;
+      const {generation_id,...args}=loc,key=datedLawKey(args);
+      if(key)generations.set(key,!generations.has(key)||generations.get(key)===generation_id?generation_id:null);
+    },
     describe(schemas){
       const reader=schemas.find(t=>t.name===lawReader);
       if(!reader)return;
       const {required,...parameters}=reader.parameters;
       reader.parameters={...parameters,properties:{...parameters.properties,read_ref:{type:'string'}}};
-      reader.description='候选有 read_ref 时只传 {"read_ref":"该短码"}，逐条调用。其他情况用完整 locator。'+reader.description;
+      reader.description='候选有 read_ref 时只传 {"read_ref":"该短码"}，逐条调用。否则复制完整 locator，保留 generation_id、record_id、fragment_id、日期和范围。'+reader.description;
     },
     expand(batch){
       return batch.map(call=>{
         if(call.name!==lawReader)return call;
         let args;try{args=JSON.parse(call.arguments);}catch{return call;}
-        const locator=refs.get(args?.read_ref)?.locator;
-        if(!locator||Object.keys(args).length!==1)return call;
+        let locator=refs.get(args?.read_ref)?.locator;
+        if(locator&&Object.keys(args).length!==1)return call;
+        if(!locator){
+          const generation_id=generations.get(datedLawKey(args));
+          if(!generation_id)return call;
+          locator={...args,generation_id};
+        }
         calls.add(call.id);
         return {...call,arguments:JSON.stringify(locator)};
       });
@@ -750,6 +792,13 @@ export function installKnowledgeProgress(ctx,inWorkflow){
     const matched=pinned&&pinned.project===now?.project&&pinned.revision===now?.revision;
     const audit=state.progress.lawAudit(matched?pinned.project:undefined);
     if(audit.consultedLibrary)return {...audit,binding:pinned,...state.expand&&{standaloneConsultation:true,
+      ...matched&&{consultationProvisions:state.progress.provisions,
+        reserveConsultationReview(){
+          if(activeSessions.get(sessionId)!==state||!state.expand||state.askedForSupplement||
+             state.progress.mode!=='open'||!state.progress.canAnswer)return false;
+          state.askedForSupplement=true;
+          return true;
+        }},
       ...matched&&state.directDraft&&{directDraft:true}}};
   });
   async function binding(id){
@@ -765,6 +814,7 @@ export function installKnowledgeProgress(ctx,inWorkflow){
     previous?.expand?.(true);
     previous?.release?.();
     previous?.removeLoader?.();
+    previous?.removeContext?.();
     if(session.id&&activeSessions.get(session.id)===previous)activeSessions.delete(session.id);
     turns.delete(session);
   }
@@ -776,8 +826,16 @@ export function installKnowledgeProgress(ctx,inWorkflow){
     if(state.claimed){state.expand?.();return;}
     state.claimed=true;
     const selection=agent.model?.current();
-    if(turn!==1||session.requestHeader?.()||selection?.provider!=='deepseek-official'||
-       !generalConsultation(message)||inWorkflow?.(session.id))return;
+    if(turn!==1||session.requestHeader?.()||selection?.provider!=='deepseek-official'||inWorkflow?.(session.id))return;
+    const question=message.content?.[0]?.text;
+    if(!generalConsultation(message)){
+      if(message.role==='user'&&message.source?.kind==='user'&&question&&complexFamily(question)){
+        const refs=consultationNeeds(question).map(n=>n.label);
+        state.removeContext=agent.ctx.systemPrompt.context({name:'qunxing:family-review',order:261,interpolate:false,
+          text:()=>'区分婚前婚后、出资性质、登记与还贷，按事实选择核对'+refs.join('、')+'。区分产权登记和协议效力，不能仅因加名推断各半。'});
+      }
+      return;
+    }
     const scope=ctx.bail?.('qx/knowledge/current-binding',session.id);
     if(scope?.revision!==0||scope.project!=='inbox'&&!/^task-[a-f0-9]{32}$/u.test(scope.project))return;
     const tools=agent.ctx.tools;
@@ -785,7 +843,6 @@ export function installKnowledgeProgress(ctx,inWorkflow){
     if(!allow.includes('mcp__qx_knowledge__search_law')||!allow.includes('mcp__qx_knowledge__read_law'))return;
     const release=tools.restrict({allow});
     state.shortReads=offerLawRefs(agent);
-    const question=message.content[0].text;
     const signing=/签字|签名|签署|签约|签订|签合同|签保证|盖章/u.test(question);
     if(signing&&/保证合同|保证人|一般保证|连带责任保证/u.test(question)){
       const definition=/(?:什么是|何为|如何理解)保证合同|保证合同(?:是什么(?=呢|[？?，,。；、\s]|$)|是?什么意思|的?(?:定义|含义|概念))/u.test(question);
@@ -793,10 +850,14 @@ export function installKnowledgeProgress(ctx,inWorkflow){
       state.shortAnswer=/简短|简要|简答|简明|简洁|简单说|简单介绍/u.test(question)&&
         !/详细|详尽|展开|例外|除外|举证|证明|放弃|拒绝权|先诉抗辩|(?:不要|不必|不用|别)简/u.test(question);
     }
+    state.targets=consultationNeeds(question).filter(n=>!state.signingArticles?.some(i=>n.key==='民法典'+i));
+    const family=marriageTopic.test(question);
     const removeContext=agent.ctx.systemPrompt.context({name:'qunxing:consultation',order:261,interpolate:false,
       text:()=> '一般咨询只核对核心依据。通常一次批量检索、一次批量读回原文即可答复。每个条号单独调用，独立调用放在同一步。只为影响主要结论的缺口补查。'+
         (state.shortAnswer&&!state.checklist?'用户要简答，正文约150字。':'用户要简答时，正文用一句通俗解释和三四个短要点，约200字。')+
-        '要清单时按事项分组，列具体材料和操作。不要自行推荐金额或期限，不把未核实的办理要求写成硬性条件。检索未命中只说明本次未查到。'+
+        '要清单时用 □ 分项列材料和操作。核对主体、举证责任及法定例外，区分建议与强制要求。不要自行推荐金额或期限。检索未命中只说明本次未查到。'+
+        (state.targets.length?'按问题同批核对'+state.targets.map(n=>n.label).join('、')+'，仅引用已读原文。':'')+
+        (family&&asksForChecklist(question)?'列可填写的资产、取得日期、登记人、出资、负债和凭证栏。区分公证和产权登记。涉及债务先认定是否共同，再看约定能否对抗债权人，注意婚前债务的举证例外。征信建议各自查询、自愿展示。':'')+
         (signing?'签署前咨询应一并核对合同成立方式、责任范围、期限与例外。看当事人身份和具体承诺，不能仅凭签字位置或文书标题断定责任。':'')+
         (state.signingArticles?
           (allow.includes('knowledge_start')?'首步先调用 knowledge_start 获取项目索引，可同时查不依赖索引的公开法条。读原文前核对索引。':'')+
@@ -811,7 +872,7 @@ export function installKnowledgeProgress(ctx,inWorkflow){
       // Only these short requests have an explicit set of core articles.
       const checklist=asksForChecklist(question);
       if(state.shortAnswer&&!checklist&&!/连带|区别|追偿|免责|无效/u.test(question))state.draftArticles=state.signingArticles;
-      else if(checklist&&!state.signingArticles&&/婚前财产|婚前协议/u.test(question)&&
+      else if(checklist&&!state.signingArticles&&state.targets.every(n=>['民法典1063','民法典1065'].includes(n.key))&&/婚前财产|婚前协议/u.test(question)&&
         !/详细|详尽|例外|举证|担保|股权|债权|债务|继承|赠与|彩礼/u.test(question))state.draftArticles=[1063,1065];
     }
     function restoreEffort(){
@@ -946,10 +1007,11 @@ export function installKnowledgeProgress(ctx,inWorkflow){
         const audit=state.progress.lawAudit(pinned?.project);
         const ready=!!state.expand&&state.progress.canAnswer&&!audit.pendingConductReads&&!audit.pendingRelatedReads;
         const gaps=[];
-        if(ready&&state.signingArticles){
-          for(const n of state.signingArticles)if(!state.progress.hasCivilArticle(normalizeArticle('第'+n+'条')))gaps.push(civilHint(n));
+        if(ready){
+          for(const n of state.signingArticles||[])if(!state.progress.hasProvision('民法典'+n))gaps.push(civilHint(n));
+          for(const item of state.targets)if(!state.progress.hasProvision(item.key))gaps.push(item.label);
           // New search dates can change the signature before any original is read.
-          if(gaps.length&&state.askedForSupplement)return decision;
+          if(gaps.length&&state.askedForSupplement&&!state.awaitingShortRead)return decision;
         }
         // A single batch can finish one read and discover another requested article.
         const fresh=[];
@@ -958,10 +1020,12 @@ export function installKnowledgeProgress(ctx,inWorkflow){
             if(hit?.requestedAt===step-1&&!state.progress.deny(lawReader,hit.locator))fresh.push(ref);
           }
         }
+        const closingBatch=state.awaitingShortRead&&!fresh.length;
+        if(closingBatch)state.awaitingShortRead=false;
         // Only one drafting step per consultation. A further tool call returns
         // to the original selection and can still expand the workbench.
         if(ready&&!fresh.length&&!gaps.length&&!state.progress.comparisonGuide()&&
-           state.draftArticles?.every(n=>state.progress.hasCivilArticle(normalizeArticle('第'+n+'条')))){
+           state.draftArticles?.every(n=>state.progress.hasProvision('民法典'+n))){
           state.directDraft=true;
           state.draftArticles=null;
         }
@@ -970,7 +1034,9 @@ export function installKnowledgeProgress(ctx,inWorkflow){
         state.notifiedDates=signature;
         const autoExcerpt=ready&&state.shortAnswer&&!state.checklist&&!gaps.length;
         const notice=await note(ready?'一般咨询原文已读':'法规查询的日期口径',matched=>matched&&ready?
-          (gaps.length?'签署要点尚缺民法典'+gaps.join('、')+'完整原文。优先读已有定位，必要时只补一批检索并读回，仍缺则简述限制。':
+          (closingBatch&&gaps.length?'核心依据够用就直接交付，未核对的事项保留限制，不得推定结论。':
+           gaps.length?(state.signingArticles?'签署要点尚缺民法典':'核心问题尚缺')+gaps.join('、')+'完整原文。'+
+           (fresh.length?'优先读本轮短码 '+fresh.join('、')+'。':'优先读已有定位。')+'只补一批必要检索并同批读回，仍缺则说明限制，避免作确定结论。':
            fresh.length?'刚按条号查到的候选还未读回。涉及核心依据的请用 read_ref 同批读回再答复，短码为 '+fresh.join('、')+'。无需另行搜索。':
            '核心依据够用就直接交付，不再搜索周边问题。')+
           '逐项对照已读原文和例外。未读条号不要列为依据，区分建议与法定义务，不推定法效。'+
@@ -982,12 +1048,13 @@ export function installKnowledgeProgress(ctx,inWorkflow){
           dates+'。这些日期是工具参数。请对照用户问题和已读案件材料，逐个核对有来源的行为时间；缺少行为日或查询日时留空。':
           '请按当前案件重新核对行为日和查询日。',autoExcerpt);
         if((gaps.length||fresh.length)&&notice.source.binding)state.askedForSupplement=true;
+        if(fresh.length&&notice.source.binding)state.awaitingShortRead=true;
         return {...decision,messages:[...decision.messages,notice]};
       }
+      const {failureCount}=state.progress;
+      if(state.warned===failureCount)return decision;
       const notice=await note('工具读取失败','先回答用户的问题。区分失败、零命中和已成功的读取，不自行合计工具次数。只说明影响判断的缺口，必要候选须读取原文。律所样本、模板和案件陈述须区分于正式法源。');
-      const details=notice.content.slice(1).map(block=>block.text).join('\n');
-      if(state.warned===details)return decision;
-      state.warned=details;
+      state.warned=failureCount;
       return {...decision,messages:[...decision.messages,notice]};
     }
     if(state.notified===mode)return decision;

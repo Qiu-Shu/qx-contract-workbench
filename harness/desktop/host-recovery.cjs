@@ -63,15 +63,15 @@ const reportEvents=new Set((
   'launcher_recovery_error launcher_recovery recovery_exhausted recovery_scheduled startup_timeout stop_requested '+
   'launcher_exception launcher_exit launcher_signal launcher_start launcher_lock_failed launcher_start_failed '+
   'case_memory_shutdown_unconfirmed case_memory_unavailable credential_unavailable initialization_complete '+
-  'initialization_start previous_boot_job_recovered service_listening connection_restore_error connection_restore_failed connection_restored_in_place '+
-  'desktop_exception desktop_exit desktop_quit desktop_start initial_connection_failed launcher_observed_exit '+
+  'initialization_start previous_boot_job_recovered interrupted_job_recovered service_listening connection_restore_error connection_restore_failed connection_restored_in_place '+
+  'desktop_exception desktop_exit desktop_quit desktop_start initial_connection_failed launcher_observed_exit web_gateway_missing '+
   'launcher_spawn_error manual_reconnect_failed startup_complete startup_phase startup_window_ready page_load_failed '+
   'page_script_error page_state preload_failed renderer_exit window_responsive window_unresponsive').split(' '));
 const errorNames=new Set(['Error','TypeError','SyntaxError','ReferenceError','RangeError','URIError','AbortError','TimeoutError']);
 const signals=new Set(['SIGTERM','SIGINT','SIGKILL','SIGABRT','SIGSEGV']);
 const exitReasons=new Set(['clean-exit','abnormal-exit','killed','crashed','oom','launch-failed','integrity-failure']);
 const errorCodes=new Set(['ENOENT','EACCES','EPERM','EADDRINUSE','ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOSPC',
-  'HOST_EXITED','SERVICE_UNAVAILABLE','STARTUP_TIMEOUT','PAGE_LOAD_FAILED','BACKUP_MAINTENANCE_REQUIRED']);
+  'HOST_EXITED','HOST_JOB_UNCONFIRMED','SERVICE_UNAVAILABLE','STARTUP_TIMEOUT','PAGE_LOAD_FAILED','BACKUP_MAINTENANCE_REQUIRED']);
 const phases=new Set(['checking','connecting','starting','opening','failed','initialized','unchanged','connected','ready',
   'recovering','disconnected','stopping','stopped','running','idle','page-ready','page-empty','page-loading','load-timeout']);
 

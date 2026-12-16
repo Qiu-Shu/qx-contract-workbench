@@ -8,13 +8,18 @@ const TOOL_HASHES={
   'hpatchz.exe':'9703c694b5955c576d9f0e26e98b60941f0bbb53b382b1f1988d75d461e580cb',
 };
 async function hash(file){const sum=createHash('sha256');for await(const chunk of createReadStream(file))sum.update(chunk);return sum.digest('hex');}
-// Keep I/O bounded across the larger Harness dependency tree and preserve discovery order.
+// Let a busy file occupy one slot instead of stalling the rest of the batch.
+// The default stays at eight. A larger libuv pool can service up to 48 streams.
 async function inBatches(items,visit){
-  for(let i=0;i<items.length;i+=8){
-    const batch=await Promise.allSettled(items.slice(i,i+8).map(visit));
-    const failure=batch.find(item=>item.status==='rejected');
-    if(failure)throw failure.reason;
-  }
+  const limit=Math.min(items.length,48,Math.max(8,Number(process.env.UV_THREADPOOL_SIZE)||0));
+  let next=0,failed=false;
+  const batch=await Promise.allSettled(Array.from({length:limit},async()=>{
+    while(!failed&&next<items.length){
+      try{await visit(items[next++]);}catch(error){failed=true;throw error;}
+    }
+  }));
+  const failure=batch.find(item=>item.status==='rejected');
+  if(failure)throw failure.reason;
 }
 async function inventory(directory){
   const result=new Map(),queue=[''];
@@ -73,9 +78,38 @@ async function prepareSharedPatch({oldDir,newDir,bases,verifiedNew,output,toolsD
   await fs.mkdir(output);
   const patchFile=path.join(output,'common.hdiff');
   await writePatch([...changes.values()],oldDir,newDir,output,toolsDir,patchFile);
-  return {changes,patchFile,sha256:await hash(patchFile),bytes:(await fs.stat(patchFile)).size};
+  const planFile=path.join(output,'common.json');
+  await fs.writeFile(planFile,JSON.stringify([...changes.values()]));
+  return {changes,patchFile,sha256:await hash(patchFile),bytes:(await fs.stat(patchFile)).size,
+    planFile,planSha256:await hash(planFile),nodes:new Map()};
 }
-async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,output,toolsDir,verifiedOld,verifiedNew,shared}){
+// The same transition occurs in several historical baselines. Never reuse a
+// delta just because the version label matches.
+async function nodeDelta(shared,change,oldDir,newDir,toolsDir){
+  const key=change.oldSha256+'-'+change.newSha256;
+  if(!shared.nodes.has(key)){
+    const dir=path.join(path.dirname(shared.patchFile),'node-'+shared.nodes.size);
+    await fs.mkdir(dir);
+    const file=path.join(dir,'node.hdiff');
+    await writePatch([change],oldDir,newDir,dir,toolsDir,file);
+    shared.nodes.set(key,{file,sha256:await hash(file),bytes:(await fs.stat(file)).size});
+  }
+  return shared.nodes.get(key);
+}
+// Upgrades to 0.2.29 could leave empty packages that don't appear in its file list.
+// Derive their names from the pinned pre-0.2.29 inventory, never from user data.
+function retiredModules(baseline,oldFiles,newFiles){
+  const dirs=new Set();
+  for(const files of [baseline,oldFiles,newFiles]){
+    for(const name of files.keys()){
+      for(let dir=path.posix.dirname(name);dir.startsWith('resources/workbench/node_modules/');dir=path.posix.dirname(dir)){
+        if(files===baseline)dirs.add(dir);else dirs.delete(dir);
+      }
+    }
+  }
+  return [...dirs].sort();
+}
+async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,output,toolsDir,verifiedOld,verifiedNew,shared,retiredBaseline}){
   for(const version of [fromVersion,toVersion])if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('Invalid release version');
   await verifyTools(toolsDir);
   await fs.mkdir(output,{recursive:true});
@@ -102,17 +136,24 @@ async function prepareIncrementalPackage({oldDir,newDir,fromVersion,toVersion,ou
       return c.omitPatchInput||c.oldSha256!==common.oldSha256||c.newSha256!==common.newSha256;
     }))throw Error('Shared delta does not match this baseline');
     await fs.link(shared.patchFile,path.join(output,'common.hdiff'));
+    await fs.link(shared.planFile,path.join(output,'common.json'));
   }
   const specific=shared?changes.filter(c=>!shared.changes.has(c.path)):changes;
-  await writePatch(specific,oldDir,newDir,output,toolsDir,patchFile);
+  const runtime=shared&&specific.find(c=>c.path==='resources/workbench/runtime/node.exe'&&c.oldSha256&&c.newSha256&&!c.omitPatchInput);
+  const node=runtime&&await nodeDelta(shared,runtime,oldDir,newDir,toolsDir);
+  if(node)await fs.link(node.file,path.join(output,'node.hdiff'));
+  await writePatch(specific.filter(c=>c!==runtime),oldDir,newDir,output,toolsDir,patchFile);
+  const retiredModuleDirs=fromVersion==='0.2.29'&&retiredBaseline?retiredModules(retiredBaseline,oldFiles,newFiles):[];
   const plan={schema:1,product:'cn.qunxing.harness.workbench',fromVersion,toVersion,patchSha256:await hash(patchFile),
-    ...(shared?{commonPatchSha256:shared.sha256}:{}),
-    baseMarker:{path:marker,sha256:oldFiles.get(marker).sha256},targetMarker:{path:marker,sha256:newFiles.get(marker).sha256},changes,
+    ...(retiredModuleDirs.length?{retiredModuleDirs}:{}),
+    ...(shared?{commonPatchSha256:shared.sha256,commonPlanSha256:shared.planSha256}:{}),
+    ...(node?{nodePatchSha256:node.sha256}:{}),
+    baseMarker:{path:marker,sha256:oldFiles.get(marker).sha256},targetMarker:{path:marker,sha256:newFiles.get(marker).sha256},changes:specific,
     bootstrapNode:{oldSha256:oldFiles.get('resources/workbench/runtime/node.exe')?.sha256,newSha256:newFiles.get('resources/workbench/runtime/node.exe')?.sha256},
     stats:{oldFiles:oldFiles.size,newFiles:newFiles.size,unchangedFiles,unchangedBytes,changedFiles:changes.length,
-      oldChangedBytes:changes.reduce((n,c)=>n+(oldFiles.get(c.path)?.size||0),0),newChangedBytes:changes.reduce((n,c)=>n+(newFiles.get(c.path)?.size||0),0),patchBytes:(await fs.stat(patchFile)).size+(shared?.bytes||0)}};
+      oldChangedBytes:changes.reduce((n,c)=>n+(oldFiles.get(c.path)?.size||0),0),newChangedBytes:changes.reduce((n,c)=>n+(newFiles.get(c.path)?.size||0),0),patchBytes:(await fs.stat(patchFile)).size+(shared?.bytes||0)+(node?.bytes||0)}};
   await fs.writeFile(planFile,JSON.stringify(plan,null,2)+'\n');
   await fs.copyFile(path.join(toolsDir,'hpatchz.exe'),path.join(output,'hpatchz.exe'));
-  return {planFile,patchFile,commonFile:shared?.patchFile,hpatchz:path.join(output,'hpatchz.exe'),stats:plan.stats};
+  return {planFile,patchFile,commonFile:shared?.patchFile,commonPlan:shared?.planFile,nodeFile:node?.file,hpatchz:path.join(output,'hpatchz.exe'),stats:plan.stats};
 }
 module.exports={prepareIncrementalPackage,prepareSharedPatch,inventory,hash,TOOL_HASHES};

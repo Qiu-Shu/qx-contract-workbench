@@ -9,6 +9,7 @@ const {load,sevenZip}=require('./toolchain.cjs');
 const lock=require('./bootstrap.lock.json');
 const runtime=require('./runtime-manifest.json');
 const {verifyRuntimeManifest}=require('./verify-runtime-manifest.cjs');
+const {omitWindowsFile,omittedExtras}=require('./stage-harness.cjs');
 const upstreamInputs=runtime.components.filter(c=>c.source==='upstream-artifact').flatMap(c=>[
   {file:c.file,url:c.url,cache:c.cache,sha256:c.sha256},
   {file:c.license,...c.licenseArtifact},
@@ -49,6 +50,7 @@ function overlay(source,target,manifest,relative='',omitAtRoot=''){
     if(excluded(entry.name)||entry.name===omitAtRoot)continue;
     if(entry.isSymbolicLink())throw Error('Source links are not distributable');
     const from=path.join(source,entry.name),to=path.join(target,entry.name),name=relative?relative+'/'+entry.name:entry.name;
+    if(entry.isFile()&&omitWindowsFile(name))continue;
     if(entry.isDirectory()){fs.mkdirSync(to,{recursive:true});overlay(from,to,manifest,name);}
     else if(entry.isFile()){fs.copyFileSync(from,to);manifest.push({source:path.relative(root,from).split(path.sep).join('/'),target:name,sha256:crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex')});}
   }
@@ -226,6 +228,14 @@ async function stageApplication(stage){
     await require('./stage-updater.cjs').stageUpdater(app,cache,download);
     const manifest=[];
     for(const folder of ['bridge','plugins','legacy'])overlay(path.join(root,folder),path.join(payload,folder),manifest,'resources/workbench/'+folder);
+    // A refresh may still have copies inherited from the pinned bootstrap.
+    if(!fs.existsSync(path.join(payload,'plugins/wechat/dsh-wechat-media-vscode-0.6.1.vsix')))throw Error('Missing current WeChat extension');
+    for(const name of omittedExtras){
+      const file=path.join(candidate,name);
+      if(!fs.existsSync(file))continue;
+      if(path.relative(fs.realpathSync(candidate),fs.realpathSync(file)).split(path.sep).join('/')!==name)throw Error('Redirected candidate file');
+      fs.unlinkSync(file);
+    }
     copyWorkspaceSeed(root,payload,manifest);
     copyMediaRegistry(path.join(root,'sources/media-source-registry.json'),payload,manifest);
     overlay(path.join(__dirname,'payload-config'),path.join(payload,'config'),manifest,'resources/workbench/config');

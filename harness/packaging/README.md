@@ -1,8 +1,8 @@
 # Windows x64 安装与发行构建
 
-Windows x64 正式版为 0.2.29，采用 Harness 0.3.0-rc.2。安装器支持空目录新装，以及沿原目录升级已锁定的 0.2.14～0.2.20、0.2.22、0.2.23 D11、0.2.24、0.2.25、0.2.26、0.2.27 和 0.2.28。构建时在 `QX_RELEASE_CACHE` 提供 0.2.20、0.2.22、0.2.23、0.2.24 和 0.2.25 的原安装器，其余基线可从发布页下载。文件名与摘要见 `bootstrap.lock.json`。0.2.22 的日用法库补丁、0.2.24 的日用检索修复及 0.2.25 日用修复通过程序文件摘要识别。[核验手动下载的安装器](../../README.md#安装包核验)
+Windows x64 正式版为 0.2.30，采用 Harness 0.3.0-rc.2。安装器支持空目录新装，以及沿原目录升级已锁定的 0.2.14～0.2.20、0.2.22、0.2.23 D11、0.2.24、0.2.25、0.2.26、0.2.27、0.2.28 和 0.2.29。构建时在 `QX_RELEASE_CACHE` 提供 0.2.20、0.2.22、0.2.23、0.2.24 和 0.2.25 的原安装器，其余基线可从发布页下载。文件名与摘要见 `bootstrap.lock.json`。0.2.22 的日用法库补丁、0.2.24 的日用检索修复及 0.2.25 日用修复通过程序文件摘要识别。[核验手动下载的安装器](../../README.md#安装包核验)
 
-0.2.29 更新沿用 0.2.19 的 Ed25519 签名身份。[0.2.29 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.29) · [0.2.19 发布记录](../docs/2026-11-15-0.2.19发布.md)
+0.2.30 更新沿用 0.2.19 的 Ed25519 签名身份。[0.2.30 正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.30) · [0.2.19 发布记录](../docs/2026-11-15-0.2.19发布.md)
 
 Windows 10/11 x64，当前 Windows 用户安装；自带 Node、Python、文档与浏览器工具运行环境。首次运行填写自己的模型配置。资料与加密设置位于 `%APPDATA%/QunxingHarness`，程序目录可自选；业务代码从运行配置取得根目录。
 
@@ -12,7 +12,7 @@ Windows 10/11 x64，当前 Windows 用户安装；自带 Node、Python、文档�
 
 ## 从源码打包
 
-在 Windows x64 上准备 Node 24.24.0、pnpm 11.25.0、npm、Git，建议为 14 份基线、构建和解包验证预留至少 60 GB 磁盘空间。以下均从 `harness` 目录执行，输出路径由你自行选择，不必安装到固定盘符。
+Windows x64 构建需要 Node 24.24.0、pnpm 11.25.0、npm 和 Git。建议为 15 份基线、构建和解包验证预留至少 60 GB 磁盘空间。以下均从 `harness` 目录执行，输出路径由你自行选择，不必安装到固定盘符。
 
 ```powershell
 npm ci --prefix packaging
@@ -38,7 +38,9 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 0.2.29 在同一份 NSIS 安装包中保留 14 个版本和 3 种曾部署的程序变体。打包时先逐个核对旧版目录。只有所有基线的旧摘要（含原先不存在的文件）和新摘要均相同的变更才进入 `common.hdiff`。每个版本的应用标记和旧部署变体涉及的文件单独处理。构建目录使用硬链接复用这份补丁，须位于支持硬链接的同一卷。分发只需完整安装器和相应校验文件。
 
-安装器先按旧程序字节匹配升级计划，核对两份补丁和原文件，在事务暂存目录内展开版本差异与共用差异。完整目标清单逐文件核对通过后才替换旧程序。计划不匹配、文件缺失或摘要不符时中止升级。历史单补丁事务沿用原来的恢复机制。
+0.2.30 将上述 17 条路径的共同变更清单保存为一份 `common.json`，按旧版 Node 摘要复用两份 `node.hdiff`。从 0.2.29 升级使用独立补丁，同时清理旧依赖中会遮挡新版模块的空目录。Windows x64 运行包排除指定的调试映射、其他平台二进制、历史扩展和开发文档，保留当前微信扩展、运行环境及许可证。
+
+安装器按旧程序字节匹配升级计划，核对所需清单、补丁和原文件，在事务暂存目录内展开差异。完整目标清单逐文件核对通过后才替换旧程序。计划不匹配、文件缺失或摘要不符时中止升级。事务日志保存合并后的清单，恢复时无需找回共用清单文件。历史单补丁事务沿用原来的恢复机制。
 
 复验 0.2.28 时可从 `harness` 运行 `node packaging/check-full-incremental.cjs <stage>/upgrade-bases/0.2.28 <output>/from-0.2.28 <独立测试目录>`。回放时请保留该版本的整个 `incremental` 目录，包含共用补丁。
 
@@ -46,7 +48,7 @@ node packaging/build.cjs ../.local/release-stage ../.local/release-output
 
 正式构建使用干净的源码提交，设置 `QX_RELEASE_CHANNEL=production`，并将 `QX_UPDATE_SIGNING_KEY` 指向与 `desktop/update-config.json` 公钥匹配的原 Ed25519 私钥。发布者保管私钥，客户端只需内置公钥即可验证更新清单。内部构建可生成 `latest.unsigned.yml` 供隔离测试。
 
-0.2.29 沿用 0.2.19 的签名方式。更新清单绑定安装器的大小和 SHA-512，下载后由客户端复核。本版安装器未加 Windows Authenticode 发布者签名，Windows 可能显示「未知发布者」。如后续使用 Windows 证书，可设置 `QX_WINDOWS_CERT_SHA1` 并提供 Windows SDK 的 `signtool.exe`，在生成差分和更新清单前完成应用与安装器签名。
+0.2.30 沿用 0.2.19 的签名方式。更新清单绑定安装器的大小和 SHA-512，下载后由客户端复核。本版安装器未加 Windows Authenticode 发布者签名，Windows 可能显示「未知发布者」。如后续使用 Windows 证书，可设置 `QX_WINDOWS_CERT_SHA1` 并提供 Windows SDK 的 `signtool.exe`，在生成差分和更新清单前完成应用与安装器签名。
 
 正式附件为安装器、`.blockmap`、已签名 `latest.yml` 与 `SHA256SUMS.txt`；Git 标签必须指向对应源码。发布前核对附件摘要、公钥验证和发布标签。
 

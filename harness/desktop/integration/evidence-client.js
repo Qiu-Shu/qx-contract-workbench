@@ -739,7 +739,31 @@ window.qxInstallEvidence=function(ctx,React){
       h('ul',null,missing.map((r,i)=>h('li',{key:i},r.reference&&referenceKind(r.reference)+' · ',r.reason))));
     return h('p',{className:'qx-evidence-hint'},'已核对固定版本原文。结论支持度与法律适用仍需复核。');
   }
-  function ReplyBoundary({sessionId,messageId,messageSeq,turn,children}){
+  function LawDisclosure({sections,links}){
+    const [notice,setNotice]=React.useState('');
+    const articles=[...new Set(sections.records.map(item=>item.reference))].map(ref=>links.get(ref));
+    async function copy(include){
+      const list=include?'\n\n法律依据（已读原文，适用条件仍须核对）\n'+articles.map(a=>a.label).join('\n'):'';
+      try{
+        await navigator.clipboard.writeText(sections.body+list);
+        setNotice(include?'已复制正文及法律依据':'已复制正文');
+      }catch{setNotice('未能写入剪贴板，请选中正文手动复制。')}
+    }
+    return h('div',{className:'qx-law-details'},
+      h('details',null,h('summary',null,'查看法律依据（'+articles.length+' 条）'),
+        h('ul',null,...articles.map(({href,label})=>h('li',{key:href},h('a',{href},label))))),
+      h('details',null,h('summary',null,'律师核验记录（'+sections.records.length+' 段）'),
+        h('p',null,'点选法条可回查原文、版本和来源。已核对引文文字，效力和适用条件仍须确认。'),
+        ...sections.records.map(({reference,quote},i)=>{
+          const {href,label}=links.get(reference);
+          return h('p',{key:i},'「'+quote+'」 ',h('a',{href},label));
+        })),
+      h('div',{className:'qx-evidence-turn'},
+        h('button',{type:'button',onClick:()=>copy(false)},'复制正文'),
+        h('button',{type:'button',onClick:()=>copy(true)},'复制正文及法律依据'),
+        h('span',{role:'status'},notice)));
+  }
+  function ReplyBoundary({sessionId,messageId,messageSeq,turn,children,lawText}){
     const {model}=useEvidence(sessionId),root=React.useRef(null);
     const message=model.messages.find(item=>item.id===messageId&&item.turn===turn&&(messageSeq===undefined||item.seq===messageSeq));
     React.useLayoutEffect(()=>{
@@ -800,11 +824,20 @@ window.qxInstallEvidence=function(ctx,React){
       else if(!quote&&source.status==='read-text'&&modelApi.hasSentence(source.text,citation.sentence))quote=citation.sentence;
       if(open(sessionId,source,{messageId,asOfSeq:message.seq,turn:message.turn,quote,context:citation.context},event,anchor)){event.preventDefault();event.stopPropagation()}
     }
-    const body=typeof children==='function'?children():children;
+    // Only collapse an exact, settled answer and references owned by that answer.
+    // A scope change or missing receipt returns to the original visible text.
+    const sections=lawText&&lawText===message?.text?window.qxCitationLayout?.lawAnswer?.(lawText):null;
+    const links=sections?.records.length&&receiptLinks(model,message);
+    const fold=links&&sections.records.every(({reference,quote})=>{
+      const source=links.get(reference)?.source;
+      return source?.lawReceipt&&source.fixedReceipt&&source.text?.includes(quote);
+    });
+    const body=typeof children==='function'?children(fold?sections.markdown:undefined):children;
     const local=message?.text&&(modelApi.explicitReferences?.(message.text,true).some(ref=>ref.reference)||
       model.localReads?.some(read=>read.turn===message.turn&&read.seq<message.seq));
     return h('div',{ref:root,className:'qx-evidence-answer',tabIndex:-1,'data-qx-evidence-message':messageId,onClickCapture:clicked},
-      body,local?h(CitationCheck,{key:sessionId+':'+message.seq,sessionId,seq:message.seq,lawHidden:model.hiddenLawTurns?.has(message.turn)}):null);
+      body,...(fold?[h(LawDisclosure,{key:sessionId+':law:'+message.seq,sections,links})]:[]),
+      local?h(CitationCheck,{key:sessionId+':'+message.seq,sessionId,seq:message.seq,lawHidden:model.hiddenLawTurns?.has(message.turn)}):null);
   }
   function TurnSources(props){
     const sessionId=props.useSession(session=>session.sessionId||session.id),{model}=useEvidence(sessionId);

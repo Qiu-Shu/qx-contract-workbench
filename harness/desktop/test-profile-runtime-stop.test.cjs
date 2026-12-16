@@ -105,7 +105,10 @@ if (process.argv[2] === 'fixture-launcher') {
       },25);
       console.log('dsh web: http://127.0.0.1:'+process.argv.at(-1)+'/?token=synthetic');
     `);
-    if(prepare)await prepare(data);
+    if(prepare){
+      try{await prepare(data);}
+      catch(error){fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});throw error;}
+    }
     const launcher=fork(__filename,['fixture-launcher'],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc'],
       env:{...process.env,QX_INSTALL_DATA:data,QX_PAYLOAD_ROOT:payload,DEEPSEEK_API_KEY:'synthetic',STOP_MODE:mode}});
     t.after(async () => {
@@ -156,6 +159,10 @@ if (process.argv[2] === 'fixture-launcher') {
     const same=bootIdentity({...stamp,systemStart:100000,systemProcess:null});
     assert.equal(same.started,stamp.started);
     assert.deepEqual(bootIdentity(stamp),same);
+    // On the affected machine, CIM's estimate drifted 9.438 s. PID 4 still started 2.819 s after the event.
+    assert.deepEqual(bootIdentity({...stamp,systemStart:90562,systemProcess:102819}),same);
+    assert.equal(bootIdentity({...stamp,systemStart:89999,systemProcess:102819}),null);
+    assert.equal(bootIdentity({...stamp,systemStart:90562,systemProcess:110001}),null);
     for(const change of [{systemStart:104000},{systemProcess:99000},{systemProcess:null},
       {systemStart:1000},{systemProcess:199900},{record:0},{machine:''}])
       assert.equal(bootIdentity({...stamp,...change}),null);
@@ -198,6 +205,51 @@ if (process.argv[2] === 'fixture-launcher') {
       f.signal('finish-cleanup');
       await f.switchToB();
       assert.equal(processAlive(f.worker),false);assert.equal(processAlive(f.backend),false);
+    });
+
+  test('only a lost running Windows job can be replaced on the same boot, never used as a shutdown receipt',
+    {skip:process.platform!=='win32',timeout:30000},async t=>{
+      const {readWindowsBoot,confirmedJob,interruptedWindowsJob}=require('./installed-stop.cjs');
+      const boot=await readWindowsBoot(),id=require('node:crypto').randomUUID();
+      assert.ok(boot);
+      const f=await fixture(t,'confirmed',async data=>{
+        const local=path.join(data,'.local'),descriptor=path.join(local,'host-job.json');
+        const receipt=path.join(local,'host-job-'+id+'.json');
+        const priorLauncher=spawn(process.execPath,['-e',''],{windowsHide:true});
+        const launcherPid=priorLauncher.pid;
+        await once(priorLauncher,'exit');
+        const wrapper=spawn(process.env.QX_TEST_PYTHON||'python',['-u',path.join(__dirname,'../bridge/host_job.py'),
+          receipt,process.execPath,'-e',"console.log(process.pid);setInterval(()=>{},1000)"],{windowsHide:true});
+        const exited=once(wrapper,'exit'),hostPid=wrapper.pid;
+        const record={hostPid,launcherPid,boot},state={hostPid,launcherPid,phase:'running',shutdownReceiptRequired:true};
+        const job={schema:2,id,boot,wrapperPid:hostPid};
+        fs.writeFileSync(descriptor,JSON.stringify(job));
+        fs.writeFileSync(path.join(local,'runtime.json'),JSON.stringify(record));
+        fs.writeFileSync(path.join(local,'host-state.json'),JSON.stringify(state));
+        let child;
+        try{
+          const [stdout]=await once(wrapper.stdout,'data');child=Number(stdout.toString().trim());
+          assert.ok(processAlive(child));
+          assert.equal(interruptedWindowsJob(data,boot,record,state),false,'wrapper still alive');
+        }finally{wrapper.kill();await exited;}
+        await until(()=>!processAlive(child),'kernel job still running');
+        assert.equal(confirmedJob(data),false);
+        assert.equal(interruptedWindowsJob(data,boot,record,state),true);
+        for(const [stamp,prior,phase] of [[null,record,state],[{...boot,record:boot.record+1},record,state],
+          [boot,{...record,hostPid:process.pid},state],[boot,record,{...state,phase:'stopping'}],
+          [boot,{...record,launcherPid:process.pid},{...state,launcherPid:process.pid}]]){
+          assert.equal(interruptedWindowsJob(data,stamp,prior,phase),false);
+        }
+        fs.writeFileSync(receipt,'{}');
+        assert.equal(interruptedWindowsJob(data,boot,record,state),false);
+        fs.unlinkSync(receipt);
+        await assert.rejects(stopInstalledHost(data,{confirmedTree:true}),/未切换/);
+      });
+      assert.notEqual(JSON.parse(fs.readFileSync(path.join(f.data,'.local/host-job.json'))).id,id);
+      assert.ok(hostEvents(f.data).some(e=>e.event==='interrupted_job_recovered'));
+      f.signal('finish-cleanup');
+      await f.switchToB();
+      assert.equal(processAlive(f.worker),false);
     });
 
   test('Windows supervisor replaces a failed child tree once and stops the replacement before switching profiles',

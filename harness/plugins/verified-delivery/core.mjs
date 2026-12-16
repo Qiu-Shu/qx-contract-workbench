@@ -11,6 +11,7 @@ import {hasBlankAcceptance} from './contract-form-observation.mjs';
 import {correctLawCallCounts,knowledgeDeliveryTurn,lawRecordHeader,unrefreshedLawAnswer,omittedDateInventory,reportsSearchContradiction,resolveExcerptRequests,sourceHeading,
  finalKnowledgeNotice,pendingConductIssues,pendingProvisionNotes,preparationChecklist,stoppedKnowledgeAnswer,templateGap} from './knowledge-summary.mjs';
 import {lawAuditNotes} from '../../desktop/integration/knowledge-budget.mjs';
+import {reviewConsultation} from '../../desktop/integration/consultation.mjs';
 import {stageQuestion,paymentQuestion} from '../../desktop/integration/template-selection.mjs';
 import {guardCitedAnswer} from '../knowledge/history.mjs';
 
@@ -361,7 +362,7 @@ function currentDraftOutcome(messages){
  }
  return pending;
 }
-export async function* guardStream(options,next,workspace,resolveBinding,recheck,checkAccess,resolveAudit){
+export async function* guardStream(options,next,workspace,resolveBinding,recheck,checkAccess,resolveAudit,revise){
  const pending=options.sessionId&&currentDraftOutcome(options.messages);
  if(pending){
   const scope=await resolveBinding?.(options.sessionId);
@@ -408,7 +409,7 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
     const usage=held.filter(c=>c.type==='usage');
     if(['aborted','error','max-tokens'].includes(chunk.reason.kind)){yield* usage;yield {type:'finish',reason:chunk.reason};return;}
     const fallback=turn.final&&!state&&turn.reads.size>0&&chunk.reason.kind==='tool-calls';
-    let text=null;
+    let text=null,review='';
     let currentPrivateReads=true;
     const checked=new Map();
     const read=request=>{
@@ -471,6 +472,10 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
       const inventory=new Set([...requests.inventory,...otherDates]);
       if(requests.articleGap&&!discrepancy&&cited.replacement===null)
         text=(text??requests.text)+'\n\n'+requests.articleGap;
+      if(!discrepancy&&!payment.prefix&&cited.replacement===null&&audit?.standaloneConsultation&&audit.consultationProvisions){
+       review=reviewConsultation(turn.question,requests.text,new Set(audit.consultationProvisions));
+       if(review)text=review+'\n\n'+(text??requests.text);
+      }
       if(inventory.size){
        text=[text??requests.text,lawRecordHeader,
         ...inventory].filter(Boolean).join('\n\n');
@@ -490,6 +495,30 @@ export async function* guardStream(options,next,workspace,resolveBinding,recheck
     options.signal?.throwIfAborted();
     if(!currentPrivateReads||current?.project!==scope.project||current.revision!==scope.revision||!await allowed()){
      yield* textChunks(scopeChanged);yield* usage;yield {type:'finish',reason:{kind:'stop'}};return;
+    }
+    // A new issue can first appear in the draft. Reuse the existing one-batch
+    // allowance and normal tool policy. Never retry a signed or private delivery.
+    if(review&&revise&&!state&&!turn.final&&!gaps.length&&!provisionNotes.length&&
+       options.provider==='deepseek-official'&&options.tools?.some(t=>t.name==='mcp__qx_knowledge__search_law')&&
+       turn.reads.size&&[...turn.reads.values()].every(r=>r?.receipt?.scope==='public_law')&&audit.reserveConsultationReview?.()){
+     const note={id:crypto.randomUUID(),role:'user',source:{kind:'qx-knowledge-budget',form:'notice',summary:'核对适用条件',binding:scope},
+      content:[{type:'text',text:'请修正以下问题后重新答复原问题。缺少关键依据时只补一批必要检索和读回，仍不确定就说明限制。不要重复原断言。\n'+review}]};
+     const revised=guardStream(options,()=>revise(note),workspace,resolveBinding,recheck,checkAccess,resolveAudit);
+     const first=usage.at(-1)?.usage;
+     let second;
+     for await(const part of revised){
+      if(part.type==='usage'){second=part.usage;continue;}
+      if(part.type==='finish'&&(first||second)){
+       const combined={...first,...second};
+       if(first&&second){
+        for(const k of Object.keys(combined))combined[k]=(first[k]||0)+(second[k]||0);
+        if(first.totalTokens==null||second.totalTokens==null)delete combined.totalTokens;
+       }
+       yield {type:'usage',usage:combined};
+      }
+      yield part;
+     }
+     return;
     }
     if(text===null){yield* held;yield chunk;return;}
     yield* textChunks(text);yield* usage;yield {type:'finish',reason:{kind:'stop'}};return;

@@ -443,6 +443,19 @@ test('saved references show Chinese labels and open the exact receipt independen
     return opened;
   };
   assert.equal(click(href(reference),label).sourceId,law.id);
+  const records=['公开建议。','**本轮独立核验的读取记录**','以下为本轮已读原文节选。对正文断言的支持范围及法律适用仍待核对。',
+    '《合成法》','「合成条文。」 '+reference].join('\n\n');
+  const fold=lawText=>{
+    let prose;
+    w.qxEvidenceReply({sessionId:'s',messageId:message.id,messageSeq:message.seq,turn:1,lawText,children:text=>{prose=text}});
+    return prose;
+  };
+  message.text=records;
+  assert.equal(fold(records),undefined,'never fold an unmatched quote');
+  law.text='合成条文。';
+  assert.equal(fold(records),'公开建议。');
+  assert.equal(fold(records+'改变正文'),undefined);
+  message.text=sentence;
   const renderedList=renderList().split('\n'),operation=(n)=>w.location.origin+'/#qx-law-operation-s-12-'+n;
   assert.deepEqual(renderedList,[
     '1. ['+label+']('+operation(5)+')（返还）——成功','2. ['+label+']('+operation(7)+')——成功',

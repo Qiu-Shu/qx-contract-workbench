@@ -16,11 +16,11 @@ const digest=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).dig
 function tree(root){
   const output={};const walk=dir=>{for(const item of fs.readdirSync(dir,{withFileTypes:true})){if(item.name.startsWith('.qx-update'))continue;const file=path.join(dir,item.name);if(item.isDirectory())walk(file);else{const s=fs.statSync(file);output[path.relative(root,file).split(path.sep).join('/')]={sha256:digest(file),id:s.ino,mtime:s.mtimeMs};}}};walk(root);return output;
 }
-function fixture(t,extra={}){
+function fixture(t,extra={},retired={}){
   const root=fs.mkdtempSync(path.join(temporaryRoot,'qx-incremental-test-'));
   t.after(()=>{assert.equal(path.dirname(root),temporaryRoot);assert.ok(path.basename(root).startsWith('qx-incremental-test-'));fs.rmSync(root,{recursive:true,force:true,maxRetries:3});});
   const app=path.join(root,'应用 中文 空格');fs.mkdirSync(path.join(app,'resources'),{recursive:true});
-  const initial={'QunxingWorkbench.exe':'synthetic unchanged exe','resources/app.asar':'synthetic 0.2.6','change.txt':'old content','delete.txt':'old deletion','z-unchanged.txt':'duplicate reusable content',...extra};
+  const initial={'QunxingWorkbench.exe':'synthetic unchanged exe','resources/app.asar':'synthetic 0.2.6','change.txt':'old content','delete.txt':'old deletion','z-unchanged.txt':'duplicate reusable content',...extra,...retired};
   for(const [name,content] of Object.entries(initial)){fs.mkdirSync(path.dirname(path.join(app,name)),{recursive:true});fs.writeFileSync(path.join(app,name),content);}
   const target={'QunxingWorkbench.exe':'synthetic unchanged exe','resources/app.asar':'synthetic 0.2.7','change.txt':'new content','new/added.txt':'new text','a-copy.txt':'duplicate reusable content','z-unchanged.txt':'duplicate reusable content',...extra};
   const old=path.join(root,'old-changes'),next=path.join(root,'new-changes');fs.mkdirSync(old);fs.mkdirSync(next);
@@ -48,6 +48,40 @@ test('changes-only native patch preserves unchanged file IDs and timestamps, inc
   assert.ok(!fs.existsSync(path.join(f.app,'.qx-update-transaction/backup/z-unchanged.txt')));
   assert.equal(finalizeUpdate({installDir:f.app}).status,'finalized');assert.ok(!fs.existsSync(path.join(f.app,'.qx-update-transaction')));
 });
+test('ESM resolves hoisted dependencies after upgrade, rollback and replay',{skip:!native},async t=>{
+  const dir='resources/workbench/node_modules',client=dir+'/@deepseek-ai/dsh-api-gateway';
+  const nested=client+'/node_modules/ws',other=client+'/node_modules/other';
+  const f=fixture(t,{
+    [client+'/start.mjs']:"import value from 'ws';console.log(value)",
+    [dir+'/ws/index.js']:"module.exports='hoisted'",
+    [other+'/personal.txt']:'keep me'
+  },{[nested+'/index.js']:"module.exports='nested'",[nested+'/lib/old.js']:'',[other+'/index.js']:'old'});
+  const run=()=>spawnSync(process.execPath,[path.join(f.app,client,'start.mjs')],{encoding:'utf8',windowsHide:true}).stdout.trim();
+  assert.equal(run(),'nested');
+  await applyUpdate(f.args);
+  assert.equal(run(),'hoisted');
+  assert.equal(fs.existsSync(path.join(f.app,nested)),false);
+  assert.equal(recoverUpdate(f.args).status,'recovered');
+  assert.equal(run(),'nested');
+  await applyUpdate(f.args);finalizeUpdate(f.args);
+  fs.mkdirSync(path.join(f.app,nested,'lib'),{recursive:true});
+  assert.equal((await applyUpdate(f.args)).alreadyApplied,true);
+  assert.equal(run(),'hoisted');
+  assertTarget(f);
+});
+test('upgrading a 0.2.29 installation prunes only recorded empty dependencies',{skip:!native},async t=>{
+  const f=fixture(t),prefix='resources/workbench/node_modules/a/node_modules/';
+  for(const n of ['ws/lib','unmanaged','zod'])fs.mkdirSync(path.join(f.app,prefix+n),{recursive:true});
+  fs.writeFileSync(path.join(f.app,prefix+'zod/keep.txt'),'unchanged');
+  f.plan.fromVersion='0.2.29';f.plan.toVersion='0.2.30';
+  f.plan.retiredModuleDirs=['ws','ws/lib','zod'].map(n=>prefix+n);f.save();
+  await applyUpdate(f.args);finalizeUpdate(f.args);
+  assert.equal(fs.existsSync(path.join(f.app,prefix+'ws')),false);
+  assert.ok(fs.existsSync(path.join(f.app,prefix+'unmanaged')));
+  assert.equal(fs.readFileSync(path.join(f.app,prefix+'zod/keep.txt'),'utf8'),'unchanged');
+  for(const name of ['../outside','resources/workbench/node_modules','resources/personal',prefix+'../other'])
+    assert.throws(()=>validatePlan({...f.plan,retiredModuleDirs:[name]}));
+});
 test('native patch supports extended-length transaction paths',{skip:!native||process.platform!=='win32'},async t=>{
   const f=fixture(t),nested=path.join(f.root,'long-path-'.repeat(18)),app=path.join(nested,'应用 中文 空格');
   fs.mkdirSync(nested,{recursive:true});fs.renameSync(f.app,app);f.app=app;f.args.installDir=app;
@@ -60,13 +94,16 @@ test('metadata retry is idempotent before and after finalize',{skip:!native},asy
   finalizeUpdate({installDir:f.app});assert.equal((await applyUpdate(f.args)).alreadyApplied,true);assert.deepEqual(tree(f.app),before);
 });
 test('finalized cleanup errors remain successful and never roll committed files back',{skip:!native},async t=>{
-  const f=fixture(t);await applyUpdate(f.args);const installed=tree(f.app),original=fs.rmSync;
+  const nested='resources/workbench/node_modules/a/node_modules/ws';
+  const f=fixture(t,{},{[nested+'/index.js']:'old'});await applyUpdate(f.args);const installed=tree(f.app),original=fs.rmSync;
   fs.rmSync=function(file,...args){if(String(file).includes('.qx-update-transaction')){const error=Error('synthetic antivirus lock');error.code='EPERM';throw error;}return original.call(fs,file,...args);};
   try{
     const finalized=finalizeUpdate({installDir:f.app});assert.equal(finalized.status,'finalized');assert.equal(finalized.cleanupPending,true);
     const recovered=recoverUpdate({installDir:f.app});assert.equal(recovered.status,'finalized');assert.equal(recovered.cleanupPending,true);
     assert.deepEqual(tree(f.app),installed);
+    fs.mkdirSync(path.join(f.app,nested),{recursive:true});
     assert.equal((await applyUpdate(f.args)).cleanupPending,true);
+    assert.equal(fs.existsSync(path.join(f.app,nested)),false);
   }finally{fs.rmSync=original;}
   assert.equal(finalizeUpdate({installDir:f.app}).status,'finalized');assert.deepEqual(tree(f.app),installed);
 });

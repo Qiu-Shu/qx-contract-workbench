@@ -2,9 +2,16 @@
 
 庭序是面向律师的 Windows 桌面工作台。在案件对话中添加合同或卷宗，可以审查条款、回看引文对应的原件、整理材料，也可以起草 Word 文书并保留修改前的版本。
 
-**庭序 律师 AI 0.2.29** 适用于 Windows 10/11 x64。[下载安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.29/Qunxing-Workbench-0.2.29-Setup.exe) · [正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.29) · [桌面使用说明](harness/README.md)
+**庭序 律师 AI 0.2.30** 适用于 Windows 10/11 x64。[下载安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.30/Qunxing-Workbench-0.2.30-Setup.exe) · [正式发布页](https://github.com/Qiu-Shu/qx-contract-workbench/releases/tag/v0.2.30) · [桌面使用说明](harness/README.md)
 
-已安装 0.2.28 的用户可在工作台内检查更新，也可退出程序后沿原目录安装。
+已安装 0.2.29 的用户可在工作台内检查更新。若 0.2.29 停在“Failed to load plugins”页面，请先退出工作台，再用完整安装器沿原程序目录升级，无需卸载。
+
+## 0.2.30 更新
+
+- **启动恢复**　修复部分旧版本升级后插件无法加载的问题。升级时只清理已确认废弃的空依赖目录。
+- **法律咨询**　修复部分法规原文读取缺少索引版本参数的问题。独立咨询按问题核对相关法条、例外和举证责任，重要条件未核实时保留提示。
+- **查看与复制**　支持展开法律依据和律师核验记录，点击法条回看原文。可选“复制正文”或“复制正文及法律依据”，普通复制不带内部法条编号。
+- **安装包**　完整安装器约 736.9 MB，比 0.2.29 缩小 30.29%。保留 15 个旧版本的升级路径。[变更与验证范围](harness/packaging/release-notes.md)
 
 ## 0.2.29 更新
 
@@ -44,17 +51,17 @@ Windows 意外关机后，重新打开庭序即可自动恢复后台，无需手
 
 ### 安装包核验
 
-0.2.29 的 Windows x64 完整安装器为 1,057,162,733 字节，SHA-256 为 `882e34b769aa864c30d43f8c45225dd0e7ad1993c9f477ff6b936e73730a1e5b`。[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.29/Qunxing-Workbench-0.2.29-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.29/SHA256SUMS.txt)
+0.2.30 的 Windows x64 完整安装器为 736,923,589 字节，SHA-256 为 `ee09624e22d702775ab422f3bac7edab51758df18ac1202374bb19281eb028cc`。[下载完整安装器](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.30/Qunxing-Workbench-0.2.30-Setup.exe) · [下载校验清单](https://github.com/Qiu-Shu/qx-contract-workbench/releases/download/v0.2.30/SHA256SUMS.txt)
 
-从 0.2.28 在工作台内检查更新时，客户端会优先复用旧安装器。本机回放差分下载时传输了 592,332,744 字节，比完整包节省 43.97%。旧安装器缓存缺失或差分下载失败时，可能需要下载完整包。
+从 0.2.29 更新且旧安装器缓存可用时，本机差分下载回放传输 158,232,809 字节，比完整包少 78.53%。缓存缺失或差分下载失败时会尝试下载完整包。
 
 从同一发布条目取得安装器与 `SHA256SUMS.txt`，用 PowerShell 计算下载文件的 SHA-256，与清单中同名文件的摘要逐字比较。可在文件所在目录执行以下命令。
 
 ```powershell
-Get-FileHash .\Qunxing-Workbench-0.2.29-Setup.exe -Algorithm SHA256
+Get-FileHash .\Qunxing-Workbench-0.2.30-Setup.exe -Algorithm SHA256
 ```
 
-工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.29 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
+工作台沿用 0.2.19 的 Ed25519 公钥验证更新清单，再核对安装器的大小和 SHA-512。0.2.30 的 Windows 安装器未加 Authenticode 发布者签名，系统可能显示「未知发布者」。[版本说明](harness/packaging/release-notes.md)
 
 ## 源码与文档
 

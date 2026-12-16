@@ -342,16 +342,65 @@ test('a read ref needs an admitted search result, a unique ordinary article and 
   return JSON.parse((hooks.get('qx/knowledge/law-refs')(agent)?.expand(calls)??calls)[0].arguments);
  };
  assert.deepEqual(expand(),one);
- const pair=(id,seq,parents)=>{
+ const pair=(id,seq,parents,result=page)=>{
   emit('tool/call',seq,{callId:id,name:search,arguments:'{}'});
-  emit('tool/result',seq+1,{message:{role:'tool',toolCallId:id,source:{kind:'tool',callId:id},content:page.content}},parents);
+  emit('tool/result',seq+1,{message:{role:'tool',toolCallId:id,source:{kind:'tool',callId:id},content:result.content}},parents);
  };
  pair('unlinked',2,[1]);assert.deepEqual(expand(),one);
  pair('s',4,[4]);assert.deepEqual(expand(),loc);
+ const query_date='2026-12-15',dated={...loc,query_date};
+ const candidate={...hit,locator:dated},datedPage=issue([candidate],{query_date});
+ assert.ok(!datedPage.structuredContent.matches[0].read_ref);
+ const args={record_id:loc.record_id,fragment_id:loc.fragment_id,query_date,limit:1200};
+ const fill=(params=args)=>{
+  const calls=[{id:'dated',name:read,arguments:JSON.stringify(params)}];
+  const expanded=hooks.get('qx/knowledge/law-refs')(agent)?.expand(calls)??calls;
+  assert.deepEqual(JSON.parse(calls[0].arguments),params);
+  return JSON.parse(expanded[0].arguments);
+ };
+ pair('bad',6,[3],datedPage);assert.deepEqual(fill(),args);
+ pair('ambiguous',8,[8],issue([{...candidate,ambiguous:true}],{query_date}));assert.deepEqual(fill(),args);
+ pair('dated-search',10,[10],datedPage);
+ assert.deepEqual(fill(),{...args,generation_id:loc.generation_id});
+ for(const diff of [{generation_id:''},{generation_id:'f'.repeat(32)},{query_date:'2025-01-01'},{offset:1},{region:'上海'},
+  {read_ref:first.read_ref},{fragment_id:'f'.repeat(64)},{conduct_date:query_date}]){
+  const other={...args,...diff};assert.deepEqual(fill(other),other);
+ }
+ const newer=structuredClone(datedPage.structuredContent);
+ newer.generation_id=newer.matches[0].locator.generation_id='f'.repeat(32);
+ pair('new',12,[12],{content:[{type:'text',text:JSON.stringify(newer)}]});
+ pair('again',14,[14],datedPage);assert.deepEqual(fill(),args);
  scope={project:'inbox',revision:1};
  assert.equal((await permit(read,'r',loc)).kind,'deny');
- emit('turn/end',6);
+ assert.equal((await permit(read,'dated',dated)).kind,'deny');
+ emit('turn/end',16);
  assert.deepEqual(expand(),one);
+ assert.deepEqual(fill(),args);
+});
+
+test('only a matching linked law receipt resolves a missing generation, with failures retained in the audit',()=>{
+ const p=createKnowledgeProgress(),generation_id='a'.repeat(32);
+ const request=i=>({record_id:'b'.repeat(64),fragment_id:i.repeat(64),query_date:'2026-12-15',limit:1200});
+ let seq=0;
+ function readBack(args,{fail=false,owner='inbox',linked=true,ref=args}={}){
+  const id=String(++seq),base={turn:1,step:fail?2:3};
+  p.observe({type:'tool/call',seq,data:{...base,name:read,callId:id,arguments:JSON.stringify(args)}});
+  const text=fail?'1 validation error for read_lawArguments\ngeneration_id\n  Field required':
+   JSON.stringify({state:'read',receipt:{kind:'law',receipt_sha256:args.fragment_id,native_ref:{...ref,quote:'合成条款'},
+    quality:{context:{query_date:args.query_date}}}});
+  p.observe({type:'tool/result',sourceEventSeqs:linked?[seq]:[],seq:++seq,data:{...base,
+   message:{role:'tool',toolCallId:id,source:{kind:'tool',callId:id},isError:fail,content:[{type:'text',text}]}}},owner,true);
+ }
+ for(const i of ['c','d','e'])readBack(request(i),{fail:true});
+ for(const i of ['e','c'])readBack({...request(i),generation_id});
+ const last={...request('d'),generation_id};
+ readBack({...last,query_date:'2025-01-01'});
+ readBack(last,{owner:'another'});readBack(last,{linked:false});readBack(last,{ref:{...last,generation_id:'f'.repeat(32)}});
+ assert.equal(p.hasFailures,true);
+ readBack(last);
+ assert.equal(p.hasFailures,false);
+ assert.match(p.outcomeSummary(),/失败/);
+ assert.match(p.outcomeSummary(),/已读原文/);
 });
 
 test('a new exact candidate returned beside a successful read is not treated as a completed checklist',async t=>{
@@ -449,7 +498,11 @@ test('only a standalone consultation gets low effort, restored on expansion, fol
  assert.deepEqual(await run({prompt:'我司已经违约，保证合同有哪些补救办法？'}),['high']);
  assert.deepEqual(await run({prompt:'什么是保证合同？请结合债务人破产和主债权转让论证。'}),['high']);
  assert.deepEqual(await run({prompt:'什么是保证合同？用高思考模式。'}),['high']);
+ for(const prompt of ['什么是婚前财产？','婚前财产公证要带什么？','结婚前有哪些法律注意事项？'])
+  assert.deepEqual(await run({prompt}),['low'],prompt);
  for(const prompt of ['什么是保证合同？我给朋友签了担保，他没还款，能否拒付？',
+  '婚前买房涉及父母出资、共同还贷和房产加名，有哪些注意事项？',
+  '婚前共同买房出资五十万元，离婚如何处理？',
   '婚前财产准备清单，房子是我父母出资买的，写在他名下，该怎么办？',
   '什么是保证合同？主债权转让后原保证人是否免责？请简短说明。',
   '签保证合同需要注意什么？债务人破产，保证人放弃抗辩，简要说明。',
@@ -507,7 +560,8 @@ test('short advice keeps low effort through drafting and condenses only the veri
  }
  assert.deepEqual(await run({follow:true,brief:true}),['low','low','high']);
  assert.deepEqual(await run({prompt:'签保证合同时需要注意什么？请简短说明。',articles:[685,687],brief:true}),['low','low']);
- assert.deepEqual(await run({prompt:list,articles:[1065,1063],brief:true}),['low','low']);
+ // The broad question includes debt. Two property provisions no longer authorize a short draft.
+ assert.deepEqual(await run({prompt:list,articles:[1065,1063]}),['low','low']);
  assert.deepEqual(await run({expand:true,brief:true}),['low','low','high']);
  assert.deepEqual(await run({extra:true,brief:true}),['low','low','low']);
  assert.deepEqual(await run({articles:[681,685]}),['low','low']);
@@ -635,7 +689,7 @@ test('the first batch covers a requested definition without adding it to signing
     ['保证合同是什么？签字前要注意什么？请详细说明，不要简答。',[681,685,687],true],
     ['签保证合同前，简要说说一般保证的法定例外有哪些？',[685,687],true],
     ['一般来说，签保证合同前，简要说明谁举证和谁可以放弃拒绝权？',[685,687],true],
-    ['签订保证合同需要注意什么？',[685,687]],['什么是保证合同？',[]],['婚前财产公证要带什么？',[]]]){
+    ['签订保证合同需要注意什么？',[685,687]],['什么是保证合同？',[681]],['婚前财产公证要带什么？',[]]]){
   let step=0,first,notice;
   const withIndex=prompt===both;
   const run=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
@@ -1054,5 +1108,57 @@ test('a wider read leaves the registered provision open until a scoped exact rec
    const g=setup(false),v=original(null);damage(v.receipt);
    g.send({...request(null),record_id:v.receipt.native_ref.record_id,generation_id:v.receipt.native_ref.generation_id},v);
    g.addAnchor();assert.deepEqual(g.open(),[]);
+ }
+});
+test('spoken pre-marriage checklists get one scoped prompt for missing sources and keep risk notes visible',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-wedding-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const prompt='结婚之前，比如说财产公证，给一份列表儿清单，还有什么法律上的注意事项？';
+ const inputs=[];
+ const r=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+  caseId:'inbox',model:'deepseek-flash',reasoningEffort:'high',prompt,tools:[read,search].map(describe),
+  async respond({reasoningEffort,messages}){
+   assert.equal(reasoningEffort,'low');
+   inputs.push(messages);
+   if(inputs.length===1)return {blocks:[1062,1063,1065].map(n=>call(read,n).blocks[0])};
+   if(inputs.length===2)return call(read,1064);
+   return text('双方可以互查征信报告。婚前债务一律由配偶举证。');
+  },async execute(name,{query}){
+   const n=query.slice(2),article='第'+n+'条',quote=article+' 模拟。',citation_id=n.padStart(64,'c');
+   return {is_error:false,result:{state:'read',citation_label:'LAW:'+citation_id,receipt:{kind:'law',scope:'public_law',receipt_sha256:n.padStart(64,'a'),
+    native_ref:{title:'中华人民共和国民法典',article,citation_id,quote,fragment_role:'article_candidate',ambiguous:false},
+    coverage:{start:0,end:quote.length,fragment_start:0,fragment_end:quote.length,next:null},quality:{context:{},flags:[],relations:[]}}}};
+  }});
+ assert.equal(r.termination,'completed');
+ const context=inputs[0].flatMap(m=>m.content.map(b=>b.text)).join('\n');
+ assert.match(context,/第1064条/);assert.match(context,/第33条/);assert.match(context,/□/);
+ const notes=inputs.at(-1).filter(m=>m.source?.kind==='qx-knowledge-budget'&&m.content[0].text.includes('尚缺'));
+ assert.equal(notes.length,1);assert.match(notes[0].content[0].text,/第1064条/);
+ assert.doesNotMatch(notes[0].content[0].text,/尚缺[^。]*1065条/u);
+ assert.match(r.finalText,/适用条件待核/);assert.match(r.finalText,/书面同意/);
+ assert.doesNotMatch(r.finalText,/尚未完整核对[^。]*1064条/u);
+});
+
+test('a new issue raised in the draft can trigger one revision through the same scoped provider',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'qx-revise-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ for(const persist of [true,false]){
+  let steps=0,advice;
+  const reply='婚前财产协议必须公证。';
+  const r=await runAgent({workspace:dir,skillsRoot:resolve(import.meta.dirname,'../../config/skills'),provider:'deepseek-official',
+   caseId:'inbox',model:'deepseek-flash',reasoningEffort:'high',prompt:'什么是婚前财产？',tools:[read,search].map(describe),
+   async respond({messages}){
+    if(++steps===1)return call(read,1063);
+    if(steps===2)return text(reply);
+    advice=messages.at(-1).content[0].text;
+    return text(persist?reply:'办理公证的材料请向办理机构确认。');
+   },async execute(){
+    const article='第一千零六十三条',quote=article+' 合成。',citation_id='1'.repeat(64);
+    return {is_error:false,result:{state:'read',citation_label:'LAW:'+citation_id,receipt:{kind:'law',scope:'public_law',receipt_sha256:'2'.repeat(64),
+      native_ref:{title:'民法典',article,citation_id,quote,fragment_role:'article_candidate',ambiguous:false},
+      coverage:{start:0,end:quote.length,fragment_start:0,fragment_end:quote.length,next:null},quality:{context:{},flags:[],relations:[]}}}};
+   }});
+  assert.equal(r.termination,'completed');assert.equal(steps,3);
+  assert.match(advice,/公证.*核实/u);
+  if(persist)assert.match(r.finalText,/适用条件待核/u);
+  else assert.equal(r.finalText,'办理公证的材料请向办理机构确认。');
  }
 });

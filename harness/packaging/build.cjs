@@ -70,15 +70,17 @@ await build({publish:'never',projectDir:path.join(stage,'app'),prepackaged,
     const toolsDir=await ensureHdiffTools(SEVEN_ZIP);
     const upgrades=require('./bootstrap.lock.json').upgradeBases||[];
     const exclude=new Set(upgrades.flatMap(base=>base.deployedBaseline?Object.keys(require('./'+base.deployedBaseline.file)):[]));
-    const shared=await prepareSharedPatch({oldDir:baseDir,newDir:appOutDir,bases:[verifiedBase,...verifiedUpgrades.values()],
+    // 0.2.29 already contains the RC2 dependency tree. It needs a small independent patch.
+    const previous=upgrades.filter(base=>base.version!=='0.2.29');
+    const shared=await prepareSharedPatch({oldDir:baseDir,newDir:appOutDir,bases:[verifiedBase,...previous.map(base=>verifiedUpgrades.get(base.version))],
       verifiedNew:verifiedCandidate,exclude,toolsDir,output:path.join(output,'common')});
     if(shared)console.log('Shared upgrade changes: '+shared.changes.size+' files, '+shared.bytes+' bytes.');
     const incremental=await prepareIncrementalPackage({shared,oldDir:baseDir,newDir:appOutDir,fromVersion:baseVersion,toVersion:packageInfo.version,output:path.join(output,'incremental'),toolsDir,verifiedOld:verifiedBase,verifiedNew:verifiedCandidate});
     const additionalIncrementals=[];
     for(const base of upgrades){
       const original=verifiedUpgrades.get(base.version);
-      const options={shared,oldDir:path.join(stage,'upgrade-bases',base.version),newDir:appOutDir,
-        fromVersion:base.version,toVersion:packageInfo.version,toolsDir,verifiedNew:verifiedCandidate};
+      const options={shared:previous.includes(base)?shared:null,oldDir:path.join(stage,'upgrade-bases',base.version),newDir:appOutDir,
+        fromVersion:base.version,toVersion:packageInfo.version,toolsDir,verifiedNew:verifiedCandidate,retiredBaseline:verifiedBase};
       additionalIncrementals.push(await prepareIncrementalPackage({...options,verifiedOld:original,
         output:path.join(output,'from-'+base.version,'incremental')}));
       if(base.deployedBaseline){

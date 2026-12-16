@@ -7,7 +7,7 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {createSupervisor,createEventLog,observeHarnessOutput}=require('./host-recovery.cjs');
 const {createCaseMemoryRuntime}=require('./case-memory-runtime.cjs');
-const {readWindowsBoot,earlierWindowsBoot,previousBootJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,claimLauncher,inspectLauncher,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
+const {readWindowsBoot,earlierWindowsBoot,previousBootJob,interruptedWindowsJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,readControl,claimLauncher,inspectLauncher,stopRuntime,stopInstalledHost,restartRuntime}=require('./installed-stop.cjs');
 const {migrateInstalledBrand,migrateInstalledMedia,migrateInstalledLazyTools,relocateInstalledPaths,migrateInstalledAgentDesktop,migrateInstalledVerifiedDelivery,migrateInstalledSkillRoots}=require('./installed-migrations.cjs');
 const {migrateInstalledKnowledge,migrateInstalledPrivacy,migrateInstalledContentWatch,migrateInstalledFeishu,migrateInstalledContract,migrateInstalledTemplateDrafting,migrateInstalledModelRecovery,migrateInstalledSkillFixes,migrateInstalledSkillQuality,migrateInstalledPublicLawInstruction,migrateInstalledLegalSearch,migrateInstalledCaseMemory}=require('./installed-migrations.cjs');
 
@@ -166,7 +166,9 @@ async function runOwnedHost({payload,data,store,app,platform=null},launcherGener
   const local=path.join(data,'.local'),runtimePath=path.join(local,'runtime.json');
   let supervisor,readyUrl=null;
   // Preserve the browser origin across launcher restarts when its previous port is still free.
-  const port=await freePort(readHostRecord(data)?.port);
+  let prior=readHostRecord(data);
+  const priorState=readHostState(data);
+  const port=await freePort(prior?.port);
   const controlToken=randomBytes(32).toString('hex');
   const control=http.createServer((request,response)=>{
     if(request.headers.authorization!==`Bearer ${controlToken}`){response.writeHead(403).end();return;}
@@ -237,9 +239,11 @@ async function runOwnedHost({payload,data,store,app,platform=null},launcherGener
       if(windows){
         const clean=confirmedJob(data,true);
         waitingForBoot=!clean&&!boot;
-        if(!clean&&!previousBootJob(data,boot))throw Error('Previous runtime shutdown is unconfirmed');
+        const interrupted=!clean&&interruptedWindowsJob(data,boot,prior,priorState);
+        if(!clean&&!interrupted&&!previousBootJob(data,boot))throw Object.assign(Error('Previous runtime shutdown is unconfirmed'),{code:'HOST_JOB_UNCONFIRMED'});
         writeJson(descriptor,{...job,wrapperPid:null},{flush:true});
-        if(!clean)events('previous_boot_job_recovered');
+        prior=null;
+        if(!clean)events(interrupted?'interrupted_job_recovered':'previous_boot_job_recovered');
         args.unshift('-u',path.join(payload,'bridge/host_job.py'),path.join(local,'host-job-'+id+'.json'),runtime.node);
       }
       const child=spawn(windows?runtime.python:runtime.node,args,{

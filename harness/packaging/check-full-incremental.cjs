@@ -2,8 +2,9 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
 const {hash}=require('./incremental-package.cjs');
-const {applyUpdate,finalizeUpdate}=require('./incremental-install.cjs');
+const {applyUpdate,finalizeUpdate,readPlan,validatePlan}=require('./incremental-install.cjs');
 async function main(){
   const base=path.resolve(process.argv[2]),release=path.resolve(process.argv[3]);
   const parent=path.resolve(process.argv[4]||path.join(__dirname,'../.local/install-speed-check'));
@@ -11,7 +12,8 @@ async function main(){
   assert.ok(!parent.startsWith(base+path.sep)&&parent!==base,'Test output must be outside the immutable base');
   const out=path.join(parent,'full-apply-'+Date.now());fs.mkdirSync(out);
   const planFile=path.join(release,'incremental/plan.json');
-  const plan=JSON.parse(fs.readFileSync(planFile,'utf8'));
+  const plan=readPlan(planFile);
+  const stale=validatePlan(plan).retiredModuleDirs||[];
   const changed=new Set(plan.changes.map(c=>c.path));
   const unchanged=[];let files=0;
   function copy(relative=''){
@@ -28,6 +30,9 @@ async function main(){
   }
   copy();
   assert.equal(files,plan.stats.oldFiles,'Full upgrade baseline is incomplete');
+  // An installation upgraded to 0.2.29 can have these directories despite a
+  // completely correct file inventory. Exercise that path on the QA copy.
+  for(const name of stale)fs.mkdirSync(path.join(out,name),{recursive:true});
   fs.writeFileSync(path.join(out,'用户保留文件.txt'),'preserve unmanaged data');
   console.log(JSON.stringify({stage:'prepared',files,unchangedFiles:unchanged.length}));
   const start=Date.now();
@@ -41,7 +46,15 @@ async function main(){
   }
   assert.equal(fs.readFileSync(path.join(out,'用户保留文件.txt'),'utf8'),'preserve unmanaged data');
   assert.equal(fs.existsSync(path.join(out,'.qx-update-transaction')),false);
-  const report={passed:true,seconds,applied,finalized,stats:plan.stats,unchangedFileIdentitiesMtimesAndSizesVerified:unchanged.length,baselineChangedFileHashesPreserved:true,unmanagedFilePreserved:true,scope:'Real release patch on isolated full-size hardlinked baseline; no production installer execution',output:out};
+  for(const name of stale)assert.equal(fs.existsSync(path.join(out,name)),false,name);
+  // File hashes alone miss empty nested packages which shadow the hoisted dependency in Node ESM.
+  const app=path.join(out,'resources/workbench');
+  const imports={'dsh-api-gateway':'ws','dsh-working-directory':'zod','dsh-cua':'zod'};
+  for(const [owner,dependency] of Object.entries(imports)){
+    execFileSync(path.join(app,'runtime/node.exe'),['--input-type=module','-e',`await import('${dependency}')`],
+      {cwd:path.join(app,'node_modules/@deepseek-ai',owner,'lib'),windowsHide:true,env:{...process.env,NODE_OPTIONS:'',NODE_PATH:''}});
+  }
+  const report={passed:true,seconds,applied,finalized,stats:plan.stats,unchangedFileIdentitiesMtimesAndSizesVerified:unchanged.length,baselineChangedFileHashesPreserved:true,unmanagedFilePreserved:true,retiredModuleDirsVerified:stale.length,verifiedEsmImports:imports,scope:'Real release patch on isolated full-size hardlinked baseline; no production installer execution',output:out};
   fs.writeFileSync(path.join(release,'full-incremental-report.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
 }

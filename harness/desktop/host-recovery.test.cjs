@@ -72,6 +72,17 @@ test('event log stores only safe fields and rotates bounded files',()=>{
   }finally{fs.rmSync(data,{recursive:true,force:true})}
 });
 
+test('startup diagnostics distinguish a missing web gateway from a lost Windows job without recording data',t=>{
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'qx-start-events-'));
+  t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+  createEventLog(data,'desktop')('web_gateway_missing',{url:'NEVER_WRITE'});
+  createEventLog(data,'host')('child_start_error',{errorCode:'HOST_JOB_UNCONFIRMED',message:'NEVER_WRITE'});
+  const {events}=require('./host-recovery.cjs').diagnosticReport(data,'test');
+  assert.ok(events.some(e=>e.event==='web_gateway_missing'));
+  assert.ok(events.some(e=>e.errorCode==='HOST_JOB_UNCONFIRMED'));
+  assert.doesNotMatch(JSON.stringify(events),/NEVER_WRITE/);
+});
+
 test('fast recovery between polls still asks the old window to reconnect',async()=>{
   let runtime={url:'http://127.0.0.1:1/?token=first',hostPid:101,launcherPid:100};
   const monitor=createHostMonitor({probe:async()=>({runtime}),recover:async()=>assert.fail('already healthy')});

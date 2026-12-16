@@ -300,7 +300,30 @@
     }
     return result;
   }
-  const layout=Object.freeze({safeUrl,citationText,explicitReferences,visibleText,receiptIdentifier,chineseNumber,lawToolMentions});
+  // Also embedded in Harness's native copy function. Do not depend on renderer
+  // state or assume that arbitrary text after a heading is a generated record.
+  function lawAnswer(text){
+    const header='\n\n**本轮独立核验的读取记录**\n\n以下为本轮已读原文节选。对正文断言的支持范围及法律适用仍待核对。\n\n';
+    const at=text.lastIndexOf(header),records=[],visible=[];
+    if(at>0&&!text.slice(0,at).match(/(?:^|\n) *(?:\x60{3,}|~{3,})/u)){
+      let title='';
+      for(const line of text.slice(at+header.length).split('\n\n')){
+        if(/^《[^《》\n]{1,130}》(（旧条文）)?(，读取使用的行为日 \d{4}-\d{2}-\d{2})?( ※)?(（原文另有限制或例外，摘录未列全）)?$/u.test(line)){
+          title=line;
+          if(/旧条文|行为日|例外/u.test(line))visible.push(line);
+          continue;
+        }
+        const m=title&&/^「([^\n]+)」 (LAW:[a-f0-9]{64})$/u.exec(line);
+        if(m)records.push({title,quote:m[1],reference:m[2]});
+        else {visible.push(line);if(!line.startsWith('**主体核对**'))title='';}
+      }
+    }
+    const body=records.length?[text.slice(0,at),...visible].join('\n\n'):text;
+    const plain=body.replace(/\[([^\]\n]*)\]\((?:https?:\/\/[^/\s)]+)?\/api\/qx-knowledge\/(?:citation|answer-evidence)\?[^)\s]*?reference=LAW(?::|%3a)[a-f0-9]{64}[^)\s]*\)/gi,'$1')
+      .replace(/\x60?LAW(?::|%3a)[a-f0-9]{64}\x60?/gi,'法规引用');
+    return {body:plain,markdown:body,records};
+  }
+  const layout=Object.freeze({safeUrl,citationText,explicitReferences,visibleText,receiptIdentifier,chineseNumber,lawToolMentions,lawAnswer});
   if(typeof module==='object'&&module.exports)module.exports=layout;
   else window.qxCitationLayout=layout;
 })();

@@ -50,6 +50,15 @@
 .qx-evidence-turn .qx-evidence-chip{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-color:transparent}
 .qx-evidence-pending{font-size:11px;color:var(--qx-ui-warning)}
 .qx-evidence-answer{min-width:0;outline-offset:4px}
+.qx-law-details{margin-block:12px 4px;border-top:1px solid var(--qx-ui-border);padding-top:6px;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.qx-law-details summary{width:fit-content;max-width:100%;padding:6px 2px;cursor:pointer;font-weight:500}
+.qx-law-details :is(p,ul){margin:4px 0 10px;padding-inline-start:18px}
+.qx-law-details a{color:color-mix(in srgb,var(--qx-ui-link) 72%,var(--qx-ui-text));text-underline-offset:3px}
+.qx-law-details .qx-evidence-turn{margin-top:6px;color:inherit;font-size:13px}
+.qx-law-details button{min-height:34px;padding:5px 10px}
+.qx-law-details :is(a,summary,button):focus-visible{outline:2px solid var(--qx-ui-focus);outline-offset:2px}
+.qx-law-details [role=status]{color:var(--qx-ui-muted)}
+.qx-law-details summary:hover{text-decoration:underline;text-underline-offset:3px}
 .qx-evidence-answer:focus-visible{outline:2px solid var(--qx-ui-focus);border-radius:var(--qx-ui-radius-sm)}
 .qx-evidence-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:500px){.qx-evidence{padding:12px}.qx-evidence-turn .qx-evidence-chip{max-width:160px}.qx-evidence-source-actions a,.qx-evidence-source-actions button{min-height:36px}}

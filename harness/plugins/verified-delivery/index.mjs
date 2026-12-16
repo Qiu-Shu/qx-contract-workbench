@@ -33,5 +33,6 @@ export function apply(ctx,config={}){
   sessionId=>ctx.serial('qx/knowledge/resolve-session',sessionId),
   request=>ctx.serial('qx/knowledge/recheck-read',request),
   request=>ctx.serial('qx/knowledge/check-final-access',request),
-  sessionId=>ctx.serial('qx/knowledge/current-turn-audit',sessionId)):next());
+  sessionId=>ctx.serial('qx/knowledge/current-turn-audit',sessionId),
+  note=>ctx.llm.stream({...options,messages:[...lawHistoryMessages(options.messages),note]})):next());
 }

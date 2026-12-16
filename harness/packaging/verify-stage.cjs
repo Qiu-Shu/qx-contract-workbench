@@ -4,6 +4,7 @@ const {createHash}=require('node:crypto');
 const {inventory,hash}=require('./incremental-package.cjs');
 const {load}=require('./toolchain.cjs');
 const {ownedSeedDirs}=require('./stage.cjs');
+const {omitWindowsFile}=require('./stage-harness.cjs');
 const lock=require('./bootstrap.lock.json');
 async function verifyBase(stage){
   const files=[...await inventory(path.join(stage,'base'))].sort(([a],[b])=>a<b?-1:a>b?1:0);
@@ -49,11 +50,12 @@ async function verifySources(stage,verifiedBase,sourceRoot=path.resolve(__dirnam
     const prefix=workbench+'node_modules/';
     for(const name of expected.keys())if(name.startsWith(prefix))expected.delete(name);
     for(const {target,sha256} of manifest.harness.files){
-      if(!target.startsWith(prefix))throw Error('Invalid Harness dependency path');
+      if(!target.startsWith(prefix)||omitWindowsFile(target))throw Error('Invalid Harness dependency path');
       expected.set(target,sha256);
     }
   }
   for(const name of expected.keys()){
+    if(omitWindowsFile(name))expected.delete(name);
     if(owned.some(prefix=>name.startsWith(prefix))&&!fs.existsSync(path.join(sourceRoot,name.slice(workbench.length))))expected.delete(name);
   }
   for(const item of [...manifest.files,...manifest.generated])if(!item.target.startsWith('app.asar/'))expected.set(item.target,item.sha256);

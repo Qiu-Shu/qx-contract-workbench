@@ -41,11 +41,17 @@ async function customizeInstaller({output,templates,incremental,additionalIncrem
       '!define QX_OLD_NODE_SHA "'+plan.bootstrapNode.oldSha256+'"','!define QX_NEW_NODE_SHA "'+plan.bootstrapNode.newSha256+'"',
       '!define QX_PATCH_PLAN '+quoted(incremental.planFile),'!define QX_PATCH_FILE '+quoted(incremental.patchFile),
       '!define QX_PATCH_ENGINE '+quoted(incremental.hpatchz),'!define QX_PATCH_RUNNER '+quoted(path.join(__dirname,'incremental-install.cjs')));
-    const versions=new Map();
+    const versions=new Map(),nodes=new Map();
     lines.push('!macro qxSelectPatch','  StrCpy $qxPatchFrom ""','  ${StdUtils.HashFile} $R8 "SHA2-256" "$INSTDIR\\resources\\app.asar"');
     for(const [index,item] of [incremental,...additionalIncrementals].entries()){
       const other=JSON.parse(await fs.readFile(item.planFile,'utf8'));
-      if(other.commonPatchSha256!==plan.commonPatchSha256||item.commonFile!==incremental.commonFile)throw Error('Inconsistent shared patch');
+      if(other.commonPatchSha256&&(other.commonPatchSha256!==plan.commonPatchSha256||item.commonFile!==incremental.commonFile||
+         other.commonPlanSha256!==plan.commonPlanSha256||item.commonPlan!==incremental.commonPlan))throw Error('Inconsistent shared patch');
+      if(other.nodePatchSha256){
+        const hash=other.nodePatchSha256;
+        if(!/^[a-f0-9]{64}$/.test(hash)||!item.nodeFile||(nodes.has(hash)&&nodes.get(hash)!==item.nodeFile))throw Error('Invalid Node patch');
+        nodes.set(hash,item.nodeFile);
+      }
       const supportedNode=[plan.bootstrapNode.oldSha256,intermediateNode,plan.bootstrapNode.newSha256].includes(other.bootstrapNode.oldSha256);
       if(!/^\d+\.\d+\.\d+$/.test(other.fromVersion)||(item.deployedFiles ? versions.get(other.fromVersion)!==other.baseMarker.sha256 : versions.has(other.fromVersion))||other.toVersion!==plan.toVersion||other.targetMarker.sha256!==plan.targetMarker.sha256||!supportedNode||other.bootstrapNode.newSha256!==plan.bootstrapNode.newSha256)throw Error('Incompatible upgrade baseline');
       versions.set(other.fromVersion,other.baseMarker.sha256);
@@ -65,6 +71,8 @@ async function customizeInstaller({output,templates,incremental,additionalIncrem
         lines.push('    ${If} $R9 == "1"');
       }
       lines.push('    StrCpy $qxPatchFrom "'+other.fromVersion+'"',
+        '    StrCpy $R5 "'+(other.commonPatchSha256?'1':'0')+'"',
+        '    StrCpy $R6 "'+(other.nodePatchSha256||'')+'"',
         '    ${If} $R8 == "'+plan.targetMarker.sha256+'"',
         '      StrCpy $qxPatchFrom "'+plan.toVersion+'"',
         '    ${EndIf}',
@@ -75,8 +83,11 @@ async function customizeInstaller({output,templates,incremental,additionalIncrem
     }
     if(plan.commonPatchSha256){
       if(!incremental.commonFile||!(/^[a-f0-9]{64}$/).test(plan.commonPatchSha256))throw Error('Invalid shared patch');
-      lines.push('  ${If} $qxPatchFrom != ""','    File "/oname=$PLUGINSDIR\\common.hdiff" '+quoted(incremental.commonFile),'  ${EndIf}');
+      lines.push('  ${If} $qxPatchFrom != ""','  ${AndIf} $R5 == "1"','    File "/oname=$PLUGINSDIR\\common.hdiff" '+quoted(incremental.commonFile));
+      if(plan.commonPlanSha256)lines.push('    File "/oname=$PLUGINSDIR\\common.json" '+quoted(incremental.commonPlan));
+      lines.push('  ${EndIf}');
     }
+    for(const [hash,file] of nodes)lines.push('  ${If} $R6 == "'+hash+'"','    File "/oname=$PLUGINSDIR\\node.hdiff" '+quoted(file),'  ${EndIf}');
     lines.push('!macroend');
   }
   lines.push('!include '+quoted(path.join(__dirname,'installer-bootstrap.nsh')));

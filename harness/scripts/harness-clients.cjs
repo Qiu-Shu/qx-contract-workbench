@@ -3,6 +3,9 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
 const hash=source=>crypto.createHash('sha256').update(source).digest('hex');
+const lawAnswer=require('../desktop/integration/citation-layout.cjs').lawAnswer.toString().replace(/\r\n/g,'\n');
+const previousCopy='return start>=0&&end>start?text.slice(start+"【可发送回复】".length,end).trim():text;';
+const copyBody='const visible=start>=0&&end>start?text.slice(start+"【可发送回复】".length,end).trim():text;\n          return ('+lawAnswer+')(visible).body;';
 const preview='file=>ctx.get("qxUploadedPreview")?.open(sessionId,file)';
 const limits=`function imageSizeText(bytes) {
   for(const [unit,suffix] of [[1024**4,"TB"],[1024**3,"GB"],[1024**2,"MB"],[1024,"KB"]]){
@@ -40,7 +43,7 @@ function transform(name,source){
         `function assistantText(blocks){
           const text=blocks.flatMap(block=>block.kind==="text"?[block.text]:[]).join("");
           const start=text.indexOf("【可发送回复】"),end=text.indexOf("【律师参考】",start+7);
-          return start>=0&&end>start?text.slice(start+"【可发送回复】".length,end).trim():text;
+          ${copyBody}
         }`);
       replace('key:`assistant-step`,locale:NS,children:{','key:`assistant-step`,locale:NS,children:{"conversation.chat.assistant.business":{kind:"chain",scope:"session"},');
       replace('},AssistantNodeView))',`},props=>props.renderSlotChain("conversation.chat.assistant.business",{
@@ -134,8 +137,9 @@ function prepare(modules){
     if(JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8')).version!==version)throw Error('Unexpected Harness client version: '+name);
     const source=fs.readFileSync(file,'utf8'),digest=hash(source);
     if(digest===after)continue;
-    if(digest!==before)throw Error('Unexpected Harness client input: '+name);
-    const output=transform(name,source);
+    const previous=name==='chat'&&digest==='14debfd8336ba82b5ab653d75650ed28a2a522e8eaa0a560a052acf370daf7f9';
+    if(digest!==before&&!previous)throw Error('Unexpected Harness client input: '+name);
+    const output=previous?source.replace(previousCopy,()=>copyBody):transform(name,source);
     if(hash(output)!==after)throw Error('Unexpected Harness client output: '+name);
     new vm.Script(output,{filename:file});
     writes.push({file,output});

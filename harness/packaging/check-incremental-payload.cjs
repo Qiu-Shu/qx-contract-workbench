@@ -15,7 +15,7 @@ function list(exe){
   return records;
 }
 const oldExe=path.resolve(process.argv[2]),release=path.resolve(process.argv[3]);
-const plan=JSON.parse(fs.readFileSync(path.join(release,'incremental/plan.json'),'utf8'));
+const plan=require('./incremental-install.cjs').readPlan(path.join(release,'incremental/plan.json'));
 const nextExe=path.join(release,'Qunxing-Workbench-'+plan.toVersion+'-Setup.exe');
 const oldFiles=list(oldExe),newFiles=list(nextExe),changes=new Set(plan.changes.map(c=>c.path));
 assert.equal(oldFiles.size,plan.stats.oldFiles);assert.equal(newFiles.size,plan.stats.newFiles);

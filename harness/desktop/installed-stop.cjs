@@ -30,10 +30,10 @@ async function readWindowsBoot(){
 function bootIdentity({machine,record,started,systemStart,systemProcess}){
   if(!jobIdPattern.test(machine)||!Number.isSafeInteger(record)||record<=0||!Number.isSafeInteger(started)||
      started<=0||!Number.isSafeInteger(systemStart)||systemStart<=0)return null;
-  // CIM and the kernel event can disagree by seconds. Accept a larger skew only inside the
-  // current boot's first ten seconds, between OS start and System process creation.
-  const bracketed=Number.isSafeInteger(systemProcess)&&systemStart<=started&&started<=systemProcess&&
-    systemProcess-systemStart<=10000;
+  // CIM's estimate can drift. Check its skew and the independent PID 4 creation
+  // time against the kernel event separately, keeping both bounds and ordering.
+  const bracketed=Number.isSafeInteger(systemProcess)&&systemStart<=started&&started-systemStart<=10000&&
+    started<=systemProcess&&systemProcess-started<=10000;
   if(Math.abs(systemStart-started)>2000&&!bracketed)return null;
   return {machine:createHash('sha256').update(machine.toLowerCase()).digest('hex'),record,started};
 }
@@ -84,6 +84,29 @@ function previousBootJob(data,boot,expectedPid){
       if($matches.Count -eq 0){$oldest}`;
     return require('node:child_process').execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],
       {encoding:'utf8',windowsHide:true,timeout:10000,stdio:['ignore','pipe','pipe']}).trim()===String(boot.started);
+  }catch{return false;}
+}
+// Only the launcher holding the workspace lease can replace a lost running job.
+// host_job.py owns the sole kill-on-close handle before reporting a ready host.
+// This never confirms a shutdown for profile changes, backups or restores.
+function interruptedWindowsJob(data,boot,record,state){
+  if(process.platform!=='win32'||!boot?.machine||!boot.record||!boot.started||!record||
+     state?.phase!=='running'||state.shutdownReceiptRequired!==true||
+     record.launcherPid!==state.launcherPid||record.hostPid!==state.hostPid||record.hostPid===record.launcherPid)return false;
+  const same=value=>value?.machine===boot.machine&&value?.record===boot.record&&value?.started===boot.started;
+  if(!same(record.boot))return false;
+  try{
+    const local=path.join(data,'.local'),file=path.join(local,'host-job.json'),stat=fs.lstatSync(file);
+    if(!stat.isFile()||stat.nlink!==1||stat.size>4096)return false;
+    const job=JSON.parse(fs.readFileSync(file,'utf8'));
+    if(job?.schema!==2||!jobIdPattern.test(job.id)||!same(job.boot)||job.wrapperPid!==record.hostPid)return false;
+    const receipt=path.join(local,'host-job-'+job.id+'.json');
+    if(fs.lstatSync(receipt,{throwIfNoEntry:false})||fs.lstatSync(receipt+'.'+job.wrapperPid+'.tmp',{throwIfNoEntry:false}))return false;
+    for(const pid of [record.launcherPid,record.hostPid]){
+      if(!Number.isSafeInteger(pid)||pid<=0)return false;
+      try{process.kill(pid,0);return false;}catch(error){if(error.code!=='ESRCH')return false;}
+    }
+    return true;
   }catch{return false;}
 }
 function assertRestoreReviewed(data){
@@ -263,4 +286,4 @@ async function stopInstalledHost(data,{confirmedTree=false}={}){
     (state?.phase!=='stopped'||state.shutdownConfirmed!==true||(runtime && state.launcherPid!==runtime.launcherPid)))
     throw Error('后台子进程尚未确认全部停止，未切换工作区。');
 }
-module.exports={bootIdentity,readWindowsBoot,earlierWindowsBoot,previousBootJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,inspectLauncher,readControl,restartRuntime,stopRuntime,stopInstalledHost};
+module.exports={bootIdentity,readWindowsBoot,earlierWindowsBoot,previousBootJob,interruptedWindowsJob,confirmedJob,assertRestoreReviewed,processAlive,hostProcessAlive,readHostRecord,readHostState,hostPipe,claimLauncher,launcherOwnsPipe,inspectLauncher,readControl,restartRuntime,stopRuntime,stopInstalledHost};

@@ -232,3 +232,14 @@ test('registry validation rejects invalid configuration before replacing the pay
     assert.equal(fs.readFileSync(target,'utf8'),'previous valid payload');
   }
 });
+test('Windows production omits only audited files and keeps execution assets and licenses',()=>{
+  const {omitWindowsFile}=require('./stage-harness.cjs');
+  for(const file of ['node_modules/@deepseek-ai/client/a.js.map','node_modules/dep/HISTORY.md',
+    'runtime/python/Lib/site-packages/PyWin32.chm','plugins/wechat/dsh-wechat-media-vscode-0.6.0.vsix',
+    'plugins/wechat/docs/deploy.pdf','node_modules/node-pty/prebuilds/darwin-x64/pty.node'])
+    assert.ok(omitWindowsFile('resources/workbench/'+file),file);
+  for(const file of ['node_modules/dep/LICENSE','node_modules/dep/NOTICE.md','plugins/wechat/LICENSE',
+    'node_modules/node-pty/prebuilds/win32-x64/pty.node','plugins/wechat/dsh-wechat-media-vscode-0.6.1.vsix',
+    'plugins/wechat/dsh-wechat-media-vscode-0.7.0.vsix','workspace-seed/a.map','runtime/windows/Lib/site-packages/win32.dll'])
+    assert.equal(omitWindowsFile('resources/workbench/'+file),false,file);
+});

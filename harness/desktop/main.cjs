@@ -196,7 +196,20 @@ async function createWindow(){
       {type:'separator'},{role:'togglefullscreen',label:'全屏'}]},
   ]));
   if(global.qxStartUnavailable){global.qxStartUnavailable=false;await window.loadFile(join(__dirname,'unavailable.html'));return;}
-  try{await window.loadURL(url.href);if(process.argv.includes('--wechat'))showWechat();}catch{
+  try{
+    await window.loadURL(url.href);
+    // A plugin boot error is served as HTTP 200. Only require the gateway when the page declares it.
+    const missing=await window.webContents.executeJavaScript(`(()=>{
+      const entries=globalThis.__DSH_BOOT__?.entries,gateway='@deepseek-ai/dsh-api-gateway';
+      return Array.isArray(entries)&&entries.some(e=>e.inject?.includes(gateway))&&!entries.some(e=>e.id===gateway);
+    })()`);
+    if(missing){
+      global.qxDesktopLog?.('web_gateway_missing');
+      await window.loadFile(join(__dirname,'unavailable.html'));
+      return;
+    }
+    if(process.argv.includes('--wechat'))showWechat();
+  }catch{
     await window.loadFile(join(__dirname,'unavailable.html'));
   }
 }

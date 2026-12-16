@@ -10,6 +10,7 @@ const HPATCH_SHA256='9703c694b5955c576d9f0e26e98b60941f0bbb53b382b1f1988d75d461e
 const TX='.qx-update-transaction';
 const LOCK='.qx-update.lock';
 const MARKER='resources/app.asar';
+const MODULES='resources/workbench/node_modules/';
 const HASH=/^[a-f0-9]{64}$/;
 
 function fail(code,message){const error=new Error(message||code);error.code=code;throw error;}
@@ -60,7 +61,26 @@ function validatePlan(value){
   const marker=changes.find(c=>c.path===MARKER);
   if(!marker||marker.oldSha256!==value.baseMarker.sha256||marker.newSha256!==value.targetMarker.sha256)fail('UPDATE_PLAN');
   if(value.commonPatchSha256!==undefined&&!HASH.test(value.commonPatchSha256))fail('UPDATE_PLAN');
-  return {schema:1,product:PRODUCT,...(value.commonPatchSha256?{commonPatchSha256:value.commonPatchSha256}:{}),fromVersion:value.fromVersion,toVersion:value.toVersion,patchSha256:value.patchSha256,baseMarker:{path:MARKER,sha256:value.baseMarker.sha256},targetMarker:{path:MARKER,sha256:value.targetMarker.sha256},changes};
+  if(value.nodePatchSha256!==undefined&&(!HASH.test(value.nodePatchSha256)||
+    !changes.some(c=>c.path==='resources/workbench/runtime/node.exe'&&c.oldSha256&&c.newSha256&&!c.omitPatchInput)))fail('UPDATE_PLAN');
+  const retiredModuleDirs=value.retiredModuleDirs;
+  if(retiredModuleDirs!==undefined&&(!Array.isArray(retiredModuleDirs)||value.fromVersion!=='0.2.29'||
+    retiredModuleDirs.some(name=>!relativeName(name).startsWith(MODULES))))fail('UPDATE_PLAN');
+  return {schema:1,product:PRODUCT,...(value.commonPatchSha256?{commonPatchSha256:value.commonPatchSha256}:{}),
+    ...(value.nodePatchSha256?{nodePatchSha256:value.nodePatchSha256}:{}),fromVersion:value.fromVersion,toVersion:value.toVersion,patchSha256:value.patchSha256,baseMarker:{path:MARKER,sha256:value.baseMarker.sha256},targetMarker:{path:MARKER,sha256:value.targetMarker.sha256},...(retiredModuleDirs?{retiredModuleDirs}:{}),changes};
+}
+// Validate the combined set before writing a self-contained recovery journal.
+function readPlan(file){
+  const plan=JSON.parse(fs.readFileSync(file,'utf8'));
+  if(plan.commonPlanSha256!==undefined){
+    const bytes=fs.readFileSync(path.join(path.dirname(file),'common.json'));
+    if(!plan.commonPatchSha256||crypto.createHash('sha256').update(bytes).digest('hex')!==plan.commonPlanSha256)fail('UPDATE_PLAN');
+    const changes=JSON.parse(bytes);
+    if(!Array.isArray(changes)||!Array.isArray(plan.changes))fail('UPDATE_PLAN');
+    plan.changes=plan.changes.concat(changes);
+    if(plan.changes.length!==plan.stats?.changedFiles)fail('UPDATE_PLAN');
+  }
+  return plan;
 }
 function planId(plan){return crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex');}
 function syncFile(file){const fd=fs.openSync(file,'r+');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}
@@ -117,6 +137,20 @@ function fileMatches(root,name,digest){
 }
 function verifyFiles(root,plan,which){
   for(const item of plan.changes)if(!fileMatches(root,item.path,item[which]))fail(which==='oldSha256'?'UPDATE_BASE_MISMATCH':'UPDATE_TARGET_MISMATCH',`Unexpected file: ${item.path}`);
+}
+function prepareTarget(root,plan){
+  verifyFiles(root,plan,'newSha256');
+  // ESM stops at an empty nested package even when its replacement is hoisted.
+  const dirs=new Set(plan.retiredModuleDirs);
+  for(const item of plan.changes){
+    if(item.newSha256!==null)continue;
+    for(let d=path.posix.dirname(item.path);d.startsWith(MODULES);d=path.posix.dirname(d))dirs.add(d);
+  }
+  for(const dir of [...dirs].sort((a,b)=>b.length-a.length)){
+    const target=checkedPath(root,dir);
+    try{fs.rmdirSync(target);}
+    catch(error){if(!['ENOENT','ENOTEMPTY','EEXIST'].includes(error.code))throw error;}
+  }
 }
 function createdDirectories(root,changes){
   const result=new Set();
@@ -198,16 +232,25 @@ function verifyWork(work,plan){
 async function applyUpdate({installDir,planFile,patchFile,hpatchz,onProgress=()=>{}}){
   const root=assertRoot(installDir),release=acquire(root);
   try{
-    const plan=validatePlan(JSON.parse(fs.readFileSync(planFile,'utf8'))),id=planId(plan);
+    const plan=validatePlan(readPlan(planFile)),id=planId(plan);
     let previous=readJournal(root);
     if(previous?.phase==='applied'){
       if(previous.planId!==id)fail('UPDATE_PENDING_FINALIZE');
-      verifyFiles(root,plan,'newSha256');return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length};
+      prepareTarget(root,plan);return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length};
     }
-    if(previous){const recovered=recoverUnlocked(root,previous);if(recovered.cleanupPending){if(previous.planId===id){verifyFiles(root,plan,'newSha256');return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length,cleanupPending:true};}fail('UPDATE_CLEANUP_PENDING');}}
-    if(fileMatches(root,MARKER,plan.targetMarker.sha256)){verifyFiles(root,plan,'newSha256');return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length};}
+    if(previous){
+      const recovered=recoverUnlocked(root,previous);
+      if(recovered.cleanupPending){
+        if(previous.planId!==id)fail('UPDATE_CLEANUP_PENDING');
+        prepareTarget(root,plan);
+        return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length,cleanupPending:true};
+      }
+    }
+    if(fileMatches(root,MARKER,plan.targetMarker.sha256)){prepareTarget(root,plan);return {status:'applied',version:plan.toVersion,alreadyApplied:true,changedFiles:plan.changes.length};}
     const common=path.join(path.dirname(patchFile),'common.hdiff');
-    if(hash(patchFile)!==plan.patchSha256||(plan.commonPatchSha256&&hash(common)!==plan.commonPatchSha256))fail('UPDATE_PATCH_HASH');
+    const node=path.join(path.dirname(patchFile),'node.hdiff');
+    if(hash(patchFile)!==plan.patchSha256||(plan.commonPatchSha256&&hash(common)!==plan.commonPatchSha256)||
+      (plan.nodePatchSha256&&hash(node)!==plan.nodePatchSha256))fail('UPDATE_PATCH_HASH');
     if(hash(hpatchz)!==HPATCH_SHA256)fail('UPDATE_PATCH_ENGINE');
     if(!fileMatches(root,MARKER,plan.baseMarker.sha256))fail('UPDATE_BASE_MISMATCH');
     verifyFiles(root,plan,'oldSha256');
@@ -222,6 +265,7 @@ async function applyUpdate({installDir,planFile,patchFile,hpatchz,onProgress=()=
       await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(patchFile),recordWorker);
       // Merge only in the disposable transaction. verifyWork checks the entire union before a single installed file moves.
       if(plan.commonPatchSha256)await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(common),recordWorker,true);
+      if(plan.nodePatchSha256)await nativePatch(path.resolve(hpatchz),work,patched,path.resolve(node),recordWorker,true);
       journal.nativePid=null;writeJournal(tx,journal);verifyWork(patched,plan);
       verifyFiles(root,plan,'oldSha256');journal.phase='applying';writeJournal(tx,journal);
       let completed=0;
@@ -231,7 +275,7 @@ async function applyUpdate({installDir,planFile,patchFile,hpatchz,onProgress=()=
         if(item.newSha256!==null){fs.mkdirSync(path.dirname(target),{recursive:true});fs.renameSync(checkedPath(patched,item.path),target);}
         onProgress({phase:'applying',completed:++completed,total:plan.changes.length,path:item.path});
       }
-      verifyFiles(root,plan,'newSha256');journal.phase='applied';writeJournal(tx,journal);
+      prepareTarget(root,plan);journal.phase='applied';writeJournal(tx,journal);
       return {status:'applied',version:plan.toVersion,alreadyApplied:false,changedFiles:plan.changes.length};
     }catch(error){
       try{recoverUnlocked(root,readJournal(root));}catch(recoveryError){error.code='UPDATE_ROLLBACK_INCOMPLETE';error.recoveryError=recoveryError.message;}
@@ -253,7 +297,7 @@ function finalizeUpdate({installDir}){
     return cleanupFinalized(root,journal);
   }finally{release();}
 }
-module.exports={applyUpdate,recoverUpdate,finalizeUpdate,validatePlan,HPATCH_SHA256};
+module.exports={applyUpdate,recoverUpdate,finalizeUpdate,validatePlan,readPlan,HPATCH_SHA256};
 if(require.main===module){
   const [command,installDir,planFile,patchFile,hpatchz]=process.argv.slice(2);
   const run=command==='apply'?()=>applyUpdate({installDir,planFile,patchFile,hpatchz}):['recover','rollback'].includes(command)?()=>recoverUpdate({installDir}):command==='finalize'?()=>finalizeUpdate({installDir}):()=>fail('UPDATE_ARGUMENTS');

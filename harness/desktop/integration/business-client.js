@@ -346,21 +346,29 @@ window.qxInstallBusiness=function(ctx,React){
       if(linked===blocks)return props.renderOriginal();
       return props.renderOriginal({node:{...props.node,data:{...props.node.data,blocks:linked}}});
     }
-    function withEvidence(render){
+    function withEvidence(render,lawText){
       const Boundary=window.qxEvidenceReply;
       if(!Boundary||!final)return render();
-      return h(Boundary,{sessionId:id,messageId:final.messageId,messageSeq:final.seq,
+      return h(Boundary,{sessionId:id,messageId:final.messageId,messageSeq:final.seq,lawText,
         turn:props.node.location?.turn?.turn??props.node.data.turn},render);
     }
     if(data.states[id]?.mode==='contract'&&props.node.data.status==='settled'&&Number.isSafeInteger(final?.seq)&&text.includes(':chars:'))
       return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,key:id+':'+final.seq},withEvidence(markdown));
     const start=text.indexOf('【可发送回复】'),split=text.indexOf('【律师参考】',start+7);
-    if(data.states[id]?.mode!=='reception'||start<0||split<0)return withEvidence(()=>{
+    if(data.states[id]?.mode!=='reception'||start<0||split<0)return withEvidence(prose=>{
+      if(typeof prose==='string'){
+        let first=true;
+        return markdown(blocks.flatMap(block=>{
+          if(block.kind!=='text')return [block];
+          if(!first)return [];
+          first=false;return [{...block,text:prose}];
+        }));
+      }
       const body=markdown();
       const materials=text.includes(':chars:')&&Number.isSafeInteger(final?.seq)&&window.qxEvidenceMaterials?.(id,final.messageId);
       if(materials?.length)return h(ContractComparison,{sessionId:id,messageSeq:final.seq,text,materials,key:id+':'+final.seq},body);
       return body;
-    });
+    },props.node.data.status==='settled'&&!text.includes(':chars:')?text:undefined);
     const reply=text.slice(start+'【可发送回复】'.length,split).trim(),notes=text.slice(split+'【律师参考】'.length).trim();
     let inserted=false;const visible=blocks.flatMap(block=>{if(block.kind!=='text')return [block];if(inserted)return [];inserted=true;return [{...block,text:reply}];});
     const settled=props.node.data.status==='settled';
