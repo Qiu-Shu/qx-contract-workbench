@@ -19,8 +19,8 @@
     "test:electron": "node test/run-postgres.mjs electron"
   },
   "dependencies": {
-    "@better-auth/electron": "1.7.28",
-    "better-auth": "1.7.28",
+    "@better-auth/electron": "1.7.29",
+    "better-auth": "1.7.29",
     "fastify": "5.12.8",
     "nodemailer": "10.6.1",
     "pg": "8.23.1"
