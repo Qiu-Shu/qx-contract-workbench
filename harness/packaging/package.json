@@ -7,8 +7,8 @@
     "node": ">=24.9.0"
   },
   "devDependencies": {
-    "electron-builder": "26.15.3",
-    "@electron/asar": "3.4.1",
+    "electron-builder": "26.18.0",
+    "@electron/asar": "4.3.4",
     "tar": "7.5.22"
   }
 }
