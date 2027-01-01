@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh": "0.3.0-rc.2",
-    "diff": "9.0.0",
+    "diff": "10.0.1",
     "electron-updater": "6.8.12",
     "bb-browser": "0.14.2"
   }

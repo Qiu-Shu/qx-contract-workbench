@@ -21,8 +21,8 @@ importers:
         specifier: 0.14.2
         version: 0.14.2(typescript@5.9.3)
       diff:
-        specifier: 9.0.0
-        version: 9.0.0
+        specifier: 10.0.1
+        version: 10.0.1
       electron-updater:
         specifier: 6.8.12
         version: 6.8.12
@@ -3993,6 +3993,9 @@ packages:
   dfa@1.2.0:
     resolution: {integrity: sha512-ED3jP8saaweFTjeGX8HQPjeC1YYyZs98jGNZx6IiBvxW7JG5v492kamAQB3m2wop07CvU/RQmzcKr6bgcC5D/Q==}
 
+  diff@10.0.1:
+    resolution: {integrity: sha512-fWUzbsVHDNoW/++dd0s3nrRiidk2uU12VJYV+km5D1KrDmYeBytG2aNcdHQqB/M2dHGBtrKAV2/sFVCvk1392w==}
+
   diff@9.0.0:
     resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
     engines: {node: '>=0.3.1'}
@@ -4734,11 +4737,11 @@ packages:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 ignoredOptionalDependencies:
-  - '@deepseek-ai/libreoffice-kit-darwin-arm64'
-  - '@deepseek-ai/libreoffice-kit-darwin-x64'
-  - '@deepseek-ai/libreoffice-kit-wasm'
-  - '@deepseek-ai/libreoffice-kit-win32-arm64'
   - '@deepseek-ai/libreoffice-kit-win32-x64'
+  - '@deepseek-ai/libreoffice-kit-win32-arm64'
+  - '@deepseek-ai/libreoffice-kit-wasm'
+  - '@deepseek-ai/libreoffice-kit-darwin-x64'
+  - '@deepseek-ai/libreoffice-kit-darwin-arm64'
 
 snapshots:
 
@@ -10050,8 +10053,8 @@ snapshots:
 
   agent-base@9.0.0: {}
 
-  ajv-formats@3.0.1(ajv@8.20.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
@@ -10072,7 +10075,7 @@ snapshots:
       '@connectrpc/connect-node': 2.4.1(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.1(@bufbuild/protobuf@2.17.0))
       '@pinixai/hub-client': 0.2.0(typescript@5.9.3)
       ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv-formats: 3.0.1
       ws: 8.23.2
     transitivePeerDependencies:
       - bufferutil
@@ -10183,6 +10186,8 @@ snapshots:
   detect-libc@2.1.2: {}
 
   dfa@1.2.0: {}
+
+  diff@10.0.1: {}
 
   diff@9.0.0: {}
 
